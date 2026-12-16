@@ -125,3 +125,61 @@ def compare_rates(request):
     return dict(assignment=assignment, groups=results, aggregate=_rates(**aggregate),
                 standardized=_rates(**standard), reversal=reversal,
                 causality_established=False, next_check=check)
+
+
+def _payoff_map(values):
+    if not isinstance(values, dict) or not values:
+        raise ValueError("Supply payoffs by named state")
+    return {text(state, "state"): _number(value) for state, value in values.items()}
+
+
+def _timed_payoffs(option):
+    if not isinstance(option, dict) or option.keys() - {"timing"} != {"payoffs"}:
+        raise ValueError("Missing or unexpected option fields")
+    values = _payoff_map(option["payoffs"])
+    if "timing" not in option:
+        return values, False
+    timing = option["timing"]
+    days = {"signal_day", "lead_days", "deadline"}
+    if (not isinstance(timing, dict) or timing.keys() != days | {"late_payoffs"}
+            or any(type(timing[k]) is not int or timing[k] < 0 for k in days)):
+        raise ValueError("Supply timing in whole nonnegative days and the late payoffs")
+    late = _payoff_map(timing["late_payoffs"])
+    if late.keys() != values.keys():
+        raise ValueError("Late payoffs must cover the same states")
+    if timing["signal_day"] + timing["lead_days"] > timing["deadline"]:
+        return late, True
+    return values, False
+
+
+def regret(request):
+    """Minimize worst regret relative to feasible, timely alternatives."""
+    if request.keys() != {"op", "unit", "loss_limit", "options"}:
+        raise ValueError("Missing or unexpected regret fields")
+    unit = text(request["unit"], "unit")
+    limit, options = _number(request["loss_limit"]), request["options"]
+    if limit < 0 or not isinstance(options, dict) or not options:
+        raise ValueError("Supply options and a nonnegative loss limit")
+    feasible, excluded, late = {}, [], []
+    states = None
+    for name, option in options.items():
+        text(name, "option")
+        values, delayed = _timed_payoffs(option)
+        if states is None:
+            states = values.keys()
+        if values.keys() != states:
+            raise ValueError("All options must cover the same states")
+        if delayed:
+            late.append(name)
+        if min(values.values()) < -limit:
+            excluded.append(name)
+        else:
+            feasible[name] = values
+    worst = {}
+    if feasible:
+        best = {s: max(values[s] for values in feasible.values()) for s in states}
+        worst = {name: max(best[s] - values[s] for s in states) for name, values in feasible.items()}
+    minimum = min(worst.values(), default=None)
+    return dict(unit=unit, late=sorted(late), excluded=sorted(excluded),
+                worst_regret={name: _exact(value) for name, value in worst.items()},
+                choices=sorted(name for name, value in worst.items() if value == minimum))

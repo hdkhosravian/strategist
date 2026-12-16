@@ -124,3 +124,41 @@ class ComparisonTests(unittest.TestCase):
         for change in (dict(assignment="inferred"), dict(groups=[])):
             with self.assertRaises(ValueError):
                 evaluate(dict(comparison(), **change))
+
+
+def scenario(signal=20, limit=80):
+    return dict(op="regret", unit="points", loss_limit=limit, options={
+        "full": dict(payoffs=dict(high=90, low=-80)),
+        "stage": dict(payoffs=dict(high=48, low=-12), timing=dict(
+            signal_day=signal, lead_days=12, deadline=32, late_payoffs=dict(high=-12, low=-12))),
+        "wait": dict(payoffs=dict(high=0, low=0))})
+
+
+class RegretTests(unittest.TestCase):
+    def test_s009_deadline_and_binding_loss_limit(self):
+        early = evaluate(scenario())
+        self.assertEqual(early["worst_regret"], {"full": "80", "stage": "42", "wait": "90"})
+        self.assertEqual(early["choices"], ["stage"])
+        late = evaluate(scenario(25))
+        self.assertEqual(late["late"], ["stage"])
+        self.assertEqual(late["worst_regret"]["stage"], "102")
+        self.assertEqual(late["choices"], ["full"])
+        constrained = evaluate(scenario(25, 50))
+        self.assertEqual(constrained["excluded"], ["full"])
+        self.assertEqual(constrained["worst_regret"], {"stage": "12", "wait": "0"})
+        self.assertEqual(constrained["choices"], ["wait"])
+
+    def test_ties_and_no_feasible_choice(self):
+        data = scenario(25, 0)
+        data["options"]["pause"] = data["options"]["wait"]
+        self.assertEqual(evaluate(data)["choices"], ["pause", "wait"])
+        del data["options"]["wait"], data["options"]["pause"]
+        self.assertEqual(evaluate(data)["choices"], [])
+
+    def test_incomplete_or_misaligned_states_fail_even_when_unused(self):
+        for changes in (dict(lead_days=-1), dict(signal_day=True),
+                        dict(late_payoffs={"high": 12}), dict(late_payoffs=dict(high="?", low=0))):
+            data = scenario()
+            data["options"]["stage"]["timing"].update(changes)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                evaluate(data)

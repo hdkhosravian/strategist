@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sqlite3
 
-from .analysis import compare_rates, information
+from .analysis import compare_rates, information, regret
 from .brief import prepare
 from .cash import calculate
 from .evidence import assess
@@ -86,6 +86,8 @@ def run(home, stream, *, advise=False):
         result = capacity(request)
     elif request.get("op") == "calendar":
         result = calendar(request)
+    elif request.get("op") == "regret":
+        result = regret(request)
     else:
         try:
             with ledger(home) as store:

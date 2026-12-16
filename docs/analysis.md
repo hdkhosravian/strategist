@@ -94,3 +94,26 @@ JSON
 ```
 
 Supply each occurrence separately with explicit UTC offsets. The first proposed slot overlaps the protected window. The output identifies each conflicting pair by zero-based index. Adjacent slots can share an endpoint. This check compares the two lists only. Check travel, total capacity and conflicts within the proposed schedule separately.
+
+## Which feasible action has the smallest worst regret?
+
+```sh
+python3 -B strategist.py case <<'JSON'
+{
+  "op":"regret", "unit":"points", "loss_limit":80, "options":{
+    "full":{"payoffs":{"high":90,"low":-80}},
+    "stage":{"payoffs":{"high":48,"low":-12},"timing":{
+      "signal_day":20,"lead_days":12,"deadline":32,
+      "late_payoffs":{"high":-12,"low":-12}
+    }},
+    "wait":{"payoffs":{"high":0,"low":0}}
+  }
+}
+JSON
+```
+
+All options must cover the same named states. Use whole days on the same timeline. An option with timing uses its late payoffs if the signal day plus the remaining work exceeds the deadline. The exact deadline still works. Any loss above the limit in any state excludes an option before comparing the others.
+
+Within each state the best feasible payoff is the reference. Each option's worst regret is its largest gap from that reference. The smallest such gap wins. All tied choices remain visible. An empty list means no feasible option was supplied.
+
+Here staging wins with worst regret 42. Moving the signal to day 25 removes the upside. Full commitment then wins with worst regret 80. Keeping the late signal and lowering the limit to 50 excludes full commitment, so waiting wins. This comparison assumes the stated payoffs and does not assign probabilities.
