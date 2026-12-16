@@ -7,6 +7,7 @@ import sqlite3
 import stat
 from uuid import uuid4
 
+from . import reader
 from .recall import focus
 from .policy import key, mechanism as normalize, require_save, text, timestamp
 
@@ -75,7 +76,10 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
                     raise ValueError("Refusing to initialize an unrelated database")
                 for statement in SCHEMA:
                     db.execute(statement)
-            elif version != 1:
+            if version in (0, 1):
+                db.execute(reader.SCHEMA)
+                db.execute("PRAGMA user_version=2")
+            elif version != 2:
                 raise ValueError("Unsupported ledger schema")
         yield Ledger(db, clock)
 
@@ -92,7 +96,7 @@ class Ledger:
         op = args.pop("op", None)
         commands = {"create": self._create, "record": self._record, "revise": self._record,
                     "view": self._view, "recall": self._view, "forget": self._forget,
-                    "inventory": self._inventory}
+                    "inventory": self._inventory, "reader": self._reader}
         if not isinstance(op, str) or op not in commands:
             raise ValueError("Unknown case operation")
         if (op == "record" and "note_id" in args) or (op == "revise" and not args.get("note_id")):
@@ -104,6 +108,9 @@ class Ledger:
                 return commands[op](op, now, **args)
             except TypeError as exc:
                 raise ValueError("Missing or unexpected request fields") from exc
+
+    def _reader(self, op, now, *, case_id, **args):
+        return reader.handle(self.db, self._case(case_id), now, **args)
 
     def _create(self, op, now, *, scope, purpose, language, question, save_local=False):
         require_save(save_local)
