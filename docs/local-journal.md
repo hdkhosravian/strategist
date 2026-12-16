@@ -13,7 +13,9 @@ python3 -B review/benchmark.py --brief S071
 python3 -B -m unittest discover -s review
 ```
 
-The example launches a fresh process for each step in a disposable home. It opens a Persian sales case, records a synthetic outcome, shares one time-limited lesson with another case, checks an unrelated tag, then corrects the outcome. Both the unrelated lookup and the lookup after correction should report zero matches.
+The example launches a fresh process for each step in a disposable home. It opens a Persian sales case and compares a sales log with a conflicting buyer record using the [evidence check](evidence.md). Both are synthetic. The [cash scenario](cash.md) shows a 200 million rial payroll gap if collection slips past payday. Neither timing is a prediction.
+
+The example records a synthetic outcome and shares a time-limited lesson with another case. An independent example describes a queue where sales capacity could help. The unrelated lookup and the signature-only lookup after correction both return zero matches. When both topics are requested the capacity example survives the correction. The script supplies the facts and tags explicitly. It does not run independent agents.
 
 The benchmark validates the published ZIP and embedded case files against the pinned [manifest](../review/eval/manifest.json). Use isolated solver contexts with only the emitted brief. Keep the repository, plan and answer keys out of those contexts. For adjudicated JSONL in the evaluation kit’s format, run `python3 review/benchmark.py --score /path/to/ratings.jsonl`. This version rejects duplicate unrun IDs, scores on blocked trials and incomplete review records. An empty assessment has no pass rate. Coverage is a frozen assessment of the earlier baseline.
 
