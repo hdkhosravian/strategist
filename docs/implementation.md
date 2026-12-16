@@ -2,7 +2,7 @@
 
 ## Current setup and remaining work
 
-The [launcher](../strategist.py) installs a dedicated Hermes home with [configuration](../hermes/config.yaml), [chair instructions](../hermes/SOUL.md) and the [strategy skill](../skills/strategy-council/SKILL.md). The [Hermes guide](hermes.md) explains the built-in worker pool, optional official model routing and disclosure boundaries. Use the [owner brief](../examples/owner-brief.md) as optional input. The custom controller, independent CLI orchestration, case storage and live comparisons below remain future work.
+The [launcher](../strategist.py) installs a dedicated Hermes home with [configuration](../hermes/config.yaml), [chair instructions](../hermes/SOUL.md) and the [strategy skill](../skills/strategy-council/SKILL.md). The [Hermes guide](hermes.md) explains the built-in worker pool, optional official model routing and disclosure boundaries. Use the [owner brief](../examples/owner-brief.md) as optional input. The [local decision journal](local-journal.md) implements scoped storage, ranked recall and a reviewed single-provider handoff. The full controller, independent worker orchestration and live comparisons remain future work.
 
 The design must support discovery before a specific choice exists. Start with a current incident, competing explanations and one alternative that changes the mechanism. Record what moves off the owner's calendar and which constraints belong to other commitments. The [hiring illustration](opportunities.md) shows why the proposed solution can change before any options are ranked.
 
