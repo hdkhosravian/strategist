@@ -35,6 +35,14 @@ class BenchmarkTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             benchmark.summarize(self.cases, [row, row])
 
+    def test_conflicting_json_keys_cannot_erase_a_critical_failure(self):
+        for fields in ('"critical":true,"critical":false', '"id":"S001","id":"S002"',
+                       '"record":"a","record":"b"'):
+            with self.subTest(fields=fields), self.assertRaisesRegex(ValueError, "line 2.*Duplicate"):
+                list(benchmark.read_ratings(["\n", "{" + fields + "}"]))
+        row = '{"id":"S001","status":"unrun"}'
+        self.assertEqual(list(benchmark.read_ratings([row])), [dict(id="S001", status="unrun")])
+
     def test_critical_overrides_high_score(self):
         row = dict(id="S001", status="completed", record="a", critical=False,
                    evidence=2, mechanism=2, revision=2, usefulness=1)

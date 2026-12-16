@@ -44,6 +44,22 @@ def opening(case):
     return {"id": case["id"], "brief": case["brief"]}
 
 
+def read_ratings(lines):
+    """Reject ambiguous input before JSON decoding can overwrite a critical flag."""
+    def unique_fields(pairs):
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError("Duplicate JSON field")
+        return fields
+
+    for number, line in enumerate(lines, 1):
+        if line.strip():
+            try:
+                yield json.loads(line, object_pairs_hook=unique_fields)
+            except ValueError as exc:
+                raise ValueError(f"Invalid rating on line {number}: {exc}") from exc
+
+
 def grade(row):
     status = row.get("status")
     if status not in ("completed", "blocked", "unrun"):
@@ -105,7 +121,7 @@ def main():
             result = opening(match)
         elif args.score:
             with args.score.open(encoding="utf-8") as file:
-                result = summarize(cases, (json.loads(s) for s in file if s.strip()))
+                result = summarize(cases, read_ratings(file))
         else:
             result = {"verified": len(cases), "coverage": Counter(
                 c["assessment"] for c in cases
