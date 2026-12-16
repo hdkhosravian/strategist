@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+import json
 import tempfile
 import unittest
 
@@ -381,3 +382,87 @@ class ReviewedSimulation(SimulationCase):
         state = self.settle()
         self.assertEqual(state["task"]["state"], "quarantined")
         self.assertEqual(state["budget"]["spent_calls"], 1)
+
+
+class ReplyChecks(SimulationCase):
+    def setUp(self):
+        super().setUp()
+        from council.roles import digest
+
+        self.start()
+        self.cash = dict(op="cash", unit="toman", rials_per_toman=10, opening=10, floor=2,
+                         opening_at="2026-02-01T10:00Z", as_of="2026-02-01T10:00Z",
+                         obligations=[dict(id="pay", unit="toman", total=-13, events=[
+                             dict(id="rent", stage="projected", amount=-13, at="2026-02-02T10:00Z")])])
+        route = dict(route="sim-single", digest=digest("treasurer", self.cash))
+        task = self.reserve(**route)
+        self.ids = dict(case_id=self.case, task_id=task["id"])
+        sent = self.sim("dispatch", **self.ids, **route, scenario="delivered", confirm="simulate-dispatch")
+        self.attempt = sent["attempt"]["id"]
+        summary = dict(task_id=task["id"], attempt_id=self.attempt, role="treasurer",
+                       digest=route["digest"], result=dict(unit="rial", floor_status="breach",
+                                                           closing=-30, shortfall=50))
+        self.reply = dict(status="completed", exit_reason="completed", truncated=False,
+                          schema_valid=True, api_calls=1, summary=json.dumps(summary),
+                          route=dict(label="sim-single", provider="simulated", model="fixture-v1"))
+
+    def settle(self):
+        self.sim("publish", **self.ids, attempt_id=self.attempt)
+        return self.sim("reconcile", **self.ids)
+
+    def check_reply(self, **args):
+        return self.sim("check_reply", **self.ids, cash=self.cash, reply={**self.reply, **args})
+
+    def test_require_settled_receipt_current_case_and_original_schedule(self):
+        with self.assertRaises(ValueError):
+            self.check_reply()
+        self.settle()
+        self.assertEqual(self.check_reply()["check"]["status"], "consistent_fixture")
+        self.cash["opening"] = 20
+        with self.assertRaises(ValueError):
+            self.check_reply()
+        self.cash["opening"] = 10
+        self.edit()
+        with self.assertRaises(ValueError):
+            self.check_reply()
+
+    def test_invalid_conclusion_does_not_hide_only_negative_cash_day(self):
+        before = self.settle()
+        wrong = json.loads(self.reply["summary"])
+        wrong["result"]["shortfall"] = 40
+        self.assertEqual(self.check_reply(summary=json.dumps(wrong))["check"]["reason"], "calculation")
+        for change in (dict(schema_valid=False), dict(schema_valid=1), dict(api_calls=2),
+                       dict(exit_reason="max_iterations"), dict(truncated=True),
+                       dict(route=dict(self.reply["route"], fallback_activated=True)),
+                       dict(route=dict(self.reply["route"], model="other")),
+                       dict(summary="هشدار: اجاره پرداخت نمی‌شود"), dict(status="failed"),
+                       dict(summary=self.reply["summary"].replace(self.attempt, "old")),
+                       dict(summary='{"role":"fake",'+self.reply["summary"][1:])):
+            with self.subTest(change=change):
+                result = self.check_reply(**change)
+                self.assertEqual(result["check"]["status"], "quarantined")
+                self.assertEqual(result["check"]["local"]["first_breach"], "rent")
+                self.assertEqual(result["check"]["local"]["minimum"], -30)
+                self.assertEqual(result["independent_review"], "missing")
+                self.assertNotIn("هشدار", str(result))
+        self.assertEqual(before, self.sim("status", **self.ids))
+
+    def test_replay_can_clear_false_alarm_but_not_an_undated_payment(self):
+        from council.roles import digest
+        self.settle()
+        for index, expected in enumerate(("covered", "incomplete")):
+            cash = dict(self.cash, opening=15)
+            if index:
+                cash["obligations"] = [dict(cash["obligations"][0], events=[])]
+            self.sim("stop", run_id="pilot" if not index else "covered")
+            self.start(run_id=expected)
+            route = dict(route="sim-single", digest=digest("treasurer", cash))
+            task = self.reserve(run_id=expected, **route)
+            ids = dict(run_id=expected, task_id=task["id"], case_id=self.case)
+            sent = self.sim("dispatch", **ids, **route, scenario="delivered", confirm="simulate-dispatch")
+            self.sim("publish", **ids, attempt_id=sent["attempt"]["id"])
+            self.sim("reconcile", **ids)
+            check = self.sim("check_reply", **ids, cash=cash, reply={})["check"]
+            self.assertEqual(check["status"], "quarantined")
+            self.assertEqual(check["local"]["floor_status"], expected)
+            self.assertEqual(check["local"]["shortfall"], 0)

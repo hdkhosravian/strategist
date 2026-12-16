@@ -5,7 +5,7 @@ import re
 from uuid import uuid4
 
 from . import hermes_adapter as adapter
-from . import brief, jobs
+from . import brief, jobs, replies
 from .policy import key, require_save
 
 SCHEMA = (
@@ -244,9 +244,14 @@ def pending(db, case_id):
     return {"simulation": True, "pending": items}
 
 
+def _inspect(db, run_id, now, *, case_id, task_id, cash, reply):
+    row = _task(db, run_id, case_id=case_id, task_id=task_id)
+    return replies.inspect(db, row, now, cash=cash, reply=reply)
+
+
 def handle(store, now, *, action, run_id, **args):
     db = store.db
-    task_id = None
+    task_id = check = None
     if action == "start":
         _start(db, now, run_id, **args)
     else:
@@ -259,12 +264,17 @@ def handle(store, now, *, action, run_id, **args):
             return _preview(store, run_id, now, **args)
         if action == "reserve":
             task_id = _reserve(db, run, now, **args)
+        elif action == "check_reply":
+            check = _inspect(db, run_id, now, **args)
+            task_id = args["task_id"]
         elif action == "stop" and not args:
             db.execute("UPDATE simulation_runs SET state='stopped' WHERE id=? AND state='open'", (run_id,))
             refresh(db, now)
         elif action != "status" or args:
             task_id = _operate(store, run_id, now, action, **args)
     result = {"simulation": True, "budget": _budget(db, _run(db, run_id))}
+    if check:
+        result["check"] = check
     if task_id:
         row = _task(db, run_id, case_id=args["case_id"], task_id=task_id)
         result["task"] = dict(row)

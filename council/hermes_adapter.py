@@ -85,10 +85,10 @@ def observe(db, task, now, *, attempt_id, acknowledgement=False):
         (attempt_id, task["id"], task["route"], task["digest"], now, outcome, calls, credits))
 
 
-def lookup(db, task, now):
+def lookup(db, task, now, *, settled=False):
     attempt = latest(db, task)
-    if not attempt or attempt["settled"]:
-        raise ValueError("Missing or settled attempt")
+    if not attempt or (attempt["settled"] is not None) != settled:
+        raise ValueError("Missing attempt or unexpected settlement state")
     receipt = db.execute("SELECT * FROM simulation_receipts WHERE attempt_id=?",
                          (attempt["id"],)).fetchone()
     if not receipt:

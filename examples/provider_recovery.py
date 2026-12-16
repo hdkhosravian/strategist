@@ -85,6 +85,28 @@ def replay(home):
     simulate("stop", run_id="consent")
     print("Source sharing revoked. Unchanged target case. Late review quarantined, usage retained.")
 
+    # A missing field should not erase a warning. Recompute the exact schedule.
+    simulate("start", run_id="cash", credit_limit=30, call_limit=1, seconds=1200,
+             save_local=True, confirm="simulate-only")
+    schedule = dict(op="cash", unit="toman", opening=10, floor=2, rials_per_toman=10,
+                    opening_at="2026-02-01T10:00Z", as_of="2026-02-01T10:00Z",
+                    obligations=[dict(id="pay", unit="toman", total=-13, events=[
+                        dict(id="rent", stage="projected", amount=-13, at="2026-02-02T10:00Z")])])
+    canonical = json.dumps(schedule, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    route = dict(route="sim-single", digest=sha256(canonical.encode("ascii")).hexdigest())
+    held = simulate("reserve", run_id="cash", case_id=other, task="rent", if_version=1,
+                    save_local=True, **route)
+    task = dict(run_id="cash", case_id=other, task_id=held["task"]["id"])
+    sent = simulate("dispatch", **task, **route, scenario="delivered", confirm="simulate-dispatch")
+    simulate("publish", **task, attempt_id=sent["attempt"]["id"])
+    simulate("reconcile", **task)
+    reply = dict(status="completed", schema_valid=False, summary="مانده منفی هنگام اجاره")
+    checked = simulate("check_reply", **task, cash=schedule, reply=reply)["check"]
+    check(checked["status"] == "quarantined" and checked["local"]["first_breach"] == "rent")
+    check(checked["local"]["shortfall"] == 50 and checked["local"]["minimum"] == -30)
+    simulate("stop", run_id="cash")
+    print("Invalid conclusion withheld. Rent leaves -30 rials, 50 below the protected floor.")
+
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
