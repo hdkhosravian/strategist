@@ -12,6 +12,7 @@ from .brief import prepare
 from .cash import calculate
 from .evidence import assess
 from .intake import interview
+from .partnership import partnership
 from .store import ledger
 
 
@@ -78,6 +79,8 @@ def run(home, stream, *, advise=False):
         result = information(request)
     elif request.get("op") == "compare_rates":
         result = compare_rates(request)
+    elif request.get("op") == "partnership":
+        result = partnership(request)
     else:
         try:
             with ledger(home) as store:

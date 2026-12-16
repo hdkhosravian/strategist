@@ -42,3 +42,29 @@ Each pair gives successes and total trials in one disjoint group. The raw compar
 The discount appears ahead by 38 points overall. At equal weights it trails by 10 points. A strict change in direction sets `reversal` to true. A tie does not. Assignment can be `selected`, `unknown` or `randomized`. None of those labels verifies a causal effect. The calculation does not estimate sampling error or adjust for unmeasured differences.
 
 For a prospective test, define groups by prior intent before assignment. Randomize comparable buyers within groups, keep related buyers together, and predefine the follow-up period, retained contribution per eligible buyer and a harm threshold. Check spillover between arms and record withdrawals before interpreting results.
+
+## Will a partner still make the effort after signing?
+
+```sh
+python3 -B strategist.py case <<'JSON'
+{
+  "op":"partnership", "unit":"points", "owner_cost":100,
+  "owner_margin":18, "partner_margin":6, "fee":16, "rebate":4,
+  "threshold":5, "owner_outside":0, "partner_outside":0,
+  "responses":[
+    {"name":"effort", "cost":15, "outcomes":[
+      {"paid":5, "probability":"0.88"}, {"paid":4, "probability":"0.12"}
+    ]},
+    {"name":"coast", "cost":0, "outcomes":[{"paid":3, "probability":1}]}
+  ]
+}
+JSON
+```
+
+The owner incurs a fixed cost after signing. The partner pays the owner a fixed nonnegative fee and chooses a response, incurring its cost. Each paid account earns both parties their respective margins. The owner returns the rebate once when the paid count meets or exceeds the threshold. Give each response a complete distribution of possible collections.
+
+The calculation first shows the nonnegative fee interval compatible with both outside options **conditional on each response**. An interval is empty whenever its minimum exceeds its maximum. The partner chooses the highest expected payoff after signing. A fixed transfer shifts all responses equally. The owner must consider the actual incentive.
+
+In this example effort would leave the owner +0.32. The partner earns 1.8 for effort and 2 for coasting. Coasting leaves the owner −30, so the result is `decline`. Set success to 0.90 and failure to 0.10 to see a tie. At 0.95 and 0.05 the effort response wins.
+
+`owner_if_signed` lists conditional expected owner payoffs in the same order as `best_responses`. A tie needs resolution unless participation already fails. Equality with an outside option permits participation, without guaranteeing agreement. `eligible` only checks risk-neutral payoffs and the supplied responses. Check omitted strategies, cash timing, collection evidence and rebate enforceability separately.
