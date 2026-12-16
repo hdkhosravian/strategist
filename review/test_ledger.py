@@ -319,3 +319,24 @@ class LedgerTests(unittest.TestCase):
         self.send("forget", case_id=source, if_version=3, note_id=saved["note_id"],
                   confirm="delete-note")
         self.assertEqual(self.send("recall", **args)["notes"], [])
+
+    def test_scheduled_evidence_change_takes_effect_on_its_start_date(self):
+        a, b = self.case(), self.case()
+        basis = self.record(a, kind="observation", body="Payment in 30 days")
+        self.now = "2026-03-02T10:00:00+00:00"
+        boundary = "2026-04-01T00:00:00+00:00"
+        self.record(a, if_version=2, note_id=basis["note_id"], kind="observation",
+                    body="Payment in 60 days", valid_from=boundary)
+        self.record(a, if_version=3, kind="lesson", body="Check cash on day 30",
+                    basis_id=basis["note_id"], exception="Prepaid",
+                    valid_until="2026-06-01T00:00:00Z", share_until="2026-05-01T00:00:00Z")
+        prior = self.now
+        lookup = dict(case_id=b, mechanisms=["calendar"])
+        self.assertEqual(len(self.send("view", case_id=a)["notes"]), 2)
+        self.assertEqual(len(self.send("recall", **lookup)["notes"]), 1)
+        self.now = boundary
+        self.assertEqual([x["body"] for x in self.send("view", case_id=a)["notes"]],
+                         ["Payment in 60 days"])
+        self.assertEqual(self.send("recall", **lookup)["notes"], [])
+        self.assertEqual(self.send("recall", known_at=prior, **lookup)["notes"], [])
+        self.assertEqual(len(self.send("view", case_id=a, valid_at=prior)["notes"]), 2)

@@ -190,8 +190,9 @@ class Ledger:
             SELECT r.version, r.valid_from, r.valid_until FROM revisions r
               JOIN notes n ON r.note_id=n.id
              WHERE n.case_id=? AND n.id=? AND n.kind IN ('observation','outcome')
+               AND r.valid_from<=? AND r.recorded<=?
              ORDER BY r.version DESC LIMIT 1
-        """, (key(case_id, "case_id"), basis_id)).fetchone()
+        """, (key(case_id, "case_id"), basis_id, now, now)).fetchone()
         if (row is None or row["valid_from"] > now
                 or (row["valid_until"] and row["valid_until"] <= now)):
             raise ValueError("A lesson needs a current observation or outcome from this case")
@@ -218,28 +219,27 @@ class Ledger:
             SELECT n.case_id, n.kind, n.mechanism, n.basis_id, r.*
               FROM cases c JOIN notes n ON n.case_id=c.id
               JOIN revisions r ON r.note_id=n.id
-             WHERE c.scope=? AND c.purpose=?
+             WHERE c.scope=:scope AND c.purpose=:purpose
                AND r.version=(SELECT max(x.version) FROM revisions x
-                              WHERE x.note_id=n.id AND x.recorded<=? AND x.valid_from<=?)
-               AND (r.valid_until IS NULL OR r.valid_until>?)
+                              WHERE x.note_id=n.id AND x.recorded<=:cutoff AND x.valid_from<=:effective)
+               AND (r.valid_until IS NULL OR r.valid_until>:effective)
                AND (n.basis_id IS NULL OR EXISTS (
                     SELECT 1 FROM revisions b
                      WHERE b.note_id=n.basis_id AND b.version=r.basis_version
-                       AND b.recorded<=? AND b.valid_from<=?
-                       AND (b.valid_until IS NULL OR b.valid_until>?)
+                       AND b.recorded<=:cutoff AND b.valid_from<=:effective
+                       AND (b.valid_until IS NULL OR b.valid_until>:effective)
                        AND b.version=(SELECT max(z.version) FROM revisions z
-                                      WHERE z.note_id=b.note_id AND z.recorded<=?)
-                       AND (c.id=? OR ((b.valid_until IS NULL OR b.valid_until>?)
+                                      WHERE z.note_id=b.note_id AND z.recorded<=:cutoff AND z.valid_from<=:effective)
+                       AND (c.id=:case_id OR ((b.valid_until IS NULL OR b.valid_until>:now)
                             AND b.version=(SELECT max(v.version) FROM revisions v
-                                           WHERE v.note_id=b.note_id)))
+                                           WHERE v.note_id=b.note_id AND v.valid_from<=:now)))
                ))
-               AND (c.id=? OR (? AND r.share_until>? AND
-                    (r.valid_until IS NULL OR r.valid_until>?) AND
+               AND (c.id=:case_id OR (:recall AND r.share_until>:now AND
+                    (r.valid_until IS NULL OR r.valid_until>:now) AND
                     r.version=(SELECT max(y.version) FROM revisions y WHERE y.note_id=n.id)))
              ORDER BY r.recorded DESC, n.id
-        """, (case["scope"], case["purpose"], cutoff, effective, effective,
-              cutoff, effective, effective, cutoff, case_id, now, case_id,
-              op == "recall", now, now))
+        """, {"scope": case["scope"], "purpose": case["purpose"], "cutoff": cutoff,
+              "effective": effective, "case_id": case_id, "now": now, "recall": op == "recall"})
         notes = []
         for row in rows:
             own = row["case_id"] == case_id
