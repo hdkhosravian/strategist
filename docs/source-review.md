@@ -42,3 +42,22 @@ Ten units at 80 plus the three order-level charges cost 835. Use an alias for th
 Only confirmed checkout terms or signed quotes can qualify. Classify other sources as `listing` or `screenshot`. Set `terms` to `withdrawn` if a coupon disappears or `unknown` when unconfirmed. Enter zero for confirmed no charge and `null` for missing costs or dates. The start is inclusive and expiry exclusive. Use original dates with time zones. Compare quantity, scope, cohort and units exactly.
 
 If no offer qualifies, request fresh terms. Expired but otherwise matching prices remain separate reference points for sensitivity analysis. No result confirms that checkout will succeed, reserves a price or demonstrates settlement.
+
+## Paginated Persian tables · S089
+
+Use a separate [reader approval](reader.md) for each highlighted page in a dynamic table. Keep the same case version, URL, browser tab, document, issuer, title and access context. Each selection must contain all header lines followed by tab-separated data rows. Do not select subtotal rows, repeated totals or a footer. The last header line determines the column count. Use a stable row key across all pages.
+
+Send the following shape to the local case command. Replace the placeholder capture with the **original capture object from the popup**, including its local tab and document identifiers. A receipt alone cannot reconstruct private content. Supply one object per available page.
+
+```json
+{
+  "op":"reader","action":"table","case_id":"CASE_ID",
+  "page_count":4,"row_count":4,"headers":["فروش","ردیف\tمبلغ (ریال)"],
+  "key_column":0,"value_column":1,
+  "pages":[{"number":1,"reader_id":"READER_ID","capture":"ORIGINAL_CAPTURE_OBJECT"}]
+}
+```
+
+Page numbers start at one. Column indexes start at zero. Counts, page labels, the selected measure and the decision to add it are owner declarations. Compare them with the rendered source. The tool preserves the original cell, row key and locator and accepts whole values written with Latin, Persian or Arabic digits. It rejects mixed grouping separators, decimal values, duplicate rows and inconsistent headers. The missing-page list is bounded to 10,000 pages.
+
+Every supplied capture must still match its accepted digest and the original permission window. If page three is missing, pages one, two and four yield `3/4`, `missing_pages: [3]` and a null total. A row-count mismatch also suppresses the total. If the site changes the document, omits headers, flattens cells or takes longer than the permission window, request a permitted export. No calculation proves the site was read or the declared page count is accurate.

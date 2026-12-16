@@ -222,3 +222,61 @@ class ReaderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.reader("accept", confirm="accept-local", digest=preview["digest"], capture=capture)
         self.assertEqual(self.reader("status")["state"], "expired")
+
+    def page(self, number, cell, **changes):
+        permit = self.reader("request", **self.fields)
+        ref = permit["reader_id"]
+        fields = dict(locator=f"page {number}", excerpt=f"فروش\nردیف\tمبلغ (ریال)\n{number}\t{cell}")
+        capture = self.selection(**dict(fields, **changes))
+        preview = self.reader("preview", reader_id=ref, capture=capture)
+        self.reader("accept", reader_id=ref, confirm="accept-local",
+                    digest=preview["digest"], capture=capture)
+        return dict(number=number, reader_id=ref, capture=capture)
+
+    def table(self, pages, **changes):
+        fields = dict(op="reader", action="table", case_id=self.case, page_count=4,
+                      row_count=4, headers=["فروش", "ردیف\tمبلغ (ریال)"],
+                      key_column=0, value_column=1, pages=pages)
+        return self.execute(**dict(fields, **changes))
+
+    def test_s089_complete_and_partial_persian_table(self):
+        pages = [self.page(1, "۱٬۲۰۰"), self.page(2, "٢٣"), self.page(4, "−۵")]
+        partial = self.table(pages)
+        self.assertEqual(partial["coverage"], "3/4")
+        self.assertEqual(partial["missing_pages"], [3])
+        self.assertIsNone(partial["total"])
+        pages.append(self.page(3, "۱۰۰"))
+        result = self.table(pages)
+        self.assertEqual(result["coverage"], "4/4")
+        self.assertEqual(result["total"], 1318)
+        self.assertEqual(result["cells"][0]["original"], "۱٬۲۰۰")
+        self.assertEqual(result["cells"][2]["locator"], "page 3")
+        self.assertEqual(result["headers"], ["فروش", "ردیف\tمبلغ (ریال)"])
+        self.assertFalse(result["verified"])
+        self.assertIsNone(self.table(pages, row_count=5)["total"])
+
+    def test_s089_reject_bad_numeric_forms_mixed_headers_and_duplicate_rows(self):
+        first = self.page(1, "۴۰")
+        for cell in ("۱٬۲", "۱۰.۰", "۱۲,۰۰۰٬۰۰۰", "۱۲۳ ریال", "—"):
+            with self.subTest(cell=cell), self.assertRaises(ValueError):
+                self.table([first, self.page(2, cell)])
+        for change in (dict(issuer="other"), dict(access="member"), dict(tab_id=22),
+                       dict(excerpt="فروش\nردیف\tمبلغ (تومان)\n2\t۵۰"),
+                       dict(excerpt="فروش\nردیف\tمبلغ (ریال)\n۱\t۵۰")):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.table([first, self.page(2, "۵۰", **change)])
+        with self.assertRaises(ValueError):
+            self.table([first, dict(first, number=2)])
+
+    def test_s089_recheck_exact_capture_and_permission_at_calculation(self):
+        first = self.page(1, "۵")
+        replacement = dict(first, capture=dict(first["capture"], excerpt="changed"))
+        with self.assertRaises(ValueError):
+            self.table([replacement])
+        self.reader("revoke", reader_id=first["reader_id"])
+        with self.assertRaises(ValueError):
+            self.table([first])
+        second = self.page(2, "۲")
+        self.now += timedelta(minutes=10)
+        with self.assertRaises(ValueError):
+            self.table([second])

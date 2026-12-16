@@ -58,7 +58,7 @@ def _status(row, case, now):
                 accepted_at=row["accepted_at"], purpose=case["purpose"], destination="local-only")
 
 
-def _review(db, case, row, now, action, *, capture, digest=None, confirm=None):
+def _digest(case, row, now, capture):
     fields = {"url", "title", "issuer", "locator", "excerpt", "captured_at",
               "access", "coverage", "tab_id", "document_id"}
     if not isinstance(capture, dict) or capture.keys() != fields:
@@ -78,7 +78,11 @@ def _review(db, case, row, now, action, *, capture, digest=None, confirm=None):
 
     binding = [row["id"], case["id"], case["version"], case["purpose"], row["valid_from"],
                row["expires_at"], "local-only", capture]
-    expected = hashlib.sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()
+
+
+def _review(db, case, row, now, action, *, capture, digest=None, confirm=None):
+    expected = _digest(case, row, now, capture)
     if action == "preview":
         if digest is not None or confirm is not None:
             raise ValueError("Preview does not accept a confirmation")
@@ -94,10 +98,22 @@ def _review(db, case, row, now, action, *, capture, digest=None, confirm=None):
     return {k: v for k, v in capture.items() if k not in ("tab_id", "document_id")}
 
 
+def _accepted(db, case, now, ref, capture):
+    row = db.execute("SELECT * FROM reader_requests WHERE id=? AND case_id=?",
+                     (key(ref, "reader_id"), case["id"])).fetchone()
+    if (row is None or row["state"] != "accepted" or row["case_version"] != case["version"]
+            or not row["accepted_at"] <= now < row["expires_at"]
+            or not hmac.compare_digest(row["digest"], _digest(case, row, now, capture))):
+        raise ValueError("An exact, current and unrevoked local acceptance is required for every page")
+
+
 def handle(db, case, now, *, action, **args):
     """Called under the journal write lock, including checks against the case version."""
     if action == "request":
         return _issue(db, case, now, **args)
+    if action == "table":
+        from .tables import review_table
+        return review_table(lambda ref, capture: _accepted(db, case, now, ref, capture), **args)
     ref = key(args.pop("reader_id", None), "reader_id")
 
     def load():
