@@ -14,6 +14,7 @@ from .evidence import assess
 from .intake import interview
 from .operations import calendar, capacity
 from .partnership import partnership
+from .sources import report_growth
 from .store import ledger
 
 
@@ -74,6 +75,8 @@ def run(home, stream, *, advise=False):
         result = interview(request.get("language"), request.get("choice"))
     elif request.get("op") == "evidence":
         result = assess(request)
+    elif request.get("op") == "report_growth":
+        result = report_growth(request)
     elif request.get("op") == "cash":
         result = calculate(request)
     elif request.get("op") == "information":
