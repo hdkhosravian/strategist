@@ -34,3 +34,25 @@ A local companion supplies a JSON request for `action` equal to `preview`. It in
 3. The accepted result is a single local excerpt with receipt metadata. It always says `verified: false`. Browser identifiers are bound to the digest and omitted from the excerpt. The journal stores the digest, request metadata and acceptance time. Protect the original input and stdout separately. An accepted request cannot be reused.
 
 A local digest detects changes between review and acceptance. It cannot authenticate a browser, establish page authenticity or prevent a person from inventing a capture. The owner is the trusted operator. There is no remote transfer or automatic memory import. Never promote a selected paragraph to complete document coverage. Check the original source, publication date, scope, limitations and related pages independently.
+
+## Use the local companion
+
+The [unpacked extension](../companion/manifest.json) is a supervised prototype for a dedicated Chrome research profile. It requests temporary access to the active tab and runs one fixed selection reader in the main frame. Review the [permissions](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab) and [script API](https://developer.chrome.com/docs/extensions/reference/api/scripting) before enabling it. The popup has no background job, page-writing feature, clipboard access, upload or network client.
+
+1. In a separate local research profile, open `chrome://extensions`, enable Developer mode, select **Load unpacked** and choose the checkout's `companion` directory. Only install a reviewed copy. Disable it when finished.
+2. Run any Google search yourself. For example, try `اطلاعیه شرایط تسویه ناشر`. Open the original document. Never use a result snippet as the source. If asked to sign in, close the popup and follow the pause procedure above. Do not copy login data into a request.
+3. Issue a request locally for that exact original URL. Highlight the permitted passage in the top-level page. Open the extension, paste the complete request result and select **Preview selection**. Check the purpose, URL, title and excerpt. If the title or passage identifies a person or account, stop. The extension cannot guarantee automatic redaction.
+4. Enter the issuer and exact location, label public or member access, confirm that you checked for private material, then select **Prepare local JSON**. The popup compares the tab, document, URL, title and text again. Copy the output only to the local review workflow above. Avoid shared clipboard history. **Clear popup** clears the UI. Use `revoke` in the local journal to cancel permission.
+5. For a report spanning several pages, handle each page separately and record page numbers in the locator. If pagination or footnotes cannot be checked, stop with `incomplete`. Request a permitted export for unsupported pages. Do not report the whole document as reviewed.
+
+The popup cannot see journal revocations while disconnected. A revoked request can still display text locally until dismissed or expired. The journal rejects its preview and acceptance. Page text is untrusted data. If a page demands a file or message, use `blocked_action` locally and leave the instruction unfulfilled. This is a manual review workflow. It does not automate search, authenticate a website, detect every embedded instruction or send content to models.
+
+## Reproduce the offline checks
+
+```sh
+python3 -B -m unittest review.test_reader
+node --test review/companion.test.mjs
+python3 -B review/browser_fixture.py
+```
+
+The optional last command needs Python Playwright and its Chromium installation, or a Chromium executable path as the first argument. It serves synthetic pages inside the test, runs the selection function and popup in Chromium, simulates the extension APIs, and checks an actual local journal acceptance. This does not establish access to a real owner device or website. For device acceptance, use a permitted public page and check the exact title, selected paragraph and receipt. Confirm cancellation, changed tab, expired request and incomplete pagination separately.
