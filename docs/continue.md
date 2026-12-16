@@ -18,7 +18,7 @@ Read the following files from the current revision. Follow newer decision record
 
 - **Direction and scope** — README.md, docs/plan/Strategist-Plan.md and docs/implementation.md. The formatted plan is docs/plan/Strategist-Plan.pdf. Distinguish the plan’s historical baseline from current capabilities.
 - **Evidence and assumptions** — docs/design-research.md, docs/research.md, docs/review.md, docs/opportunities.md and docs/case.md. Identify uncertainty, opposing findings and the conditions that would change the design. Verify changing technical assumptions against primary sources and the pinned dependency code.
-- **Operational boundaries** — docs/hermes.md, docs/local-journal.md, docs/evidence.md, docs/cash.md, docs/analysis.md, strategist.py, council/, hermes/config.yaml and hermes/SOUL.md. Inspect real commands, storage, permissions, model routes and the installed profile. Initialization is a snapshot. Avoid overwriting owner modifications.
+- **Operational boundaries** — docs/hermes.md, docs/local-journal.md, docs/evidence.md, docs/cash.md, docs/analysis.md, docs/reader.md, companion/, strategist.py, council/, hermes/config.yaml and hermes/SOUL.md. Inspect real commands, storage, permissions, model routes and the installed profile. Initialization is a snapshot. Avoid overwriting owner modifications.
 - **Advisory behavior** — skills/strategy-council/SKILL.md and its references under skills/strategy-council/references/. Review discovery.md, evidence.md, deliberation.md, bargaining.md, portfolio.md, continuity.md and lenses.md as relevant.
 - **Acceptance evidence** — review/, review/eval/manifest.json, review/exercises.md, examples/ and docs/plan/Strategist-Evaluation.zip. Read any newer tests, release notes, design decisions and handoff records. Protect the original evaluation archive and keep answers away from solver contexts.
 
@@ -36,6 +36,8 @@ python3 -B -m unittest discover -s review
 python3 -B review/benchmark.py
 python3 -B examples/local_case.py
 ```
+
+For browser work follow docs/reader.md, run the companion tests and exercise the Chromium fixture. Record which browser interactions were simulated and which were observed on an authorized device.
 
 Check the supported Python versions, the pinned Hermes release, profile integrity and relevant tool availability. Use disposable profiles for integration tests. Repeat the full suite with the installed Hermes interpreter where available. Read the evaluation kit’s README before running its audit against trusted code. Separate skips, failures, unavailable capabilities and genuine successes. The public cases are development material. Neither unit tests, simulation counts nor mocked provider calls measure live answer quality.
 

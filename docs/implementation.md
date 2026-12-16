@@ -35,7 +35,22 @@ Work on `feature/decision-analysis` started from that merge. The [calculation gu
 
 At [77d80ca](https://github.com/hdkhosravian/strategist/commit/77d80ca16b9223f75ba4165312f2727d16d3d69f), the [guide integration test](../review/test_offline_guides.py) ran eight documented requests in a disposable profile. No journal was created. Python 3.14 with Hermes passed all 92 tests. Python 3.10, 3.12 and 3.13 each passed 91 and skipped the Hermes integration check. These tests leave the original 100-case classification and live ratings unchanged.
 
-**Next acceptance check.** For S082–S085, build offline fixtures for a selected original page, inaccessible material, an expired permission, a login pause and an instruction embedded in page text. Verify that only the approved extract is returned with provenance. Require a real capture receipt before reporting access on an authorized device. Keep solution keys out of adviser inputs. The earlier phase still needs semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
+The decision calculations reached main at [45d9d0e](https://github.com/hdkhosravian/strategist/commit/45d9d0e7c9111191377e9f845ba5ab4fb76a129c). Review found equivalent Unicode labels could double-count groups or create a false tie. The corrected branch passed 95 tests after integration with Hermes installed. Independent enumeration during review matched 5,250 information policies and 4,410 capacity scenarios.
+
+### Supervised browser prototype
+
+Development on `feature/local-reader` started at that merge. Read the [local reader guide](reader.md) before opening a journal with this branch. It upgrades the local schema to version 2. Run the tests on a disposable profile.
+
+| Checkpoint | Verified boundary |
+|---|---|
+| [6cae06d](https://github.com/hdkhosravian/strategist/commit/6cae06d70bf1b58c48845dedf46fb839fa09c8a8) | Case version, exact URL, ten-minute window, manual pause and resume, revocation and incomplete coverage |
+| [7c01e6e](https://github.com/hdkhosravian/strategist/commit/7c01e6ea2062b1e6a545df59dba031b064e01e60) | Pending digest, single-use acceptance and no excerpt stored in the ledger |
+| [ac233a5](https://github.com/hdkhosravian/strategist/commit/ac233a594540a8faa6a96ed8ea2a839e9359a21c) | [Companion](../companion/manifest.json) with synthetic Persian text, changed selection and form exclusion in Chromium. Tab and scripting APIs were simulated. |
+| [6b5632e](https://github.com/hdkhosravian/strategist/commit/6b5632ecceeba11f51679d135fc4da98b5002618) | Schema migration left the unrelated fixture byte-identical. Two concurrent approvals yielded one acceptance. |
+
+The branch passed 107 Python tests with Hermes installed, three Node tests and a synthetic Chromium run. Python 3.10, 3.12 and 3.13 each skipped the Hermes integration. No owner browser, authenticated source, live Iranian page or paid provider was used.
+
+**Next acceptance check.** S082–S085 remain partial until tested on an authorized device with a real selection and a reviewed receipt. Exercise the installed popup, login interruption, revocation, navigation and incomplete coverage. The offline workflow requires manual transfer and cannot prove authenticity, infer completeness or retract an exported copy. No external delivery exists. Continue independent offline tests for truncated reports, cohort labels and stale data while live validation is pending. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
 
 ## Start with the smallest comparison
 
