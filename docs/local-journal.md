@@ -78,7 +78,7 @@ Add `"query": "امضای قرارداد"` to recall with the relevant mechanism
 ## Limits
 
 - The local SQLite file is stored under the dedicated home at `private/council.sqlite3`. On POSIX, the home, private directory and database must be owner-only. Use OS access controls and disk encryption. The database is plaintext. This is a single-user design, without tenant authentication or isolation from processes running as the same user.
-- Journal requests never start Hermes or contact a provider. Chat, session transcripts, OS backups, exports and other tools have separate data lifecycles. Forgetting checks only the active journal. A backup may restore deleted data. Review and reconcile it offline before use.
+- The case command never starts Hermes or contacts a provider. The separate advise command can do both. Chat, session transcripts, OS backups, exports and other tools have separate data lifecycles. Forgetting checks only the active journal. A backup may restore deleted data. Review and reconcile it offline before use.
 - Matching uses explicit tags with case folding, Persian and Arabic digit and letter normalization and whitespace handling. It does not infer scheduling conflicts from prose. This version has no automatic memory injection into chat, autonomous lesson promotion, external research, multi-agent exchanges or live outcome scoring.
 - Use this as a development pilot with synthetic cases. The public 100-case set cannot serve as a hidden release test.
 
@@ -99,3 +99,13 @@ Use the case command with the following fields. Supply your own sanitized questi
 ```
 
 Preview is local. It shows the exact user prompt, requested provider and model, expiry and a digest identifying this selection. The stored case question, sources, mechanism tags and record IDs are omitted. Each selected body and its lesson exception are included in full, so inspect for private details. The digest detects changes to a reviewed brief. It is not a credential or proof of authorization.
+
+## Send a reviewed brief to Hermes
+
+This is optional. Configure a trusted Hermes v1.0.4 installation and an eligible named provider first. The provider may charge for use and retain the prompt. The handoff requests safe mode and a single answer with only the clarify toolset. It uses the advisory instructions shown in preview, without the normal chat's skill preload, delegation, web or profile customizations. Hermes may still add its own system instructions and keep transcripts. Check the actual provider environment. Automatic and custom provider names and explicit remote gateway overrides are unsupported.
+
+1. Review the local preview. Check every included field and the provider, model and expiry. Choose a short expiry. Redact private text before previewing it.
+2. In a protected copy of the original request change op to `advise`, set `confirm` to `send-to-hermes` and add `digest` with the reviewed digest. Keep all other inputs unchanged. Do not copy the generated prompt into the request.
+3. Run `python3 strategist.py advise < /path/to/approved.json`. Use the same dedicated home as before. The separate command reconstructs the selection, checks current permissions and refuses changes. It pipes the reviewed prompt through standard input and returns the Hermes exit code. The answer is not automatically recorded in the journal.
+
+This check runs at dispatch. A previously delivered prompt cannot be recalled by deleting the local record. Confirmation is local and repeatable until expiry, so avoid resubmitting a request after an uncertain result. The tests exercise the real Hermes argument parser and stdin reader when available, with gateway execution mocked.

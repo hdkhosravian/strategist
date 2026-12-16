@@ -1,5 +1,10 @@
 """Local case commands accept one JSON object over stdin, never case text in argv."""
+import hmac
 import json
+import os
+import re
+import shutil
+import subprocess
 import sqlite3
 
 from .brief import prepare
@@ -16,10 +21,48 @@ def _unique_pairs(pairs):
     return result
 
 
-def run(home, stream):
+def _advise(home, request):
+    """Explicit send path. Reconstruct the prompt from the current journal before dispatch."""
+    if request.pop("confirm", None) != "send-to-hermes":
+        raise ValueError("Explicit send-to-hermes confirmation is required")
+    digest = request.pop("digest", None)
+    if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+        raise ValueError("Provide the digest from the reviewed preview")
+    if os.environ.get("HERMES_TUI_GATEWAY_URL", "").strip():
+        raise ValueError("External Hermes gateway overrides are unsupported for journal briefs")
+    hermes = shutil.which("hermes")
+    if not hermes:
+        raise ValueError("Install Hermes and make its executable available on PATH")
+    with ledger(home) as store:
+        preview = _preview(store, request)
+    if not hmac.compare_digest(preview["digest"], digest):
+        raise ValueError("The selection or route changed. Review a new preview.")
+    command = [hermes, "chat", "--cli", "--safe-mode", "--oneshot", "--quiet",
+               "--provider", preview["provider"], "--model", preview["model"],
+               "--toolsets", "clarify", "--query-file", "-"]
+    env = dict(os.environ, HERMES_HOME=str(home), PYTHONIOENCODING="utf-8")
+    return subprocess.run(command, input=preview["prompt"].encode("utf-8"),
+                          cwd=home / "workspace", env=env, check=False).returncode
+
+
+def _preview(store, fields):
+    try:
+        return prepare(store, **fields)
+    except TypeError as exc:
+        raise ValueError("Missing or unexpected preview fields") from exc
+
+
+def run(home, stream, *, advise=False):
     request = json.load(stream, object_pairs_hook=_unique_pairs)
     if not isinstance(request, dict):
         raise ValueError("Provide one JSON object")
+    if advise:
+        if request.pop("op", None) != "advise":
+            raise ValueError("The advise command requires an advise request")
+        try:
+            return _advise(home, request)
+        except sqlite3.Error as exc:
+            raise ValueError("Cannot verify current permissions. No brief was sent.") from exc
     if request.get("op") == "interview":
         if request.keys() - {"op", "language", "choice"}:
             raise ValueError("Unexpected interview fields")
@@ -29,10 +72,7 @@ def run(home, stream):
             with ledger(home) as store:
                 if request.get("op") == "preview":
                     request.pop("op")
-                    try:
-                        result = prepare(store, **request)
-                    except TypeError as exc:
-                        raise ValueError("Missing or unexpected preview fields") from exc
+                    result = _preview(store, request)
                 else:
                     result = store.execute(request)
         except sqlite3.Error as exc:

@@ -18,6 +18,8 @@ INSTRUCTIONS = (
 def prepare(store, *, case_id, question, note_ids, provider, model, expires_at, mechanisms=None):
     """Build only from currently visible notes. Do not emit identifiers or source labels."""
     key(provider, "provider")
+    if provider.lower() in ("auto", "custom"):
+        raise ValueError("Choose an explicit named Hermes provider")
     if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_./:+-]*", model):
         raise ValueError("Provide a model identifier")
     text(question, "question")
