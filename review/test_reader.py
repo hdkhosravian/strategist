@@ -241,6 +241,9 @@ class ReaderTests(unittest.TestCase):
         return self.execute(**dict(fields, **changes))
 
     def test_s089_complete_and_partial_persian_table(self):
+        empty = self.table([])
+        self.assertEqual(empty["origin"], "no_receipts")
+        self.assertIsNone(empty["total"])
         pages = [self.page(1, "۱٬۲۰۰"), self.page(2, "٢٣"), self.page(4, "−۵")]
         partial = self.table(pages)
         self.assertEqual(partial["coverage"], "3/4")
@@ -253,11 +256,16 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(result["cells"][0]["original"], "۱٬۲۰۰")
         self.assertEqual(result["cells"][2]["locator"], "page 3")
         self.assertEqual(result["headers"], ["فروش", "ردیف\tمبلغ (ریال)"])
+        self.assertEqual(result["access"], "public")
+        self.assertNotIn("tab_id", result)
         self.assertFalse(result["verified"])
         self.assertIsNone(self.table(pages, row_count=5)["total"])
 
     def test_s089_reject_bad_numeric_forms_mixed_headers_and_duplicate_rows(self):
         first = self.page(1, "۴۰")
+        with self.assertRaises(ValueError):
+            blank = self.page(1, "۴۰", excerpt="فروش\nردیف\t\n1\t۴۰")
+            self.table([blank], headers=["فروش", "ردیف\t"], row_count=1, page_count=1)
         for cell in ("۱٬۲", "۱۰.۰", "۱۲,۰۰۰٬۰۰۰", "۱۲۳ ریال", "—"):
             with self.subTest(cell=cell), self.assertRaises(ValueError):
                 self.table([first, self.page(2, cell)])

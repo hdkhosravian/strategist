@@ -16,6 +16,8 @@ class OfflineGuidesTests(unittest.TestCase):
         expected = {
             "cash": ("floor_status", "breach"),
             "evidence": ("status", "unknown"),
+            "report_growth": ("growth_percent", "-10"),
+            "quote_review": ("eligible", {"vendor": 835}),
             "information": ("choice", "test"),
             "compare_rates": ("reversal", True),
             "partnership": ("status", "decline"),
@@ -28,7 +30,7 @@ class OfflineGuidesTests(unittest.TestCase):
             home = Path(folder) / "profile"
             command = [sys.executable, "-B", str(ROOT / "strategist.py"), "--home", str(home)]
             subprocess.check_output([*command, "init"])
-            for name in ("analysis.md", "cash.md", "evidence.md"):
+            for name in ("analysis.md", "cash.md", "evidence.md", "source-review.md"):
                 guide = (ROOT / "docs" / name).read_text(encoding="utf-8")
                 for raw in re.findall(r"<<'JSON'\n(.*?)\nJSON", guide, re.S):
                     op = json.loads(raw)["op"]

@@ -24,10 +24,13 @@ def review_table(require_receipt, *, pages, page_count, row_count, headers, key_
     for line in headers:
         if len(text(line, "header").splitlines()) != 1:
             raise ValueError("Provide each header on a separate line")
-    width = len(headers[-1].split("\t"))
+    labels = headers[-1].split("\t")
+    width = len(labels)
     if (any(type(i) is not int or not 0 <= i < width for i in (key_column, value_column))
             or key_column == value_column):
         raise ValueError("Select distinct row key and value columns in the last header")
+    text(labels[key_column], "key column label")
+    text(labels[value_column], "value column label")
 
     numbers, refs, locators, keys = set(), set(), set(), set()
     cells, source = [], None
@@ -43,7 +46,7 @@ def review_table(require_receipt, *, pages, page_count, row_count, headers, key_
         numbers.add(number)
         refs.add(ref)
         locators.add(mechanism(locator))
-        identity = tuple(capture[k] for k in ("url", "issuer", "title", "access", "tab_id", "document_id"))
+        identity = {k: capture[k] for k in ("url", "issuer", "title", "access", "tab_id", "document_id")}
         if source is not None and source != identity:
             raise ValueError("Pages must come from the same document, tab, issuer and access context")
         source = identity
@@ -69,4 +72,5 @@ def review_table(require_receipt, *, pages, page_count, row_count, headers, key_
     return dict(coverage=f"{len(numbers)}/{page_count}", missing_pages=missing, row_count=len(cells),
                 expected_rows=row_count, headers=headers, cells=sorted(cells, key=lambda x: x["page"]),
                 total=sum(cell["amount"] for cell in cells) if complete else None,
-                verified=False, origin="local_receipts", coverage_declared=True)
+                verified=False, origin="local_receipts" if source else "no_receipts",
+                access=source["access"] if source else None, coverage_declared=True)
