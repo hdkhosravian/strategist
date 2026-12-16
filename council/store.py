@@ -125,7 +125,7 @@ class Ledger:
                 result = commands[op](op, now, **args)
             except TypeError as exc:
                 raise ValueError("Missing or unexpected request fields") from exc
-        if isinstance(result, reader.ClosedRequest):
+        if isinstance(result, (reader.ClosedRequest, jobs.RefusedJob)):
             raise result
         return result
 

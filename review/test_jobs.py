@@ -226,3 +226,22 @@ class Jobs(unittest.TestCase):
             result = self.job("reconcile", job_id=auth["job_id"])
             self.assertEqual(result["state"], "quarantined")
             self.assertNotIn("result", result)
+
+    def test_refused_late_worker_cannot_revive_after_clock_rollback(self):
+        auth = self.dispatch()
+        self.now += timedelta(seconds=60)
+        with self.assertRaises(ValueError):
+            self.job("deliver", **auth, payload=bid())
+        self.now -= timedelta(seconds=10)
+        with self.assertRaises(ValueError):
+            self.job("deliver", **auth, payload=bid())
+        self.assertEqual(self.job("status", job_id=auth["job_id"])["state"], "unknown")
+
+    def test_active_reader_survives_job_upgrade(self):
+        permit = self.call(op="reader", action="request", case_id=self.case, if_version=1,
+                           url="https://notice.example.ir/public/42", save_local=True)
+        self.enqueue()
+        reader = self.call(op="reader", action="status", case_id=self.case,
+                           reader_id=permit["reader_id"])
+        self.assertEqual(reader["state"], "active")
+        self.assertEqual(reader["expires_at"], permit["expires_at"])

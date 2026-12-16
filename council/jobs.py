@@ -215,6 +215,10 @@ def _summary(row):
     return dict(public, job_id=row["id"])
 
 
+class RefusedJob(ValueError):
+    """Raise after durable recovery of expired attempts."""
+
+
 def handle(db, case, now, *, action, job_id=None, **args):
     if db.execute("PRAGMA user_version").fetchone()[0] == 3:
         if action == "list" and job_id is None and not args:
@@ -223,7 +227,22 @@ def handle(db, case, now, *, action, job_id=None, **args):
             raise ValueError("No jobs in this journal")
         for sql in SCHEMA:
             db.execute(sql)
+        # Failure must roll back even the schema change on first use.
+        return _apply(db, case, now, action, job_id, args)
     _refresh(db, now)
+    # A refused operation must not undo an observed timeout. Preserve the
+    # sweep, but roll back any tentative replacement or other caller changes.
+    db.execute("SAVEPOINT job_request")
+    try:
+        result = _apply(db, case, now, action, job_id, args)
+    except (ValueError, TypeError) as exc:
+        db.execute("ROLLBACK TO job_request")
+        result = RefusedJob(str(exc) if isinstance(exc, ValueError) else "Invalid job fields")
+    db.execute("RELEASE job_request")
+    return result
+
+
+def _apply(db, case, now, action, job_id, args):
     extra = {}
     if action == "list" and job_id is None and not args:
         rows = db.execute("SELECT * FROM jobs WHERE case_id=? ORDER BY rowid", (case["id"],))
