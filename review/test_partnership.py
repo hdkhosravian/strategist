@@ -16,6 +16,11 @@ def offer(fee=12, rebate=0, success=1, **changes):
 
 
 class PartnershipTests(unittest.TestCase):
+    def test_equivalent_names_cannot_create_a_false_tie(self):
+        action = dict(name="café", cost=0, outcomes=[dict(paid=10, probability=1)])
+        with self.assertRaises(ValueError):
+            offer(responses=[action, dict(action, name="cafe\u0301")])
+
     def test_s004_participation_is_conditional_on_response(self):
         effort = offer()["responses"]["effort"]
         self.assertEqual((effort["min_fee"], effort["max_fee"]), ("10", "15"))

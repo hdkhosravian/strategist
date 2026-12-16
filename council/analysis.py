@@ -2,8 +2,14 @@
 from decimal import Decimal, Inexact, localcontext
 from fractions import Fraction
 import re
+import unicodedata
 
 from .policy import text
+
+
+def _label(value, field):
+    """Compare equivalent labels without folding distinct words or changing case."""
+    return unicodedata.normalize("NFC", text(value, field).strip())
 
 
 def _number(value):
@@ -102,7 +108,7 @@ def compare_rates(request):
     for group in groups:
         if not isinstance(group, dict) or group.keys() != {"name", "weight", "offer", "baseline"}:
             raise ValueError("Missing or unexpected group fields")
-        name = text(group["name"], "name").strip()
+        name = _label(group["name"], "name")
         weight = _number(group["weight"])
         if name in results or weight <= 0:
             raise ValueError("Groups need unique names and positive target weights")
@@ -130,7 +136,10 @@ def compare_rates(request):
 def _payoff_map(values):
     if not isinstance(values, dict) or not values:
         raise ValueError("Supply payoffs by named state")
-    return {text(state, "state"): _number(value) for state, value in values.items()}
+    payoffs = {_label(state, "state"): _number(value) for state, value in values.items()}
+    if len(payoffs) != len(values):
+        raise ValueError("Duplicate state label")
+    return payoffs
 
 
 def _timed_payoffs(option):
@@ -162,8 +171,12 @@ def regret(request):
         raise ValueError("Supply options and a nonnegative loss limit")
     feasible, excluded, late = {}, [], []
     states = None
-    for name, option in options.items():
-        text(name, "option")
+    names = set()
+    for label, option in options.items():
+        name = _label(label, "option")
+        if name in names:
+            raise ValueError("Duplicate option label")
+        names.add(name)
         values, delayed = _timed_payoffs(option)
         if states is None:
             states = values.keys()

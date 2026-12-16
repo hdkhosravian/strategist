@@ -1,7 +1,7 @@
 """One fixed transfer, one contingent rebate and risk-neutral responses."""
 from fractions import Fraction
 
-from .analysis import _exact, _number
+from .analysis import _exact, _label, _number
 from .policy import text
 
 
@@ -50,7 +50,7 @@ def partnership(request):
     results, owners, partners = {}, {}, {}
     for response in request["responses"]:
         owner, partner = _payoffs(response, terms)
-        name = text(response["name"], "name").strip()
+        name = _label(response["name"], "name")
         if name in results:
             raise ValueError("Duplicate response")
         low = max(Fraction(0), terms["owner_outside"] - owner)

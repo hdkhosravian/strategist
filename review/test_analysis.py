@@ -87,6 +87,13 @@ def comparison():
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_equivalent_group_names_cannot_double_weight_the_same_population(self):
+        data = comparison()
+        data["groups"][0]["name"] = "café"
+        data["groups"][1]["name"] = " cafe\u0301 "
+        with self.assertRaises(ValueError):
+            evaluate(data)
+
     def test_s003_reversal_is_not_a_causal_conclusion(self):
         data = comparison()
         result = evaluate(data)
@@ -135,6 +142,18 @@ def scenario(signal=20, limit=80):
 
 
 class RegretTests(unittest.TestCase):
+    def test_duplicate_option_and_state_labels_are_ambiguous(self):
+        data = scenario()
+        data["options"][" wait "] = data["options"]["full"]
+        with self.assertRaises(ValueError):
+            evaluate(data)
+        data = scenario()
+        for option in data["options"].values():
+            option.pop("timing", None)
+            option["payoffs"][" high "] = 0
+        with self.assertRaises(ValueError):
+            evaluate(data)
+
     def test_s009_deadline_and_binding_loss_limit(self):
         early = evaluate(scenario())
         self.assertEqual(early["worst_regret"], {"full": "80", "stage": "42", "wait": "90"})

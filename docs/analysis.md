@@ -2,6 +2,8 @@
 
 After [initialization](local-journal.md#run-locally), run each example from the repository root. These commands do not call Hermes, save a case or estimate missing inputs. Use whole numbers or quoted decimals for exact values. Outputs represent calculated rates and values as decimal strings, with fractions for repeating values.
 
+Group, response, option and state names must be distinct within their lists. The calculator trims surrounding whitespace and normalizes equivalent Unicode spellings to NFC. It preserves case and Persian half-spaces.
+
 ## Should we pay for a test?
 
 ```sh
