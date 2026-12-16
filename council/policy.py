@@ -26,14 +26,14 @@ def mechanism(value):
 
 def timestamp(value):
     # fromisoformat normalizes malformed offsets such as -03:99 on some runtimes.
-    pattern = (r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}"
-               r"(?::[0-9]{2}(?:[.][0-9]{1,6})?)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])")
+    pattern = (r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]"
+               r"(?::[0-5][0-9](?:[.][0-9]{1,6})?)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])")
     if not isinstance(value, str) or not re.fullmatch(pattern, value):
         raise ValueError("Expected an ISO timestamp with time zone")
     try:
-        dt = datetime.fromisoformat(value.removesuffix("Z") + ("+00:00" if value.endswith("Z") else ""))
-        if dt.tzinfo is None:
-            raise ValueError
+        # Python 3.10 accepts only three or six fractional digits in fromisoformat.
+        normalized = re.sub(r"[.][0-9]+", lambda m: m[0].ljust(7, "0"), value)
+        dt = datetime.fromisoformat(normalized.replace("Z", "+00:00"))
         return dt.astimezone(timezone.utc).isoformat(timespec="microseconds")
     except (ValueError, OverflowError):
         raise ValueError("Expected an ISO timestamp with time zone") from None

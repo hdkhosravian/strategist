@@ -11,10 +11,20 @@ import unittest
 from unittest.mock import patch
 
 import strategist
+from council.policy import timestamp
 from council.store import ledger
 
 
 class LedgerTests(unittest.TestCase):
+    def test_consistent_fraction_and_midnight_boundaries(self):
+        for width in range(1, 7):
+            digits = "123456"[:width]
+            expected = f"2026-03-01T20:30:00.{digits.ljust(6, '0')}+00:00"
+            self.assertEqual(timestamp(f"2026-03-02T00:00:00.{digits}+03:30"), expected)
+        for clock in ("24:00Z", "23:59:60Z", "00:60Z", "00:00:00.1234567Z"):
+            with self.subTest(clock=clock), self.assertRaises(ValueError):
+                timestamp("2026-03-01T" + clock)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
