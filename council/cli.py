@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sqlite3
 
+from .analysis import information
 from .brief import prepare
 from .cash import calculate
 from .evidence import assess
@@ -73,6 +74,8 @@ def run(home, stream, *, advise=False):
         result = assess(request)
     elif request.get("op") == "cash":
         result = calculate(request)
+    elif request.get("op") == "information":
+        result = information(request)
     else:
         try:
             with ledger(home) as store:
