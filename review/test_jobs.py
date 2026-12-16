@@ -256,6 +256,18 @@ class Jobs(unittest.TestCase):
             else:
                 self.assertEqual(validate("treasurer", result), result)
 
+    def test_negative_closing_balance_sets_a_minimum_shortfall(self):
+        from council.roles import validate
+        for status in ("breach", "incomplete", "covered"):
+            result = dict(unit="rial", floor_status=status, closing=-8,
+                          shortfall=0 if status == "covered" else 7)
+            with self.subTest(status=status), self.assertRaises(ValueError):
+                validate("treasurer", result)
+            if status != "covered":
+                for shortfall in (8, 9):
+                    valid = dict(result, shortfall=shortfall)
+                    self.assertEqual(validate("treasurer", valid), valid)
+
     def test_refused_late_worker_cannot_revive_after_clock_rollback(self):
         auth = self.dispatch()
         self.now += timedelta(seconds=60)

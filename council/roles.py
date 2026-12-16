@@ -37,7 +37,9 @@ def validate(role, result):
     if isinstance(result, dict):
         if (role == "treasurer" and result.keys() == {"unit", "floor_status", "shortfall", "closing"}
                 and result["unit"] == "rial" and type(result["closing"]) is int
-                and type(result["shortfall"]) is int and result["shortfall"] >= 0
+                # The floor is nonnegative and the minimum includes closing cash.
+                and type(result["shortfall"]) is int
+                and result["shortfall"] >= max(0, -result["closing"])
                 and result["floor_status"] in ("covered", "breach", "incomplete")
                 and (result["floor_status"] == "incomplete"
                      or (result["floor_status"] == "breach") == (result["shortfall"] > 0))):
