@@ -2,6 +2,7 @@ import io
 import json
 import unittest
 from contextlib import redirect_stdout
+from itertools import permutations, product
 
 from council.cli import run
 
@@ -27,6 +28,37 @@ def calculate(data):
 
 
 class CashTests(unittest.TestCase):
+    def test_unscheduled_debits_cannot_clear_a_floor_check(self):
+        data = plan()
+        data["obligations"][1]["events"][0]["stage"] = "invoice"
+        result = calculate(data)
+        self.assertEqual(result["shortfall"], 0)  # Only scheduled events.
+        self.assertEqual(result["floor_status"], "incomplete")
+        self.assertEqual(result["unscheduled_outflows"], 850)
+        data["obligations"][1]["events"].append(movement("part", 3, -300))
+        self.assertEqual(calculate(data)["unscheduled_outflows"], 550)
+        data["obligations"][1]["events"].append(movement("rest", 7, -550))
+        self.assertEqual(calculate(data)["floor_status"], "breach")
+        data["floor"] = 345
+        self.assertEqual(calculate(data)["floor_status"], "covered")
+
+    def test_cash_paths_match_independent_daily_balance_calculation(self):
+        # Sweep every ordering, including ties. Use per-day sums as an independent oracle.
+        for days in product((1, 2, 3), repeat=3):
+            daily = list(zip(days, (1000, -850, -300)))
+            balance = low = 4600
+            for day in (1, 2, 3):
+                payments = sum(v for d, v in daily if d == day and v < 0)
+                low = min(low, balance + payments)
+                balance += sum(v for d, v in daily if d == day)
+            data = plan()
+            for item, day in zip(data["obligations"], days):
+                item["events"][0]["at"] = f"2026-04-0{day}T12:00Z"
+            for order in permutations(data["obligations"]):
+                result = calculate(dict(data, obligations=order))
+                self.assertEqual((result["minimum"], result["closing"]), (low, balance))
+                self.assertEqual(result["shortfall"], max(0, 3500 - low))
+
     def test_s001_move_part_of_one_receivable_earlier(self):
         data = plan()  # All amounts in this fixture share a scale of one million.
         result = calculate(data)

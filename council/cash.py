@@ -86,6 +86,11 @@ def calculate(request):
         minimum = min(balance, minimum)
         if balance < floor and breach is None:
             breach = flow["id"]
-    return dict(unit="rial", floor=floor, settled_balance=settled, timeline=flows,
+    # Keep scheduled arithmetic available when dates are missing. Never certify
+    # the floor on an incomplete schedule or net uncertain income against costs.
+    floor_status = "incomplete" if unallocated else ("breach" if breach else "covered")
+    unscheduled = -sum(amount for amount in unallocated.values() if amount < 0)
+    return dict(unit="rial", floor=floor, floor_status=floor_status,
+                unscheduled_outflows=unscheduled, settled_balance=settled, timeline=flows,
                 minimum=minimum, closing=balance, shortfall=max(0, floor - minimum),
                 first_breach=breach, ignored=ignored, unallocated=unallocated)
