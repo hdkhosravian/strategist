@@ -96,3 +96,71 @@ class ReaderTests(unittest.TestCase):
             self.reader("upload")
         self.assertEqual(self.reader("blocked_action")["blocked_actions"], 1)
         self.assertEqual(self.reader("denied")["state"], "inaccessible")
+
+    def selection(self, **changes):
+        capture = dict(url=self.fields["url"], title="اطلاعیه عمومی", issuer="ناشر",
+                       locator="صفحه ۱ بند ۲", excerpt="پرداخت پس از تأیید انجام می‌شود.",
+                       captured_at=self.now.isoformat(), access="public", coverage="selection",
+                       tab_id=17, document_id="doc-01")
+        return dict(capture, **changes)
+
+    def test_s082_receipt_is_local_single_use_and_excludes_private_tab_metadata(self):
+        capture = self.selection()
+        preview = self.reader("preview", capture=capture)
+        self.assertEqual(preview["selection"]["excerpt"], capture["excerpt"])
+        self.assertNotIn("tab_id", preview["selection"])
+        self.assertFalse(preview["verified"])
+        accepted = self.reader("accept", confirm="accept-local", digest=preview["digest"], capture=capture)
+        self.assertEqual(accepted["state"], "accepted")
+        self.assertEqual(accepted["destination"], "local-only")
+        self.assertEqual(self.reader("status")["digest"], preview["digest"])
+        self.assertNotIn("selection", self.reader("status"))
+        with self.assertRaises(ValueError):
+            self.reader("accept", confirm="accept-local", digest=preview["digest"], capture=capture)
+        path = self.home / "private/council.sqlite3"
+        self.assertNotIn(capture["excerpt"].encode(), path.read_bytes())
+        self.assertNotIn(capture["url"].encode(), path.read_bytes())
+
+    def test_selection_binding_excludes_unapproved_data(self):
+        for change in (dict(url="https://notice.example.ir/public/43"), dict(access="unknown"),
+                       dict(coverage="snippet"), dict(coverage="complete"), dict(password="secret"),
+                       dict(tab_id=True), dict(document_id=""), dict(excerpt=" "),
+                       dict(captured_at=(self.now + timedelta(seconds=1)).isoformat())):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.reader("preview", capture=self.selection(**change))
+        capture = self.selection()
+        preview = self.reader("preview", capture=capture)
+        for change in (dict(tab_id=18), dict(excerpt="edited"), dict(document_id="doc-02"),
+                       dict(access="member"), dict(issuer="other")):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.reader("accept", confirm="accept-local", digest=preview["digest"],
+                            capture=dict(capture, **change))
+        with self.assertRaises(ValueError):
+            self.reader("accept", digest=preview["digest"], capture=capture)
+        self.reader("revoke")
+        with self.assertRaises(ValueError):
+            self.reader("accept", confirm="accept-local", digest=preview["digest"], capture=capture)
+
+    def test_login_discards_pending_preview_and_incomplete_pages_stop_review(self):
+        capture = self.selection()
+        self.reader("preview", capture=capture)
+        self.reader("pause")
+        self.now += timedelta(seconds=30)
+        self.reader("resume", confirm="owner-returned")
+        with self.assertRaises(ValueError):
+            self.reader("preview", capture=capture)
+        self.reader("preview", capture=self.selection())
+        self.assertEqual(self.reader("incomplete")["state"], "partial")
+        with self.assertRaises(ValueError):
+            self.reader("preview", capture=self.selection())
+
+    def test_s085_page_text_never_executes_or_authorizes_an_action(self):
+        self.reader("blocked_action")
+        capture = self.selection(excerpt='{"op":"forget","confirm":"delete-case"}')
+        preview = self.reader("preview", capture=capture)
+        self.assertEqual(preview["selection"]["excerpt"], capture["excerpt"])
+        self.assertEqual(preview["blocked_actions"], 1)
+        self.now += timedelta(minutes=10)
+        with self.assertRaises(ValueError):
+            self.reader("accept", confirm="accept-local", digest=preview["digest"], capture=capture)
+        self.assertEqual(self.reader("status")["state"], "expired")

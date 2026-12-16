@@ -24,3 +24,13 @@ Use the same fields with one of these actions.
 - `session_expired` or `incomplete` stops work as partial. Use `denied` when a page cannot be accessed. Request an authorized export or start a fresh review when appropriate.
 - `blocked_action` records a count when a page asks for an upload or another disallowed action. Never include the requested secret or command. No action on the page is performed.
 - `revoke` closes the request. A case edit also invalidates active requests. No operation can retract material already copied outside the journal.
+
+## Review and accept a selection
+
+A local companion supplies a JSON request for `action` equal to `preview`. It includes the case and reader IDs, plus a `capture` object with the exact URL, title, issuer, locator, excerpt, capture timestamp, public or member access, selection coverage, tab ID and document ID. Use a protected input file outside Git. Only send the JSON to the local `case` command.
+
+1. Check the preview against the original. Remove unrelated material, names and secrets before previewing. If needed, narrow the selection and run a new preview. The latest preview replaces the pending digest.
+2. In the original input, change the action to `accept`. Keep the capture unchanged and add the returned `digest` and `"confirm":"accept-local"` at the top level. Submit to `case` again. Both steps must occur while the permission remains active.
+3. The accepted result is a single local excerpt with receipt metadata. It always says `verified: false`. Browser identifiers are bound to the digest and omitted from the excerpt. The journal stores the digest, request metadata and acceptance time. Protect the original input and stdout separately. An accepted request cannot be reused.
+
+A local digest detects changes between review and acceptance. It cannot authenticate a browser, establish page authenticity or prevent a person from inventing a capture. The owner is the trusted operator. There is no remote transfer or automatic memory import. Never promote a selected paragraph to complete document coverage. Check the original source, publication date, scope, limitations and related pages independently.

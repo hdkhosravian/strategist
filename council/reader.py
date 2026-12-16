@@ -1,10 +1,12 @@
 """One owner-reviewed excerpt from an exact URL. No browser, network or model calls."""
 from datetime import datetime, timedelta
 import hashlib
+import hmac
+import json
 import re
 from uuid import uuid4
 
-from .policy import key, require_save, timestamp
+from .policy import key, require_save, text, timestamp
 
 
 SCHEMA = """CREATE TABLE reader_requests (
@@ -36,7 +38,7 @@ def _issue(db, case, now, *, url, if_version, save_local):
     db.execute("""INSERT INTO reader_requests
         (id, case_id, case_version, url_hash, valid_from, expires_at, state)
         VALUES(?,?,?,?,?,?,'active')""", (ref, case["id"], if_version, url_hash, now, expiry))
-    return dict(reader_id=ref, url=url, expires_at=expiry, destination="local-only",
+    return dict(reader_id=ref, case_id=case["id"], url=url, expires_at=expiry, destination="local-only",
                 purpose=case["purpose"], state="active")
 
 
@@ -50,6 +52,42 @@ def _status(row, case, now):
     return dict(reader_id=row["id"], state=state, expires_at=row["expires_at"],
                 blocked_actions=row["blocked_actions"], digest=row["digest"],
                 accepted_at=row["accepted_at"], purpose=case["purpose"], destination="local-only")
+
+
+def _review(db, case, row, now, action, *, capture, digest=None, confirm=None):
+    fields = {"url", "title", "issuer", "locator", "excerpt", "captured_at",
+              "access", "coverage", "tab_id", "document_id"}
+    if not isinstance(capture, dict) or capture.keys() != fields:
+        raise ValueError("Missing or unexpected selection fields")
+    if _url_hash(capture["url"]) != row["url_hash"]:
+        raise ValueError("The page changed. Issue a new request")
+    key(capture["document_id"], "document_id")
+    if type(capture["tab_id"]) is not int or capture["tab_id"] < 0:
+        raise ValueError("Expected a browser tab identifier")
+    if capture["coverage"] != "selection" or capture["access"] not in ("public", "member"):
+        raise ValueError("Only a labeled selection from the original page is eligible")
+    if not row["valid_from"] <= timestamp(capture["captured_at"]) <= now:
+        raise ValueError("Capture outside the active review window")
+    for field in ("issuer", "locator", "title", "excerpt"):
+        if len(text(capture[field], field)) > (8000 if field == "excerpt" else 300):
+            raise ValueError("Narrow the selection or shorten its metadata")
+
+    binding = [row["id"], case["id"], case["version"], case["purpose"], row["valid_from"],
+               row["expires_at"], "local-only", capture]
+    expected = hashlib.sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()
+    if action == "preview":
+        if digest is not None or confirm is not None:
+            raise ValueError("Preview does not accept a confirmation")
+        db.execute("UPDATE reader_requests SET digest=? WHERE id=?", (expected, row["id"]))
+    else:
+        if (confirm != "accept-local" or not isinstance(digest, str)
+                or not re.fullmatch(r"[a-f0-9]{64}", digest) or row["digest"] != expected
+                or not hmac.compare_digest(digest, expected)):
+            raise ValueError("Preview and confirm this exact selection first")
+        db.execute("UPDATE reader_requests SET state='accepted', accepted_at=? WHERE id=?",
+                   (now, row["id"]))
+    # Browser identifiers only bind the review. Do not copy them into the extract.
+    return {k: v for k, v in capture.items() if k not in ("tab_id", "document_id")}
 
 
 def handle(db, case, now, *, action, **args):
@@ -68,6 +106,9 @@ def handle(db, case, now, *, action, **args):
     row = load()
     status = _status(row, case, now)
     state = status["state"]
+    if action in ("preview", "accept") and state == "active":
+        selection = _review(db, case, row, now, action, **args)
+        return dict(_status(load(), case, now), selection=selection, verified=False)
     if action == "resume" and args.pop("confirm", None) != "owner-returned":
         raise ValueError("Resume only after local owner confirmation")
     if args:
@@ -82,7 +123,7 @@ def handle(db, case, now, *, action, **args):
         db.execute("UPDATE reader_requests SET blocked_actions=blocked_actions+1 WHERE id=?", (ref,))
     elif state in ("active", "paused") and action in ("pause", "denied", "session_expired", "incomplete"):
         target = {"pause": "paused", "denied": "inaccessible"}.get(action, "partial")
-        db.execute("UPDATE reader_requests SET state=? WHERE id=?", (target, ref))
+        db.execute("UPDATE reader_requests SET state=?, digest=NULL WHERE id=?", (target, ref))
     else:
         raise ValueError("Reader action unavailable for current state")
     return _status(load(), case, now)
