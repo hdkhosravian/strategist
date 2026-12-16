@@ -56,7 +56,7 @@ def _transition(db, job_id, now, state, reason=None):
         db.execute("UPDATE jobs SET lease=NULL WHERE id=?", (job_id,))
 
 
-def _refresh(db, now):
+def refresh(db, now):
     # Include other cases because their leases consume the same three slots.
     rows = db.execute("""SELECT j.*, c.version AS current_version
         FROM jobs j JOIN cases c ON c.id=j.case_id
@@ -107,12 +107,19 @@ def _enqueue(db, case, now, *, if_version, role, task, payload, save_local=False
     return _get(db, case, job_id)
 
 
+def at_capacity(db):
+    count = db.execute("SELECT count(*) FROM jobs WHERE state IN (?,?,?,?)", ACTIVE).fetchone()[0]
+    if db.execute("PRAGMA user_version").fetchone()[0] == 5:
+        count += db.execute("""SELECT count(*) FROM simulation_tasks
+            WHERE state IN ('reserved','unknown')""").fetchone()[0]
+    return count >= SLOTS
+
+
 def _claim(db, row, now, *, worker):
     key(worker, "worker")
     if row["state"] != "queued":
         return {}
-    count = db.execute("SELECT count(*) FROM jobs WHERE state IN (?,?,?,?)", ACTIVE).fetchone()[0]
-    if count >= SLOTS:
+    if at_capacity(db):
         return {}
     token = uuid4().hex
     db.execute("UPDATE jobs SET attempt=attempt+1,worker=?,lease=?,lease_until=? WHERE id=?",
@@ -228,13 +235,15 @@ def handle(db, case, now, *, action, job_id=None, **args):
         for sql in SCHEMA:
             db.execute(sql)
         # Failure must roll back even the schema change on first use.
-        return _apply(db, case, now, action, job_id, args)
-    _refresh(db, now)
+    return _apply(db, case, now, action, job_id, args)
+
+
+def recoverable(db, operation, *params):
     # A refused operation must not undo an observed timeout. Preserve the
     # sweep, but roll back any tentative replacement or other caller changes.
     db.execute("SAVEPOINT job_request")
     try:
-        result = _apply(db, case, now, action, job_id, args)
+        result = operation(*params)
     except (ValueError, TypeError) as exc:
         db.execute("ROLLBACK TO job_request")
         result = RefusedJob(str(exc) if isinstance(exc, ValueError) else "Invalid job fields")

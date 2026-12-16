@@ -49,3 +49,5 @@ For the example above, a completed result has choice `test` and advantage `35` Ø
 - No task inputs can select a remote route or supply a reply. The trust boundary is one owner with local database access. Worker aliases and tokens coordinate attempts within this boundary. They do not authenticate separate tenants.
 
 During reconciliation the controller rejects duplicate reply fields and checks the direction of the decision against the exact advantage. A covered floor requires zero shortfall and a breach requires a positive shortfall. Incomplete schedules can have either. These consistency checks cannot establish the truth of a plausible but altered result. The original inputs remain outside the journal.
+
+The optional [provider rehearsal](provider-simulation.md) shares these three slots and requires an explicit upgrade to schema 5. It has a separate run deadline and resource ledger.

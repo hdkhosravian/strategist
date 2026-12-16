@@ -111,3 +111,7 @@ This is optional. Configure a trusted Hermes v1.0.4 installation and an eligible
 3. Run `python3 strategist.py advise < /path/to/approved.json`. Use the same dedicated home as before. The separate command reconstructs the selection, checks current permissions and refuses changes. It pipes the reviewed prompt through standard input and returns the Hermes exit code. The answer is not automatically recorded in the journal.
 
 This check runs at dispatch. A previously delivered prompt cannot be recalled by deleting the local record. Confirmation is local and repeatable until expiry, so avoid resubmitting a request after an uncertain result. The tests exercise the real Hermes argument parser and stdin reader when available, with gateway execution mocked.
+
+## Optional worker storage
+
+[Local calculations with leases](jobs.md) opt into schema 4. Starting a [provider rehearsal](provider-simulation.md) opts into schema 5. Both keep the reader and note tables. Test with disposable data and keep a compatible launcher.

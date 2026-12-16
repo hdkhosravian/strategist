@@ -1,0 +1,158 @@
+"""One owner's offline provider rehearsal. All writes use the journal writer lock."""
+import re
+from uuid import uuid4
+
+from . import jobs
+from .policy import key, require_save
+
+# Maximum underlying calls and price per call in fictional integer credits.
+ROUTES = {"sim-single": (1, 30), "sim-retry": (2, 20)}
+
+SCHEMA = (
+    """CREATE TABLE simulation_runs (
+        id TEXT PRIMARY KEY, started TEXT NOT NULL, deadline TEXT NOT NULL,
+        call_limit INTEGER NOT NULL, credit_limit INTEGER NOT NULL,
+        spent_calls INTEGER NOT NULL DEFAULT 0, spent_credits INTEGER NOT NULL DEFAULT 0,
+        state TEXT NOT NULL
+    )""",
+    """CREATE TABLE simulation_tasks (
+        id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES simulation_runs(id),
+        case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+        version INTEGER NOT NULL, task TEXT NOT NULL, route TEXT NOT NULL,
+        digest TEXT NOT NULL, max_calls INTEGER NOT NULL, max_credits INTEGER NOT NULL,
+        state TEXT NOT NULL, reason TEXT, created TEXT NOT NULL,
+        UNIQUE(run_id,case_id,version,task)
+    )""",
+    "CREATE INDEX simulation_states ON simulation_tasks(state,run_id)",
+    "PRAGMA user_version=5",
+)
+
+
+def refresh(db, now):
+    db.execute("UPDATE simulation_runs SET state='expired' WHERE state='open' AND deadline<=?", (now,))
+    db.execute("""UPDATE simulation_tasks SET state='cancelled',reason='stale'
+        WHERE state IN ('queued','reserved') AND version!=(SELECT version FROM cases WHERE id=case_id)""")
+    db.execute("""UPDATE simulation_tasks SET state='cancelled',
+        reason=(SELECT state FROM simulation_runs WHERE id=run_id)
+        WHERE state IN ('queued','reserved') AND
+        run_id IN (SELECT id FROM simulation_runs WHERE state!='open')""")
+
+
+def _run(db, run_id):
+    run = db.execute("SELECT * FROM simulation_runs WHERE id=?", (key(run_id, "run_id"),)).fetchone()
+    if not run:
+        raise ValueError("Unknown simulation run")
+    return run
+
+
+def _budget(db, run):
+    calls, credits = db.execute("""SELECT coalesce(sum(max_calls),0),coalesce(sum(max_credits),0)
+        FROM simulation_tasks WHERE run_id=? AND state IN ('reserved','unknown')""", (run["id"],)).fetchone()
+    return dict(run, reserved_calls=calls, reserved_credits=credits,
+                available_calls=run["call_limit"] - run["spent_calls"] - calls,
+                available_credits=run["credit_limit"] - run["spent_credits"] - credits)
+
+
+def _start(db, now, run_id, *, call_limit, credit_limit, seconds, confirm, save_local=False):
+    require_save(save_local)
+    key(run_id, "run_id")
+    if confirm != "simulate-only":
+        raise ValueError("Confirm simulate-only")
+    for value, maximum in ((call_limit, 12), (credit_limit, 10**9), (seconds, 1200)):
+        if type(value) is not int or not 1 <= value <= maximum:
+            raise ValueError("Provide bounded positive integer limits")
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version == 3:
+        for statement in jobs.SCHEMA:
+            db.execute(statement)
+    if version < 5:
+        for statement in SCHEMA:
+            db.execute(statement)
+    previous = db.execute("SELECT * FROM simulation_runs WHERE id=?", (run_id,)).fetchone()
+    if previous:
+        if (previous["call_limit"], previous["credit_limit"], previous["deadline"]) != (
+                call_limit, credit_limit, jobs._after(previous["started"], seconds)):
+            raise ValueError("A repeated start cannot change limits")
+        return
+    if (db.execute("SELECT 1 FROM simulation_runs WHERE state='open'").fetchone()
+            or db.execute("SELECT 1 FROM simulation_tasks WHERE state='unknown'").fetchone()):
+        raise ValueError("Close the current run and resolve outstanding dispatches first")
+    db.execute("""INSERT INTO simulation_runs(id,started,deadline,call_limit,credit_limit,state)
+        VALUES(?,?,?,?,?,'open')""", (run_id, now, jobs._after(now, seconds), call_limit, credit_limit))
+
+
+def _reserve(db, run, now, *, case_id, if_version, task, route, digest, save_local=False):
+
+    require_save(save_local)
+    key(task, "task")
+    if key(route, "route") not in ROUTES:
+        raise ValueError("Unknown or unmetered route. Cannot guarantee a ceiling")
+    if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+        raise ValueError("Supply the SHA-256 digest of a synthetic brief")
+    case = db.execute("SELECT version FROM cases WHERE id=?", (key(case_id, "case_id"),)).fetchone()
+    if not case or type(if_version) is not int or if_version != case["version"]:
+        raise ValueError("Unknown case or stale version")
+    if run["state"] != "open" or now < run["started"]:
+        raise ValueError("Run is not active")
+    row = db.execute("""SELECT * FROM simulation_tasks
+        WHERE run_id=? AND case_id=? AND version=? AND task=?""",
+        (run["id"], case_id, if_version, task)).fetchone()
+    if row:
+        if row["route"] != route or row["digest"] != digest:
+            raise ValueError("Attempt to change a bound simulation task")
+        task_id = row["id"]
+        if row["state"] != "queued":
+            return task_id
+    else:
+        task_id = uuid4().hex
+        calls, price = ROUTES[route]
+        db.execute("""INSERT INTO simulation_tasks
+            (id,run_id,case_id,version,task,route,digest,max_calls,max_credits,state,created)
+            VALUES(?,?,?,?,?,?,?,?,?,'queued',?)""",
+            (task_id, run["id"], case_id, if_version, task, route, digest, calls, calls * price, now))
+    budget = _budget(db, run)
+    calls, price = ROUTES[route]
+    if calls > budget["available_calls"] or calls * price > budget["available_credits"]:
+        reason = "budget"
+    elif jobs.at_capacity(db):
+        reason = "capacity"
+    else:
+        reason = None
+    db.execute("UPDATE simulation_tasks SET state=?,reason=? WHERE id=?",
+               ("queued" if reason else "reserved", reason, task_id))
+    return task_id
+
+
+def _task(db, run_id, *, case_id, task_id):
+    row = db.execute("SELECT * FROM simulation_tasks WHERE run_id=? AND case_id=? AND id=?",
+                     (run_id, key(case_id, "case_id"), key(task_id, "task_id"))).fetchone()
+    if not row:
+        raise ValueError("Unknown simulation task")
+    return row
+
+
+def handle(db, now, *, action, run_id, **args):
+    task_id = None
+    if action == "start":
+        _start(db, now, run_id, **args)
+    else:
+        if db.execute("PRAGMA user_version").fetchone()[0] != 5:
+            raise ValueError("Start a simulation first")
+        run = _run(db, run_id)
+        if action == "reserve":
+            task_id = _reserve(db, run, now, **args)
+        elif action == "stop" and not args:
+            db.execute("UPDATE simulation_runs SET state='stopped' WHERE id=? AND state='open'", (run_id,))
+            refresh(db, now)
+        elif action in ("cancel", "status") and args:
+            row = _task(db, run_id, **args)
+            task_id = row["id"]
+            if action == "cancel" and row["state"] in ("queued", "reserved"):
+                db.execute("UPDATE simulation_tasks SET state='cancelled',reason='cancelled' WHERE id=?",
+                           (task_id,))
+        elif action != "status" or args:
+            raise ValueError("Invalid simulation request")
+    result = {"simulation": True, "budget": _budget(db, _run(db, run_id))}
+    if task_id:
+        result["task"] = dict(_task(db, run_id, case_id=args["case_id"], task_id=task_id))
+    return result

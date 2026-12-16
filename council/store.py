@@ -7,7 +7,7 @@ import sqlite3
 import stat
 from uuid import uuid4
 
-from . import jobs, reader
+from . import jobs, reader, provider_sim
 from .recall import focus
 from .policy import key, mechanism as normalize, require_save, text, timestamp
 
@@ -76,7 +76,7 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
                     raise ValueError("Refusing to initialize an unrelated database")
                 for statement in SCHEMA:
                     db.execute(statement)
-            if version in (1, 2, 3, 4):
+            if version in (1, 2, 3, 4, 5):
                 # user_version is not an application identifier. Only migrate
                 # the original journal definitions, leaving other files alone.
                 tables = db.execute("SELECT sql FROM sqlite_master WHERE type='table'")
@@ -86,8 +86,11 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
                     expected.add(" ".join(reader.SCHEMA.split()))
                 if version >= 3:
                     expected.add(" ".join(reader.REFUSALS.split()))
-                if version == 4:
+                if version >= 4:
                     expected.update(" ".join(sql.split()) for sql in jobs.SCHEMA
+                                    if sql.startswith("CREATE TABLE"))
+                if version == 5:
+                    expected.update(" ".join(sql.split()) for sql in provider_sim.SCHEMA
                                     if sql.startswith("CREATE TABLE"))
                 if not expected.issubset(actual):
                     raise ValueError("Refusing to migrate an unrelated or modified database")
@@ -96,7 +99,7 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
             if version in (0, 1, 2):
                 db.execute(reader.REFUSALS)
                 db.execute("PRAGMA user_version=3")
-            elif version not in (3, 4):
+            elif version not in (3, 4, 5):
                 raise ValueError("Unsupported ledger schema")
         yield Ledger(db, clock)
 
@@ -113,7 +116,8 @@ class Ledger:
         op = args.pop("op", None)
         commands = {"create": self._create, "record": self._record, "revise": self._record,
                     "view": self._view, "recall": self._view, "forget": self._forget,
-                    "inventory": self._inventory, "reader": self._reader, "job": self._job}
+                    "inventory": self._inventory, "reader": self._reader, "job": self._job,
+                    "provider_sim": self._provider_sim}
         if not isinstance(op, str) or op not in commands:
             raise ValueError("Unknown case operation")
         if (op == "record" and "note_id" in args) or (op == "revise" and not args.get("note_id")):
@@ -122,14 +126,26 @@ class Ledger:
             self.db.execute("BEGIN" if op in ("view", "recall", "inventory") else "BEGIN IMMEDIATE")
             now = timestamp(self.clock().isoformat())
             try:
-                result = commands[op](op, now, **args)
+                if op in ("job", "provider_sim"):
+                    version = self.db.execute("PRAGMA user_version").fetchone()[0]
+                    if version >= 4:
+                        jobs.refresh(self.db, now)
+                    if version == 5:
+                        provider_sim.refresh(self.db, now)
+                    result = jobs.recoverable(self.db, commands[op], op, now, args)
+                else:
+                    result = commands[op](op, now, **args)
             except TypeError as exc:
                 raise ValueError("Missing or unexpected request fields") from exc
         if isinstance(result, (reader.ClosedRequest, jobs.RefusedJob)):
             raise result
         return result
 
-    def _job(self, op, now, *, case_id, **args):
+    def _provider_sim(self, op, now, args):
+        return provider_sim.handle(self.db, now, **args)
+
+    def _job(self, op, now, args):
+        case_id = args.pop("case_id", None)
         return jobs.handle(self.db, self._case(case_id), now, **args)
 
     def _reader(self, op, now, *, case_id, **args):
