@@ -8,6 +8,7 @@ import subprocess
 import sqlite3
 
 from .brief import prepare
+from .cash import calculate
 from .evidence import assess
 from .intake import interview
 from .store import ledger
@@ -70,6 +71,8 @@ def run(home, stream, *, advise=False):
         result = interview(request.get("language"), request.get("choice"))
     elif request.get("op") == "evidence":
         result = assess(request)
+    elif request.get("op") == "cash":
+        result = calculate(request)
     else:
         try:
             with ledger(home) as store:
