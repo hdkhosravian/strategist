@@ -1,6 +1,6 @@
 # Supervised local reading
 
-Use a dedicated [local journal](local-journal.md). Opening a journal with this version upgrades its schema from 1 to 2 in a transaction. The new table holds request and receipt metadata. Older launchers reject version 2. Test upgrades on a private copy first. Forgetting the whole case also deletes its reader rows. Exported material and backups have separate lifecycles.
+Use a dedicated [local journal](local-journal.md). Opening a journal with this version upgrades schema 1 or 2 to version 3 in a transaction. The reader tables hold request, receipt and refusal metadata. Older launchers reject version 3. Test upgrades on a private copy first. Forgetting the whole case also deletes its reader rows. Exported material and backups have separate lifecycles.
 
 ## Issue a request
 
@@ -24,6 +24,12 @@ Use the same fields with one of these actions.
 - `session_expired` or `incomplete` stops work as partial. Use `denied` when a page cannot be accessed. Request an authorized export or start a fresh review when appropriate.
 - `blocked_action` records a count when a page asks for an upload or another disallowed action. Never include the requested secret or command. No action on the page is performed.
 - `revoke` closes the request and clears an unaccepted preview digest. Receipts of prior acceptance remain visible. A case edit also invalidates active requests. Once the journal observes expiry it cannot reopen the request if the clock moves back. No operation can retract material already copied outside the journal.
+
+## Audit a stopped request · S090
+
+After revoking, read `status` for the same case and reader ID. The journal keeps an earlier acceptance time and digest if one exists. A refused late preview, acceptance or table submission increments `refused.count` and records its latest action, time and state. A table stops at the first unavailable receipt. The disposition `not_admitted` means the journal did not accept the submitted text. It cannot certify deletion from an external file, clipboard or browser. A wrong case or unknown request cannot change someone else's counters.
+
+This reader has no cloud sender or queued background jobs. Revocation prevents journal acceptance and future receipt-backed calculations. It cannot immediately close a disconnected popup. The owner must close it locally. A previously accepted capture cannot authorize new calculations after the original window expires or after a case edit. Historical receipt metadata remains available until case deletion.
 
 ## Review and accept a selection
 

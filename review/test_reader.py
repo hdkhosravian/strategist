@@ -70,6 +70,7 @@ class ReaderTests(unittest.TestCase):
         db = sqlite3.connect(path)
         try:
             with db:
+                db.execute("DROP TABLE IF EXISTS reader_refusals")
                 db.execute("DROP TABLE reader_requests")
                 db.execute("PRAGMA user_version=1")
         finally:
@@ -77,7 +78,7 @@ class ReaderTests(unittest.TestCase):
         for _ in range(2):
             self.assertEqual(self.execute(op="view", case_id=self.case)["question"], "شرایط چیست؟")
             with ledger(self.home) as store:
-                self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 2)
+                self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 3)
         self.assertEqual(self.reader("request", **self.fields)["state"], "active")
 
     def test_unrelated_version_one_database_is_unchanged(self):
@@ -280,3 +281,27 @@ class ReaderTests(unittest.TestCase):
         self.now += timedelta(minutes=10)
         with self.assertRaises(ValueError):
             self.table([second])
+        self.now -= timedelta(minutes=1)
+        with self.assertRaises(ValueError):
+            self.table([second])
+
+    def test_s090_v2_upgrade_and_late_submission_disposal(self):
+        path = self.home / "private/council.sqlite3"
+        self.reader("revoke")
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("DROP TABLE IF EXISTS reader_refusals")
+            db.execute("PRAGMA user_version=2")
+        for action in ("preview", "accept"):
+            with self.assertRaises(ValueError):
+                self.reader(action, capture=self.selection(excerpt="DISCARDED-PRIVATE-TEXT"))
+        status = self.reader("status")
+        self.assertEqual(status["state"], "revoked")
+        self.assertEqual(status["refused"]["count"], 2)
+        self.assertEqual(status["refused"]["last_action"], "accept")
+        self.assertEqual(status["refused"]["reason"], "revoked")
+        self.assertEqual(status["refused"]["disposition"], "not_admitted")
+        self.assertIsNone(status["accepted_at"])
+        self.assertNotIn(b"DISCARDED-PRIVATE-TEXT", path.read_bytes())
+        self.execute(op="forget", case_id=self.case, if_version=1, confirm="delete-case")
+        with ledger(self.home) as store:
+            self.assertEqual(store.db.execute("SELECT COUNT(*) FROM reader_refusals").fetchone()[0], 0)

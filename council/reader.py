@@ -16,6 +16,11 @@ SCHEMA = """CREATE TABLE reader_requests (
     digest TEXT, accepted_at TEXT
 )"""
 
+REFUSALS = """CREATE TABLE reader_refusals (
+    reader_id TEXT PRIMARY KEY REFERENCES reader_requests(id) ON DELETE CASCADE,
+    count INTEGER NOT NULL, last_action TEXT NOT NULL, reason TEXT NOT NULL, last_at TEXT NOT NULL
+)"""
+
 
 class ClosedRequest(ValueError):
     """Signal a refusal after persisting the terminal state."""
@@ -46,16 +51,40 @@ def _issue(db, case, now, *, url, if_version, save_local):
                 purpose=case["purpose"], state="active")
 
 
-def _status(row, case, now):
+def _load(db, case, now, ref):
+    row = db.execute("SELECT * FROM reader_requests WHERE id=? AND case_id=?",
+                     (key(ref, "reader_id"), case["id"])).fetchone()
+    if row is None:
+        raise ValueError("Unknown reader request for this case")
     state = row["state"]
-    if state in ("active", "paused"):
+    if state in ("active", "paused", "accepted"):
         if now >= row["expires_at"]:
             state = "expired"
-        elif case["version"] != row["case_version"] or now < row["valid_from"]:
+        elif case["version"] != row["case_version"] or now < (row["accepted_at"] or row["valid_from"]):
             state = "stale"
-    return dict(reader_id=row["id"], state=state, expires_at=row["expires_at"],
+    if state != row["state"]:
+        db.execute("""UPDATE reader_requests SET state=?,
+                      digest=CASE WHEN accepted_at IS NOT NULL THEN digest END WHERE id=?""", (state, ref))
+        return _load(db, case, now, ref)
+    return row
+
+
+def _status(db, row, case):
+    refusal = db.execute("""SELECT count,last_action,reason,last_at FROM reader_refusals
+                            WHERE reader_id=?""", (row["id"],)).fetchone()
+    return dict(reader_id=row["id"], state=row["state"], expires_at=row["expires_at"],
+                refused=dict(refusal, disposition="not_admitted") if refusal else None,
                 blocked_actions=row["blocked_actions"], digest=row["digest"],
                 accepted_at=row["accepted_at"], purpose=case["purpose"], destination="local-only")
+
+
+def _refuse(db, row, action, now):
+    db.execute("""INSERT INTO reader_refusals(reader_id,count,last_action,reason,last_at)
+                  VALUES(?,1,?,?,?) ON CONFLICT(reader_id) DO UPDATE SET
+                  count=count+1, last_action=excluded.last_action,
+                  reason=excluded.reason, last_at=excluded.last_at""",
+               (row["id"], action, row["state"], now))
+    return ClosedRequest("Reader request unavailable. No submitted content was admitted.")
 
 
 def _digest(case, row, now, capture):
@@ -99,11 +128,10 @@ def _review(db, case, row, now, action, *, capture, digest=None, confirm=None):
 
 
 def _accepted(db, case, now, ref, capture):
-    row = db.execute("SELECT * FROM reader_requests WHERE id=? AND case_id=?",
-                     (key(ref, "reader_id"), case["id"])).fetchone()
-    if (row is None or row["state"] != "accepted" or row["case_version"] != case["version"]
-            or not row["accepted_at"] <= now < row["expires_at"]
-            or not hmac.compare_digest(row["digest"], _digest(case, row, now, capture))):
+    row = _load(db, case, now, ref)
+    if row["state"] != "accepted":
+        raise _refuse(db, row, "table", now)
+    if not hmac.compare_digest(row["digest"], _digest(case, row, now, capture)):
         raise ValueError("An exact, current and unrevoked local acceptance is required for every page")
 
 
@@ -113,34 +141,30 @@ def handle(db, case, now, *, action, **args):
         return _issue(db, case, now, **args)
     if action == "table":
         from .tables import review_table
-        return review_table(lambda ref, capture: _accepted(db, case, now, ref, capture), **args)
+        try:
+            return review_table(lambda ref, capture: _accepted(db, case, now, ref, capture), **args)
+        except ClosedRequest as refused:
+            return refused
     ref = key(args.pop("reader_id", None), "reader_id")
 
     def load():
-        row = db.execute("SELECT * FROM reader_requests WHERE id=? AND case_id=?",
-                         (ref, case["id"])).fetchone()
-        if row is None:
-            raise ValueError("Unknown reader request for this case")
-        return row
+        return _load(db, case, now, ref)
 
     row = load()
-    status = _status(row, case, now)
-    state = status["state"]
-    if state != row["state"]:
-        # A later clock adjustment must never revive an observed expiry.
-        db.execute("UPDATE reader_requests SET state=?, digest=NULL WHERE id=?", (state, ref))
-        status = _status(load(), case, now)
+    state = row["state"]
+    if action in ("preview", "accept") and state != "active":
+        return _refuse(db, row, action, now)
     if state in ("expired", "stale") and action not in ("status", "revoke"):
         return ClosedRequest("Reader request expired or stale. Request a fresh review.")
     if action in ("preview", "accept") and state == "active":
         selection = _review(db, case, row, now, action, **args)
-        return dict(_status(load(), case, now), selection=selection, verified=False)
+        return dict(_status(db, load(), case), selection=selection, verified=False)
     if action == "resume" and args.pop("confirm", None) != "owner-returned":
         raise ValueError("Resume only after local owner confirmation")
     if args:
         raise ValueError("Unexpected reader fields")
     if action == "status":
-        return status
+        return _status(db, row, case)
     if action == "revoke":
         db.execute("""UPDATE reader_requests SET state='revoked',
                       digest=CASE WHEN accepted_at IS NOT NULL THEN digest END WHERE id=?""", (ref,))
@@ -153,4 +177,4 @@ def handle(db, case, now, *, action, **args):
         db.execute("UPDATE reader_requests SET state=?, digest=NULL WHERE id=?", (target, ref))
     else:
         raise ValueError("Reader action unavailable for current state")
-    return _status(load(), case, now)
+    return _status(db, load(), case)
