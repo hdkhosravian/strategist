@@ -50,6 +50,8 @@ Development on `feature/local-reader` started at that merge. Read the [local rea
 
 The branch passed 107 Python tests with Hermes installed, three Node tests and a synthetic Chromium run. Python 3.10, 3.12 and 3.13 each skipped the Hermes integration. No owner browser, authenticated source, live Iranian page or paid provider was used.
 
+The reader reached main at [eca1d49](https://github.com/hdkhosravian/strategist/commit/eca1d490bdc6b3db6d7413a4ed05bc789f1d6d8e) after tab, document, expiry and revocation checks. The integrated revision passed 109 Python tests with Hermes installed, five Node tests and a synthetic Chromium replay. [ADR 0001](adr/0001-local-source-review.md) records the source review decision and maps the acceptance criteria to S086–S090.
+
 **Next acceptance check.** S082–S085 remain partial until tested on an authorized device with a real selection and a reviewed receipt. Exercise the installed popup, login interruption, revocation, navigation and incomplete coverage. The offline workflow requires manual transfer and cannot prove authenticity, infer completeness or retract an exported copy. No external delivery exists. Continue independent offline tests for truncated reports, cohort labels and stale data while live validation is pending. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
 
 ## Start with the smallest comparison
