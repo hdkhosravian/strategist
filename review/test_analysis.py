@@ -77,3 +77,50 @@ class InformationTests(unittest.TestCase):
                        dict(loss_limit=-1), dict(prior="40%")):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 information(**change)
+
+
+def comparison():
+    return dict(op="compare_rates", assignment="selected", groups=[
+        dict(name="warm", weight=1, offer=[72, 90], baseline=[9, 10]),
+        dict(name="cold", weight=1, offer=[2, 10], baseline=[27, 90]),
+    ])
+
+
+class ComparisonTests(unittest.TestCase):
+    def test_s003_reversal_is_not_a_causal_conclusion(self):
+        data = comparison()
+        result = evaluate(data)
+        self.assertEqual(result["aggregate"]["difference_pp"], "38")
+        self.assertEqual(result["standardized"],
+                         {"offer": "0.5", "baseline": "0.6", "difference_pp": "-10"})
+        self.assertTrue(result["reversal"])
+        self.assertFalse(result["causality_established"])
+        self.assertEqual(result["groups"]["warm"]["difference_pp"], "-10")
+        data["groups"].reverse()
+        self.assertEqual(evaluate(data), result)
+        data["assignment"] = "randomized"
+        trial = evaluate(data)
+        self.assertFalse(trial["causality_established"])
+        self.assertNotEqual(trial["next_check"], result["next_check"])
+
+    def test_unequal_target_weights_and_small_denominators(self):
+        data = comparison()
+        data["groups"][0].update(name="گرم", offer=[1, 3], weight=3)
+        data["groups"][1].update(offer=[0, 1])
+        result = evaluate(data)
+        self.assertEqual(result["groups"]["گرم"]["offer"], "1/3")
+        self.assertEqual(result["standardized"]["offer"], "0.25")
+        self.assertEqual(result["standardized"]["baseline"], "0.75")
+        self.assertFalse(result["reversal"])
+
+    def test_reject_absent_or_invalid_comparison_groups(self):
+        for change in (dict(weight=0), dict(name="cold"), dict(baseline=[0, 0]),
+                       dict(offer=[2, 1]), dict(offer=[True, 1]), dict(offer=[-1, 5]),
+                       dict(offer=[]), dict(offer=[1, 2, 3]), dict(new=1)):
+            data = comparison()
+            data["groups"][0].update(change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                evaluate(data)
+        for change in (dict(assignment="inferred"), dict(groups=[])):
+            with self.assertRaises(ValueError):
+                evaluate(dict(comparison(), **change))

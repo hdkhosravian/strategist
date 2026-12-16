@@ -71,3 +71,57 @@ def information(request):
     net = gross - cost
     choice = "test" if net > now else ("now" if net < now else "tie")
     return dict(result, gross=_exact(gross), net=_exact(net), advantage=_exact(net - now), choice=choice)
+
+
+def _counts(pair):
+    if (not isinstance(pair, list) or len(pair) != 2 or any(type(n) is not int for n in pair)
+            or not 0 <= pair[0] <= pair[1] or pair[1] == 0):
+        raise ValueError("Each group needs [successes, trials] with a positive denominator")
+    return pair
+
+
+def _rates(offer, baseline):
+    return dict(offer=_exact(offer), baseline=_exact(baseline),
+                difference_pp=_exact(100 * (offer - baseline)))
+
+
+def compare_rates(request):
+    """Compare raw rates and rates standardized to the same target mix."""
+    if request.keys() != {"op", "assignment", "groups"}:
+        raise ValueError("Missing or unexpected comparison fields")
+    assignment = request["assignment"]
+    if assignment not in ("selected", "randomized", "unknown"):
+        raise ValueError("Specify selected, randomized or unknown assignment")
+    groups = request["groups"]
+    if not isinstance(groups, list) or not groups:
+        raise ValueError("Provide at least one group")
+    results = {}
+    totals = {"offer": [0, 0], "baseline": [0, 0]}
+    weighted = {"offer": Fraction(0), "baseline": Fraction(0)}
+    mass = Fraction(0)
+    for group in groups:
+        if not isinstance(group, dict) or group.keys() != {"name", "weight", "offer", "baseline"}:
+            raise ValueError("Missing or unexpected group fields")
+        name = text(group["name"], "name").strip()
+        weight = _number(group["weight"])
+        if name in results or weight <= 0:
+            raise ValueError("Groups need unique names and positive target weights")
+        mass += weight
+        rates = {}
+        for arm in totals:
+            successes, trials = _counts(group[arm])
+            totals[arm][0] += successes
+            totals[arm][1] += trials
+            rates[arm] = Fraction(successes, trials)
+            weighted[arm] += weight * rates[arm]
+        results[name] = _rates(**rates)
+
+    aggregate = {arm: Fraction(*counts) for arm, counts in totals.items()}
+    standard = {arm: value / mass for arm, value in weighted.items()}
+    reversal = (aggregate["offer"] - aggregate["baseline"]) * (standard["offer"] - standard["baseline"]) < 0
+    check = ("Check randomization, attrition, interference and retained margin."
+             if assignment == "randomized" else
+             "Check selection within groups. Test assignment within prior groups and measure retained margin.")
+    return dict(assignment=assignment, groups=results, aggregate=_rates(**aggregate),
+                standardized=_rates(**standard), reversal=reversal,
+                causality_established=False, next_check=check)

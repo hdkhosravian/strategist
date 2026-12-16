@@ -22,3 +22,23 @@ The best immediate action earns 12 in expectation. After a positive result, stro
 - Optional `loss_limit` caps the upfront cost and the total loss in every possible state. With a limit of 50, a false positive could still lose 60 plus costs. The immediate policy abstains, and testing adds cost without enabling action.
 - When upfront costs alone exceed the limit, `blocked` explains why there is no test value. Impossible signals have no posterior or action. Ties remain explicit.
 - All payoffs and costs must use the same stated unit. This is a calculation conditional on the supplied probabilities. Check their evidence before using the result.
+
+## Does the comparison change at a common customer mix?
+
+```sh
+python3 -B strategist.py case <<'JSON'
+{
+  "op":"compare_rates", "assignment":"selected",
+  "groups":[
+    {"name":"warm", "weight":1, "offer":[72,90], "baseline":[9,10]},
+    {"name":"cold", "weight":1, "offer":[2,10], "baseline":[27,90]}
+  ]
+}
+JSON
+```
+
+Each pair gives successes and total trials in one disjoint group. The raw comparison pools counts for each arm separately. Standardization uses the same positive target weights for both arms, divided by their sum. Choose these weights from the population of interest. Rates range from zero to one. Differences are offer minus baseline in percentage points.
+
+The discount appears ahead by 38 points overall. At equal weights it trails by 10 points. A strict change in direction sets `reversal` to true. A tie does not. Assignment can be `selected`, `unknown` or `randomized`. None of those labels verifies a causal effect. The calculation does not estimate sampling error or adjust for unmeasured differences.
+
+For a prospective test, define groups by prior intent before assignment. Randomize comparable buyers within groups, keep related buyers together, and predefine the follow-up period, retained contribution per eligible buyer and a harm threshold. Check spillover between arms and record withdrawals before interpreting results.
