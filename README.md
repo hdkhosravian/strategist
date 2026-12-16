@@ -8,7 +8,7 @@ Run `python3 -B examples/local_case.py` for a disposable Persian and English dem
 
 Inspect original excerpts, source families and contradictory claims with the [offline evidence check](docs/evidence.md). Test payment timing and protected balances with the [dated cash calculation](docs/cash.md). Compare acting now with buying information in the [decision analysis guide](docs/analysis.md).
 
-The [supervised local reader](docs/reader.md) lets you review one selected browser passage without sending it to Hermes. Read the journal upgrade notes before use.
+The [supervised local reader](docs/reader.md) lets you review one selected browser passage without sending it to Hermes. Read the journal upgrade notes before use. The [source review guide](docs/source-review.md) covers report exclusions, time-limited quotes and multipage Persian tables.
 
 Use `python3 -B review/benchmark.py` to verify the 100-case archive, or add `--brief S071` to see one opening without its solution.
 

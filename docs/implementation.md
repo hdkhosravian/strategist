@@ -39,7 +39,7 @@ The decision calculations reached main at [45d9d0e](https://github.com/hdkhosrav
 
 ### Supervised browser prototype
 
-Development on `feature/local-reader` started at that merge. Read the [local reader guide](reader.md) before opening a journal with this branch. It upgrades the local schema to version 2. Run the tests on a disposable profile.
+Development on `feature/local-reader` started at that merge. Read the [local reader guide](reader.md) before opening a journal with this branch. That milestone introduced schema 2. Current code upgrades to schema 3. Run the tests on a disposable profile.
 
 | Checkpoint | Verified boundary |
 |---|---|
@@ -52,7 +52,22 @@ The branch passed 107 Python tests with Hermes installed, three Node tests and a
 
 The reader reached main at [eca1d49](https://github.com/hdkhosravian/strategist/commit/eca1d490bdc6b3db6d7413a4ed05bc789f1d6d8e) after tab, document, expiry and revocation checks. The integrated revision passed 109 Python tests with Hermes installed, five Node tests and a synthetic Chromium replay. [ADR 0001](adr/0001-local-source-review.md) records the source review decision and maps the acceptance criteria to S086–S090.
 
-**Next acceptance check.** S082–S085 remain partial until tested on an authorized device with a real selection and a reviewed receipt. Exercise the installed popup, login interruption, revocation, navigation and incomplete coverage. The offline workflow requires manual transfer and cannot prove authenticity, infer completeness or retract an exported copy. No external delivery exists. Continue independent offline tests for truncated reports, cohort labels and stale data while live validation is pending. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
+### Source review pilot
+
+The [source review guide](source-review.md) documents how to run each check. These checkpoints implement the local portion of [ADR 0001](adr/0001-local-source-review.md).
+
+| Story | Checkpoint and observed result | Remaining limitation |
+|---|---|---|
+| S086 | [Report coverage](https://github.com/hdkhosravian/strategist/commit/8be5c76f2609bfd1f0cf07aa46cc155810666542) withholds growth without a usable footnote. | A reviewer supplies the comparable basis and excluded amounts. |
+| S087–S088 | [Quote review](https://github.com/hdkhosravian/strategist/commit/54ebd6b3342fc2341fa7129515edfa2b9d52cd96) rejects mismatched cohorts, lost coupons, missing charges and stale terms. | Checkout and validity are declared. There is no live checkout or purchase. |
+| S089 | [Receipt checks](https://github.com/hdkhosravian/strategist/commit/64b71074fe7c7e7e286e7a12afa68c2e3e1bb7a0) and a [rendered RTL fixture](https://github.com/hdkhosravian/strategist/commit/dc696fa71f1ebdef4137823346f3ccb133a3ee9f) preserve selected cells. Three of four pages yield no total. | The owner identifies pages, expected rows and the additive column. Dynamic pagination was simulated. |
+| S090 | [Refusal audit](https://github.com/hdkhosravian/strategist/commit/a9067e6fbc40858ffd5385b478e31735ddc0f231) keeps minimal refusal metadata. A withdrawn or expired receipt cannot authorize a new table. | The popup is disconnected. There is no remote cancellation or background queue. |
+
+Schema 3 adds refusal counters. Disposable upgrades from the version 1 and version 2 launchers preserved the Persian case and notes. An active version 2 request survived upgrade. Use a protected copy for migration testing. Older launchers reject the new schema.
+
+**Next acceptance checks.** S082–S090 remain partial until tested on an authorized device with real sources. Verify actual access, login interruption, navigation, coverage and cancellation. The offline workflow cannot prove authenticity, infer completeness or retract an exported copy. No external delivery exists.
+
+The next independent implementation step is PR 06. Start with a synthetic worker and a durable job record. Test S043 and S091 by interrupting dispatch before and after a receipt. Reconcile an unknown result before any retry. Verify cancellation, route identity, case version changes and resource reservations before enabling a live provider. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
 
 ## Start with the smallest comparison
 
