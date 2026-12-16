@@ -25,6 +25,10 @@ Try a synthetic case in either language.
 
 > از شش معاملهٔ اخیر، چهار مورد بعد از موافقت مشتری متوقف شده‌اند. می‌خواهم دو فروشنده استخدام کنم. اول یک سؤال بپرس که معلوم کند مشکل از فروش است یا فرایند تأیید. بعد قوی‌ترین توضیح رقیب، کم‌هزینه‌ترین راه بررسی و شواهدی را بگو که نظرت را عوض می‌کند.
 
+## Engineering plan and evaluation
+
+Read the [editable plan](docs/plan/Strategist-Plan.md) or [50-page PDF](docs/plan/Strategist-Plan.pdf). The [evaluation kit](docs/plan/Strategist-Evaluation.zip) contains the 100 development cases, answer keys and offline checks. The plan describes the baseline at `7b9ed84` and proposed work. Its coverage counts are engineering assessments, not live model scores.
+
 ## Explore the design
 
 - [See what changes when the team questions the premise](docs/opportunities.md) — a founder weighing two hires may have an approval bottleneck instead.
