@@ -2,7 +2,7 @@
 
 ## Current setup and remaining work
 
-The [launcher](../strategist.py) installs a dedicated Hermes home with [configuration](../hermes/config.yaml), [chair instructions](../hermes/SOUL.md) and the [strategy skill](../skills/strategy-council/SKILL.md). The [Hermes guide](hermes.md) explains the built-in worker pool, optional official model routing and disclosure boundaries. Use the [owner brief](../examples/owner-brief.md) as optional input. The [local decision journal](local-journal.md) implements scoped storage, ranked recall and a reviewed single-provider handoff. The full controller, independent worker orchestration and live comparisons remain future work.
+The [launcher](../strategist.py) installs a dedicated Hermes home with [configuration](../hermes/config.yaml), [chair instructions](../hermes/SOUL.md) and the [strategy skill](../skills/strategy-council/SKILL.md). The [Hermes guide](hermes.md) explains the built-in worker pool, optional official model routing and disclosure boundaries. Use the [owner brief](../examples/owner-brief.md) as optional input. The [local decision journal](local-journal.md) implements scoped storage, ranked recall and a reviewed single-provider handoff. The [local job controller](jobs.md) handles deterministic calculations and crash recovery. Independent model orchestration and live comparisons remain future work.
 
 The design must support discovery before a specific choice exists. Start with a current incident, competing explanations and one alternative that changes the mechanism. Record what moves off the owner's calendar and which constraints belong to other commitments. The [hiring illustration](opportunities.md) shows why the proposed solution can change before any options are ranked.
 
@@ -67,7 +67,19 @@ Schema 3 adds refusal counters. Disposable upgrades from the version 1 and versi
 
 **Next acceptance checks.** S082–S090 remain partial until tested on an authorized device with real sources. Verify actual access, login interruption, navigation, coverage and cancellation. The offline workflow cannot prove authenticity, infer completeness or retract an exported copy. No external delivery exists.
 
-The next independent implementation step is PR 06. Start with a synthetic worker and a durable job record. Test S043 and S091 by interrupting dispatch before and after a receipt. Reconcile an unknown result before any retry. Verify cancellation, route identity, case version changes and resource reservations before enabling a live provider. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
+### PR 06 · Local worker recovery
+
+Work on `feature/job-controller` started at [5f42686](https://github.com/hdkhosravian/strategist/commit/5f42686030dc4d5c7de058ea0c7b5cdd00bb5c61). [ADR 0002](adr/0002-job-recovery.md) covers the single-owner journal and [job guide](jobs.md).
+
+| Story | Evidence | Still open |
+|---|---|---|
+| S043 | The [process interruption example](https://github.com/hdkhosravian/strategist/commit/baecf6e06a9d7afdb8f9c5bcfcea7ab82ef6b5f3) completed 27 jobs, recovered a receipt and revised one lot without changing the other 26. | Provider-specific reconciliation and independent billing records. |
+| S045 | [Concurrent claims](https://github.com/hdkhosravian/strategist/commit/bed930d249e61cf80bb832bf2bc8b7a7347db63e) from two cases share three slots. Only fixed local calculations are eligible. | Global monetary, model-request and active-time accounting. The current deadline is per job. |
+| S091 | [Receipt checks](https://github.com/hdkhosravian/strategist/commit/4ce4502aa46c5d30eed838b26d8050bd3216175a) isolate stale and cancelled replies. [Observed timeouts](https://github.com/hdkhosravian/strategist/commit/21fff0f4fe4347fd5a437a7188277f7527ad6192) survive refused delivery and clock rollback. | A real provider lookup, permission changes during execution and reporting incomplete independent reviews. |
+
+At `21fff0f`, 134 tests passed with the Hermes interpreter. A disposable upgrade from the previous main launcher preserved a Persian case and an active reader permission with the same expiry. Five companion tests and the synthetic Chromium replay passed. The archive contained 100 verified development cases and zero live runs.
+
+**Next acceptance check.** Continue PR 06 with a simulated provider adapter separate from the local calculator. Reserve calls and cost across cases before dispatch. Include retries and hidden usage, enforce the run deadline, and test that a lost response cannot release a paid reservation on silence. Require explicit permission, a known ceiling and authoritative reconciliation before live dispatch. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
 
 ## Start with the smallest comparison
 

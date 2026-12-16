@@ -1,6 +1,6 @@
 # Supervised local reading
 
-Use a dedicated [local journal](local-journal.md). Opening a journal with this version upgrades schema 1 or 2 to version 3 in a transaction. The reader tables hold request, receipt and refusal metadata. Older launchers reject version 3. Test upgrades on a private copy first. Forgetting the whole case also deletes its reader rows. Exported material and backups have separate lifecycles.
+Use a dedicated [local journal](local-journal.md). Opening a journal with this version upgrades schema 1 or 2 to version 3 in a transaction. The reader tables hold request, receipt and refusal metadata. Older launchers reject version 3. Saving a [worker job](jobs.md) separately upgrades the journal to version 4, which keeps the reader tables. Test upgrades on a private copy first. Forgetting the whole case also deletes its reader rows. Exported material and backups have separate lifecycles.
 
 ## Issue a request
 

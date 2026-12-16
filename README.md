@@ -10,6 +10,8 @@ Inspect original excerpts, source families and contradictory claims with the [of
 
 The [supervised local reader](docs/reader.md) lets you review one selected browser passage without sending it to Hermes. Read the journal upgrade notes before use. The [source review guide](docs/source-review.md) covers report exclusions, time-limited quotes and multipage Persian tables.
 
+Run `python3 -B examples/worker_recovery.py` to interrupt and resume 27 synthetic tender checks. The [job guide](docs/jobs.md) explains the shared worker limit, receipts and optional journal upgrade.
+
 Use `python3 -B review/benchmark.py` to verify the 100-case archive, or add `--brief S071` to see one opening without its solution.
 
 ## Run Hermes locally
