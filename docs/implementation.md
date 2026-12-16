@@ -19,7 +19,23 @@ Before resuming, follow [the recovery prompt](continue.md) and check the remote 
 
 The last three checkpoints were developed on `feature/evidence-checks` from `5edadaa`. At the example checkpoint, 65 tests passed with the Hermes interpreter. Python 3.10 and 3.12 each skipped one Hermes-specific check. The archive validator checked 100 cases with zero live runs.
 
-**Next acceptance check.** Exercise the remaining numerical cases starting with S002. Compute the best feasible action for each test result, charge both the test and waiting costs, and confirm the preferred policy changes when delay rises. Keep solution keys out of adviser inputs. For research, start with offline fixtures for S082–S085 before testing an authorized browser. Require evidence of what was actually read. Keep these tests separate from claims about answer quality. The earlier phase still needs semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
+### Evidence review and numerical checks
+
+The evidence branch merged into main at [d45ce55](https://github.com/hdkhosravian/strategist/commit/d45ce55ef4849939f1e88eafa204f66d42fbed84). The review standardized timestamps across Python versions, rejected empty formatting marks and conflicting document aliases, flagged incomplete cash schedules and stopped duplicate rating fields from hiding critical failures. All 71 tests passed after merging with Hermes installed. No GitHub status checks or push workflows were reported for that revision.
+
+Work on `feature/decision-analysis` started from that merge. The [calculation guide](analysis.md) explains the inputs and assumptions. The checks use synthetic data and rational arithmetic. A person still supplies the structured inputs, probabilities, feasible responses and time limits.
+
+| Published case | Behavior checked | Regression tests |
+|---|---|---|
+| S001 | Floor breach, advance applied once, 162 timing and ordering combinations | [Cash](../review/test_cash.py) |
+| S002–S003 | Net information value, false positives, loss limit, 64 probability combinations, selection reversal | [Analysis](../review/test_analysis.py) |
+| S004–S007 | Participation bounds, sunk fee, rebate incidence, uncertain effort and ties | [Partnership](../review/test_partnership.py) |
+| S008, S010 | Recurring support load, unsustainable growth, protected time and adjacent intervals | [Operations](../review/test_operations.py) |
+| S009 | Late payoffs, hard loss cap, feasible regret and ties | [Analysis](../review/test_analysis.py) |
+
+At [77d80ca](https://github.com/hdkhosravian/strategist/commit/77d80ca16b9223f75ba4165312f2727d16d3d69f), the [guide integration test](../review/test_offline_guides.py) ran eight documented requests in a disposable profile. No journal was created. Python 3.14 with Hermes passed all 92 tests. Python 3.10, 3.12 and 3.13 each passed 91 and skipped the Hermes integration check. These tests leave the original 100-case classification and live ratings unchanged.
+
+**Next acceptance check.** For S082–S085, build offline fixtures for a selected original page, inaccessible material, an expired permission, a login pause and an instruction embedded in page text. Verify that only the approved extract is returned with provenance. Require a real capture receipt before reporting access on an authorized device. Keep solution keys out of adviser inputs. The earlier phase still needs semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
 
 ## Start with the smallest comparison
 
