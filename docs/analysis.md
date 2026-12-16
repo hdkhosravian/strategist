@@ -68,3 +68,29 @@ The calculation first shows the nonnegative fee interval compatible with both ou
 In this example effort would leave the owner +0.32. The partner earns 1.8 for effort and 2 for coasting. Coasting leaves the owner −30, so the result is `decline`. Set success to 0.90 and failure to 0.10 to see a tie. At 0.95 and 0.05 the effort response wins.
 
 `owner_if_signed` lists conditional expected owner payoffs in the same order as `best_responses`. A tie needs resolution unless participation already fails. Equality with an outside option permits participation, without guaranteeing agreement. `eligible` only checks risk-neutral payoffs and the supplied responses. Check omitted strategies, cash timing, collection evidence and rebate enforceability separately.
+
+## Can new accounts be supported every month?
+
+```sh
+python3 -B strategist.py case <<'JSON'
+{"op":"capacity","hours":45,"fixed":15,"onboarding":6,"support":2,"active":0,"target":20,"months":8}
+JSON
+```
+
+All inputs use whole numbers. Each existing account consumes support hours every month. New accounts start consuming support next month. Assume no departures and a fixed monthly schedule. The calculation adds as many accounts as possible while reserving sustainable support capacity. It stops at the target, at the end of the horizon or at the first zero-addition month.
+
+The example adds 5, 3, 2, 1, 1, 1 then stalls at 13. The support-only ceiling is 15. Four hours remain, too few for another onboarding. With one support hour per account the first four months reach 15.
+
+## Does the proposed work overlap protected time?
+
+```sh
+python3 -B strategist.py case <<'JSON'
+{
+  "op":"calendar",
+  "protected":[{"start":"2026-04-06T09:00+03:30","end":"2026-04-06T17:00+03:30"}],
+  "required":[{"start":"2026-04-06T05:30Z","end":"2026-04-06T06:00Z"}]
+}
+JSON
+```
+
+Supply each occurrence separately with explicit UTC offsets. The first proposed slot overlaps the protected window. The output identifies each conflicting pair by zero-based index. Adjacent slots can share an endpoint. This check compares the two lists only. Check travel, total capacity and conflicts within the proposed schedule separately.

@@ -12,6 +12,7 @@ from .brief import prepare
 from .cash import calculate
 from .evidence import assess
 from .intake import interview
+from .operations import calendar, capacity
 from .partnership import partnership
 from .store import ledger
 
@@ -81,6 +82,10 @@ def run(home, stream, *, advise=False):
         result = compare_rates(request)
     elif request.get("op") == "partnership":
         result = partnership(request)
+    elif request.get("op") == "capacity":
+        result = capacity(request)
+    elif request.get("op") == "calendar":
+        result = calendar(request)
     else:
         try:
             with ledger(home) as store:
