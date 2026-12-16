@@ -7,7 +7,7 @@ import sqlite3
 import stat
 from uuid import uuid4
 
-from . import reader
+from . import jobs, reader
 from .recall import focus
 from .policy import key, mechanism as normalize, require_save, text, timestamp
 
@@ -76,14 +76,19 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
                     raise ValueError("Refusing to initialize an unrelated database")
                 for statement in SCHEMA:
                     db.execute(statement)
-            if version in (1, 2):
+            if version in (1, 2, 3, 4):
                 # user_version is not an application identifier. Only migrate
                 # the original journal definitions, leaving other files alone.
                 tables = db.execute("SELECT sql FROM sqlite_master WHERE type='table'")
                 actual = {" ".join(row[0].split()) for row in tables}
                 expected = {" ".join(sql.split()) for sql in SCHEMA if sql.startswith("CREATE TABLE")}
-                if version == 2:
+                if version >= 2:
                     expected.add(" ".join(reader.SCHEMA.split()))
+                if version >= 3:
+                    expected.add(" ".join(reader.REFUSALS.split()))
+                if version == 4:
+                    expected.update(" ".join(sql.split()) for sql in jobs.SCHEMA
+                                    if sql.startswith("CREATE TABLE"))
                 if not expected.issubset(actual):
                     raise ValueError("Refusing to migrate an unrelated or modified database")
             if version in (0, 1):
@@ -91,7 +96,7 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
             if version in (0, 1, 2):
                 db.execute(reader.REFUSALS)
                 db.execute("PRAGMA user_version=3")
-            elif version != 3:
+            elif version not in (3, 4):
                 raise ValueError("Unsupported ledger schema")
         yield Ledger(db, clock)
 
@@ -108,7 +113,7 @@ class Ledger:
         op = args.pop("op", None)
         commands = {"create": self._create, "record": self._record, "revise": self._record,
                     "view": self._view, "recall": self._view, "forget": self._forget,
-                    "inventory": self._inventory, "reader": self._reader}
+                    "inventory": self._inventory, "reader": self._reader, "job": self._job}
         if not isinstance(op, str) or op not in commands:
             raise ValueError("Unknown case operation")
         if (op == "record" and "note_id" in args) or (op == "revise" and not args.get("note_id")):
@@ -123,6 +128,9 @@ class Ledger:
         if isinstance(result, reader.ClosedRequest):
             raise result
         return result
+
+    def _job(self, op, now, *, case_id, **args):
+        return jobs.handle(self.db, self._case(case_id), now, **args)
 
     def _reader(self, op, now, *, case_id, **args):
         return reader.handle(self.db, self._case(case_id), now, **args)
