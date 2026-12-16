@@ -81,3 +81,21 @@ Add `"query": "امضای قرارداد"` to recall with the relevant mechanism
 - Journal requests never start Hermes or contact a provider. Chat, session transcripts, OS backups, exports and other tools have separate data lifecycles. Forgetting checks only the active journal. A backup may restore deleted data. Review and reconcile it offline before use.
 - Matching uses explicit tags with case folding, Persian and Arabic digit and letter normalization and whitespace handling. It does not infer scheduling conflicts from prose. This version has no automatic memory injection into chat, autonomous lesson promotion, external research, multi-agent exchanges or live outcome scoring.
 - Use this as a development pilot with synthetic cases. The public 100-case set cannot serve as a hidden release test.
+
+## Preview a selected brief
+
+Use the case command with the following fields. Supply your own sanitized question, the actual route identifiers, a future expiry and the selected note IDs from a current view or recall. The example uses no notes. For a shared note also include the appropriate mechanisms.
+
+```json
+{
+  "op": "preview",
+  "case_id": "CASE_ID",
+  "note_ids": [],
+  "question": "Which approval should we verify first?",
+  "provider": "PROVIDER",
+  "model": "MODEL",
+  "expires_at": "2030-01-01T00:00:00Z"
+}
+```
+
+Preview is local. It shows the exact user prompt, requested provider and model, expiry and a digest identifying this selection. The stored case question, sources, mechanism tags and record IDs are omitted. Each selected body and its lesson exception are included in full, so inspect for private details. The digest detects changes to a reviewed brief. It is not a credential or proof of authorization.

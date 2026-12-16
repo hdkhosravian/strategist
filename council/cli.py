@@ -2,6 +2,7 @@
 import json
 import sqlite3
 
+from .brief import prepare
 from .intake import interview
 from .store import ledger
 
@@ -26,7 +27,14 @@ def run(home, stream):
     else:
         try:
             with ledger(home) as store:
-                result = store.execute(request)
+                if request.get("op") == "preview":
+                    request.pop("op")
+                    try:
+                        result = prepare(store, **request)
+                    except TypeError as exc:
+                        raise ValueError("Missing or unexpected preview fields") from exc
+                else:
+                    result = store.execute(request)
         except sqlite3.Error as exc:
             raise ValueError("Ledger operation failed. Check the database and retry after reading the case.") from exc
     print(json.dumps(result, ensure_ascii=False, indent=2))
