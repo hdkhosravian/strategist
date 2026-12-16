@@ -1,0 +1,79 @@
+# Local decision journal
+
+This is the first implementation of the [engineering plan](plan/Strategist-Plan.md). It works offline with Python 3.10+ and SQLite. A single trusted owner decides what to record. The journal stores observations, recommendations, actions and outcomes separately. It can reuse a provisional lesson in another case and invalidate it when its basis changes.
+
+## Try it without saving real information
+
+Run from the root of the checkout.
+
+```sh
+python3 -B examples/local_case.py
+python3 -B review/benchmark.py
+python3 -B review/benchmark.py --brief S071
+python3 -B -m unittest discover -s review
+```
+
+The example launches a fresh process for each step in a disposable home. It opens a Persian sales case, records a synthetic outcome, shares one time-limited lesson with another case, checks an unrelated tag, then corrects the outcome. Both the unrelated lookup and the lookup after correction should report zero matches.
+
+The benchmark validates the published ZIP and embedded case files against the pinned [manifest](../review/eval/manifest.json). Use isolated solver contexts with only the emitted brief. Keep the repository, plan and answer keys out of those contexts. For adjudicated JSONL in the evaluation kit’s format, run `python3 review/benchmark.py --score /path/to/ratings.jsonl`. This version rejects duplicate unrun IDs, scores on blocked trials and incomplete review records. An empty assessment has no pass rate. Coverage is a frozen assessment of the earlier baseline.
+
+## Run locally
+
+Initialize a dedicated home once. Use the same `--home` before each command if you choose a custom location. Feed one UTF-8 JSON object on standard input. The output is JSON. Use a protected input file or a trusted local client for private records. Avoid entering sensitive values in shell history.
+
+```sh
+python3 strategist.py init
+python3 strategist.py case <<'JSON'
+{"op":"interview","language":"fa"}
+JSON
+python3 strategist.py case <<'JSON'
+{"op":"interview","language":"fa","choice":"B"}
+JSON
+python3 strategist.py case <<'JSON'
+{"op":"create","scope":"demo","purpose":"sales","language":"fa","question":"آیا فروشنده استخدام کنیم؟","save_local":true}
+JSON
+```
+
+The interview supports one four-choice question in English and Persian. Choose A through D or skip. It saves nothing. You may repeat it to revise the choice or write your own observation. Creation returns a case ID and version 1. Substitute that ID in requests below.
+
+```json
+{
+  "op": "record",
+  "case_id": "CASE_ID",
+  "if_version": 1,
+  "save_local": true,
+  "kind": "observation",
+  "mechanism": "signature",
+  "source": "redacted loss review",
+  "body": "Final approval was missing."
+}
+```
+
+A successful write returns the new case version and note ID. Use the current case version for subsequent changes. A stale write fails. Read the case again and reconcile before retrying. Do not retry a write blindly after losing its response.
+
+## Operations
+
+| Operation | Input and behavior |
+|---|---|
+| create | Supply scope, purpose, language (en or fa), question and explicit save_local. Scope and purpose are exact ASCII identifiers up to 64 characters. Use distinct names per client and type of work. |
+| inventory | Supply scope and purpose. Retrieve case IDs, creation dates, versions and note IDs including inactive ones. Note bodies and questions are omitted. |
+| record | Supply the fields shown above. Optionally add valid_from, valid_until and share_until. Time values are ISO timestamps with a time zone. |
+| revise | Submit a full replacement record with note_id, matching case, mechanism, kind and basis. Omitted sharing permission ends cross-case sharing. |
+| view | Supply case_id and optionally known_at and valid_at. Returns the question, current_version for edits and applicable notes in this case. |
+| recall | Same as view plus mechanisms, a list of explicit tags. Also returns eligible, explicitly shared notes matching any tag within the same scope and purpose. Empty tags return only the case’s own applicable notes. |
+| forget | Supply case_id and if_version. To remove a note and its revisions supply note_id and confirm set to delete-note. To remove the whole case omit note_id and set confirm to delete-case. These operations are destructive. |
+
+**Time semantics.** The computer assigns recorded time. By default a note applies from the write and has no end date. known_at freezes available evidence, while valid_at specifies when it applies and defaults to known_at. Start is inclusive and end exclusive. The latest known effective correction wins. An expired replacement never restores an older value. Record temporary exceptions as separate notes. The case version always reflects the current lock, even on historical reads.
+
+**Kinds.** Use constraint, preference, observation, belief, forecast, dissent, recommendation, action, outcome, lesson or counterexample. These are owner-provided labels. No external fact checking is performed.
+
+**Experience.** A lesson additionally requires basis_id for a current observation or outcome in the same case, an exception describing when it fails, and valid_until. Every lesson remains provisional. Correcting its basis suppresses that lesson from current recall. After reviewing the new evidence, explicitly revise the lesson to pin the new revision. Forgetting the underlying note removes its attached lessons and revisions. Unlinked copies in other notes or external stores remain outside this guarantee.
+
+**Permission.** Each revision is case-only by default. A future share_until explicitly allows compatible local cases to retrieve the whole note, including source text, identifiers and exception. Use sanitized inputs. Expiry is enforced against the current clock, including during historical cross-case queries. Expiry is a visibility rule and does not erase stored history. Local owners can still inspect their original case. A note’s supporting record is not automatically shared.
+
+## Limits
+
+- The local SQLite file is stored under the dedicated home at `private/council.sqlite3`. On POSIX, the home, private directory and database must be owner-only. Use OS access controls and disk encryption. The database is plaintext. This is a single-user design, without tenant authentication or isolation from processes running as the same user.
+- Journal requests never start Hermes or contact a provider. Chat, session transcripts, OS backups, exports and other tools have separate data lifecycles. Forgetting checks only the active journal. A backup may restore deleted data. Review and reconcile it offline before use.
+- Matching uses explicit tags with case folding, Persian and Arabic digit and letter normalization and whitespace handling. It does not infer scheduling conflicts from prose. This version has no automatic memory injection into chat, autonomous lesson promotion, external research, multi-agent exchanges or live outcome scoring.
+- Use this as a development pilot with synthetic cases. The public 100-case set cannot serve as a hidden release test.

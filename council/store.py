@@ -1,0 +1,271 @@
+"""Single-owner SQLite journal. No automatic import, model access or remote sync."""
+from contextlib import contextmanager, closing
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+import sqlite3
+import stat
+from uuid import uuid4
+
+from .policy import key, mechanism as normalize, require_save, text, timestamp
+
+KINDS = {"constraint", "preference", "observation", "belief", "forecast", "dissent",
+         "recommendation", "action", "outcome", "lesson", "counterexample"}
+
+# Case version is an optimistic lock. Knowledge time is assigned inside the write lock.
+SCHEMA = (
+    """CREATE TABLE cases (
+        id TEXT PRIMARY KEY, scope TEXT NOT NULL, purpose TEXT NOT NULL,
+        language TEXT NOT NULL, question TEXT NOT NULL, created TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1
+    )""",
+    "CREATE INDEX scopes ON cases(scope, purpose)",
+    """CREATE TABLE notes (
+        id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL, mechanism TEXT NOT NULL,
+        basis_id TEXT REFERENCES notes(id) ON DELETE CASCADE
+    )""",
+    "CREATE INDEX notes_by_case ON notes(case_id, kind, mechanism)",
+    """CREATE TABLE revisions (
+        note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+        version INTEGER NOT NULL, recorded TEXT NOT NULL, valid_from TEXT NOT NULL,
+        valid_until TEXT, share_until TEXT, body TEXT NOT NULL, source TEXT NOT NULL,
+        exception TEXT, basis_version INTEGER, PRIMARY KEY (note_id, version)
+    )""",
+    "PRAGMA user_version=1",
+)
+
+
+def _private(path, directory=False):
+    mode = path.lstat().st_mode
+    if not (stat.S_ISDIR(mode) if directory else stat.S_ISREG(mode)):
+        raise ValueError("Expected a private directory or regular database file, without links")
+    if os.name == "posix" and (mode & 0o077 or path.stat().st_uid != os.getuid()):
+        raise ValueError("Ledger paths must be owner-only")
+    if not directory and path.stat().st_nlink != 1:
+        raise ValueError("Refusing a linked ledger file")
+
+
+@contextmanager
+def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
+    """Use a dedicated directory outside the Hermes workspace."""
+    _private(Path(home), directory=True)
+    folder = Path(home) / "private"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    _private(folder, directory=True)
+    path = folder / "council.sqlite3"
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        pass
+    else:
+        os.close(fd)
+    _private(path)
+    with closing(sqlite3.connect(path, isolation_level=None)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA secure_delete=ON")
+        db.execute("PRAGMA temp_store=MEMORY")
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version == 0:
+                if db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
+                    raise ValueError("Refusing to initialize an unrelated database")
+                for statement in SCHEMA:
+                    db.execute(statement)
+            elif version != 1:
+                raise ValueError("Unsupported ledger schema")
+        yield Ledger(db, clock)
+
+
+class Ledger:
+    def __init__(self, db, clock):
+        self.db = db
+        self.clock = clock
+
+    def execute(self, request):
+        if not isinstance(request, dict):
+            raise ValueError("Expected one JSON request")
+        args = request.copy()
+        op = args.pop("op", None)
+        commands = {"create": self._create, "record": self._record, "revise": self._record,
+                    "view": self._view, "recall": self._view, "forget": self._forget,
+                    "inventory": self._inventory}
+        if not isinstance(op, str) or op not in commands:
+            raise ValueError("Unknown case operation")
+        if (op == "record" and "note_id" in args) or (op == "revise" and not args.get("note_id")):
+            raise ValueError("Use revise with a note_id or record without one")
+        with self.db:
+            self.db.execute("BEGIN" if op in ("view", "recall", "inventory") else "BEGIN IMMEDIATE")
+            now = timestamp(self.clock().isoformat())
+            try:
+                return commands[op](op, now, **args)
+            except TypeError as exc:
+                raise ValueError("Missing or unexpected request fields") from exc
+
+    def _create(self, op, now, *, scope, purpose, language, question, save_local=False):
+        require_save(save_local)
+        key(scope, "scope")
+        key(purpose, "purpose")
+        text(question, "question")
+        if language not in ("en", "fa"):
+            raise ValueError("language must be en or fa")
+        case_id = uuid4().hex
+        self.db.execute("""INSERT INTO cases(id,scope,purpose,language,question,created)
+                           VALUES(?,?,?,?,?,?)""", (case_id, scope, purpose, language, question, now))
+        return {"case_id": case_id, "version": 1, "recorded": now}
+
+    def _inventory(self, op, now, *, scope, purpose):
+        """Locate saved IDs, including inactive notes, without reading their content."""
+        cases = self.db.execute("""
+            SELECT id AS case_id, created, language, version FROM cases
+             WHERE scope=? AND purpose=? ORDER BY created, id
+        """, (key(scope, "scope"), key(purpose, "purpose")))
+        result = []
+        for case in cases:
+            notes = self.db.execute("""
+                SELECT id AS note_id, kind FROM notes WHERE case_id=? ORDER BY id
+            """, (case["case_id"],))
+            result.append({**dict(case), "notes": [dict(row) for row in notes]})
+        return {"cases": result}
+
+    def _case(self, case_id):
+        row = self.db.execute("SELECT * FROM cases WHERE id=?", (key(case_id, "case_id"),)).fetchone()
+        if row is None:
+            raise ValueError("Unknown case")
+        return row
+
+    def _advance(self, case_id, if_version):
+        if type(if_version) is not int or self._case(case_id)["version"] != if_version:
+            raise ValueError("Stale or invalid version. Read the case and reconcile before retrying.")
+        self.db.execute("UPDATE cases SET version=version+1 WHERE id=?", (case_id,))
+        return if_version + 1
+
+    def _record(self, op, now, *, case_id, if_version, body, source, kind, mechanism,
+                save_local=False, note_id=None, valid_from=None, valid_until=None,
+                share_until=None, exception=None, basis_id=None):
+        require_save(save_local)
+        text(body, "body")
+        text(source, "source")
+        if kind not in KINDS:
+            raise ValueError("Unknown note kind")
+        basis_version = None
+        if kind == "lesson":
+            text(exception, "exception")
+            if valid_until is None:
+                raise ValueError("A provisional lesson needs valid_until and an exception")
+            basis_version = self._basis(case_id, key(basis_id, "basis_id"), now)
+        elif exception is not None or basis_id is not None:
+            raise ValueError("Only lessons have exception and basis_id fields")
+        tag = normalize(mechanism)
+        start = now if valid_from is None else timestamp(valid_from)
+        end = None if valid_until is None else timestamp(valid_until)
+        share = None if share_until is None else timestamp(share_until)
+        if end and end <= start:
+            raise ValueError("valid_until must be after valid_from")
+        if share and share <= now:
+            raise ValueError("Cross-case sharing must expire in the future")
+        version = self._advance(case_id, if_version)
+        if op == "record":
+            note_id = uuid4().hex
+            self.db.execute("INSERT INTO notes VALUES(?,?,?,?,?)",
+                            (note_id, case_id, kind, tag, basis_id))
+        else:
+            row = self.db.execute("""SELECT 1 FROM notes WHERE id=? AND case_id=?
+                                     AND kind=? AND mechanism=? AND basis_id IS ?""",
+                                  (key(note_id, "note_id"), case_id, kind, tag, basis_id)).fetchone()
+            if row is None:
+                raise ValueError("Revision must match the original case, kind, mechanism and basis")
+        self.db.execute("""INSERT INTO revisions
+            (note_id,version,recorded,valid_from,valid_until,share_until,body,source,exception,basis_version)
+            VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                        (note_id, version, now, start, end, share, body, source, exception, basis_version))
+        return {"case_id": case_id, "note_id": note_id, "version": version, "recorded": now}
+
+    def _basis(self, case_id, basis_id, now):
+        """A lesson must name a current observation or outcome in the same case."""
+        row = self.db.execute("""
+            SELECT r.version, r.valid_from, r.valid_until FROM revisions r
+              JOIN notes n ON r.note_id=n.id
+             WHERE n.case_id=? AND n.id=? AND n.kind IN ('observation','outcome')
+             ORDER BY r.version DESC LIMIT 1
+        """, (key(case_id, "case_id"), basis_id)).fetchone()
+        if (row is None or row["valid_from"] > now
+                or (row["valid_until"] and row["valid_until"] <= now)):
+            raise ValueError("A lesson needs a current observation or outcome from this case")
+        return row["version"]
+
+    def _view(self, op, now, *, case_id, known_at=None, valid_at=None, mechanisms=None):
+        case = self._case(case_id)
+        cutoff = now if known_at is None else timestamp(known_at)
+        effective = cutoff if valid_at is None else timestamp(valid_at)
+        if cutoff > now or cutoff < case["created"]:
+            raise ValueError("Knowledge cutoff must fall between case creation and now")
+        if op == "view" and mechanisms is not None:
+            raise ValueError("Use recall to specify mechanisms")
+        if mechanisms is not None and not isinstance(mechanisms, list):
+            raise ValueError("mechanisms must be a list of tags")
+        tags = {normalize(v) for v in (mechanisms or [])}
+        # Pick the last revision known at the cutoff before filtering validity.
+        # An expired replacement must never resurrect the superseded value.
+        # Sharing across cases requires permission on that exact latest revision today.
+        rows = self.db.execute("""
+            SELECT n.case_id, n.kind, n.mechanism, n.basis_id, r.*
+              FROM cases c JOIN notes n ON n.case_id=c.id
+              JOIN revisions r ON r.note_id=n.id
+             WHERE c.scope=? AND c.purpose=?
+               AND r.version=(SELECT max(x.version) FROM revisions x
+                              WHERE x.note_id=n.id AND x.recorded<=? AND x.valid_from<=?)
+               AND (r.valid_until IS NULL OR r.valid_until>?)
+               AND (n.basis_id IS NULL OR EXISTS (
+                    SELECT 1 FROM revisions b
+                     WHERE b.note_id=n.basis_id AND b.version=r.basis_version
+                       AND b.recorded<=? AND b.valid_from<=?
+                       AND (b.valid_until IS NULL OR b.valid_until>?)
+                       AND b.version=(SELECT max(z.version) FROM revisions z
+                                      WHERE z.note_id=b.note_id AND z.recorded<=?)
+                       AND (c.id=? OR ((b.valid_until IS NULL OR b.valid_until>?)
+                            AND b.version=(SELECT max(v.version) FROM revisions v
+                                           WHERE v.note_id=b.note_id)))
+               ))
+               AND (c.id=? OR (? AND r.share_until>? AND
+                    (r.valid_until IS NULL OR r.valid_until>?) AND
+                    r.version=(SELECT max(y.version) FROM revisions y WHERE y.note_id=n.id)))
+             ORDER BY r.recorded DESC, n.id
+        """, (case["scope"], case["purpose"], cutoff, effective, effective,
+              cutoff, effective, effective, cutoff, case_id, now, case_id,
+              op == "recall", now, now))
+        notes = []
+        for row in rows:
+            own = row["case_id"] == case_id
+            if not own and row["mechanism"] not in tags:
+                continue
+            item = dict(row)
+            if not own:
+                # Do not expose identifiers of private supporting records.
+                del item["basis_id"], item["basis_version"]
+            item["origin"] = "case" if own else "approved_matching_tag"
+            if row["kind"] == "lesson":
+                item["status"] = "provisional"
+            notes.append(item)
+        return {"case_id": case_id, "current_version": case["version"],
+                "language": case["language"], "question": case["question"],
+                "known_at": cutoff, "valid_at": effective, "notes": notes}
+
+    def _forget(self, op, now, *, case_id, if_version, confirm, note_id=None):
+        # Never turn a missing note identifier into an unintended whole-case deletion.
+        version = self._advance(case_id, if_version)
+        if note_id is not None and confirm == "delete-note":
+            result = self.db.execute("DELETE FROM notes WHERE id=? AND case_id=?",
+                                     (key(note_id, "note_id"), case_id))
+            if not result.rowcount:
+                raise ValueError("Unknown note for this case")
+        elif note_id is None and confirm == "delete-case":
+            self.db.execute("DELETE FROM cases WHERE id=?", (case_id,))
+            version = None
+        else:
+            raise ValueError("Explicit delete-note or delete-case confirmation required")
+        return {"deleted": "note" if note_id else "case", "version": version,
+                "scope": "active local ledger including revisions",
+                "unverified": ["backups", "exports", "transcripts", "other copies"]}

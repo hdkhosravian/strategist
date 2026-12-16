@@ -2,7 +2,13 @@
 
 A Persian and English strategy adviser for personal and business decisions. The chair questions the premise, checks how competing commitments fit together, investigates who might respond and identifies the evidence that would reverse a recommendation.
 
-## Run locally
+## Try the offline decision journal
+
+Run `python3 -B examples/local_case.py` for a disposable Persian and English demonstration. It records an outcome, recalls a provisional lesson for a related case and withdraws it when the evidence changes. No provider or account is required. See the [local journal guide](docs/local-journal.md) for storage, permissions, commands and limitations. The journal is separate from Hermes chat.
+
+Use `python3 -B review/benchmark.py` to verify the 100-case archive, or add `--brief S071` to see one opening without its solution.
+
+## Run Hermes locally
 
 Install [Hermes Agent](https://github.com/NousResearch/hermes-agent#quick-install) with the `hermes` executable on your PATH. The launcher uses Python 3.10+ and the standard library. The configuration was checked against [Hermes v1.0.4](https://github.com/NousResearch/hermes-agent/releases/tag/v1.0.4).
 

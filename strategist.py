@@ -63,8 +63,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=Path, default=Path.home() / ".hermes-strategist",
                         help="Dedicated runtime directory outside this checkout")
-    parser.add_argument("command", choices=["init", "model", "chat", "skills",
-                                            "install-routes", "routes", "show-routes"])
+    parser.add_argument("command", choices=["init", "case", "model", "chat", "skills",
+                                            "install-routes", "routes", "show-routes"],
+                        help="Use case with a JSON request on stdin for the local journal")
     parser.add_argument("--web", action="store_true", help="Allow public web research in this chat")
     args = parser.parse_args(argv)
     if args.web and args.command != "chat":
@@ -76,6 +77,9 @@ def main(argv=None):
         initialize(home)
         return 0
     check_installation(home)
+    if args.command == "case":
+        from council.cli import run
+        return run(home, sys.stdin)
     hermes = shutil.which("hermes")
     if not hermes:
         parser.error("Install Hermes Agent and make its hermes executable available on PATH.")
