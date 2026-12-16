@@ -81,7 +81,9 @@ At `21fff0f`, 134 tests passed with the Hermes interpreter. A disposable upgrade
 
 **Provider rehearsal.** Work on `feature/provider-recovery` started at [3206f3d](https://github.com/hdkhosravian/strategist/commit/3206f3dbc73498994dddeefc76912453b6dd7efb). [Receipt validation](https://github.com/hdkhosravian/strategist/commit/d9c299a1d7e8883ae334ca0e6a573b87109e01a4) now checks contradictory summaries and duplicate reply fields. The [simulation](provider-simulation.md) adds journal-wide pre-dispatch reservations, an immutable run deadline and refusal of hidden usage. See [ADR 0003](adr/0003-provider-simulation.md).
 
-**Next acceptance check.** Continue PR 06 with a simulated adapter separate from the local calculator. Test that a lost response cannot release a paid reservation on silence. Require explicit permission, a known ceiling and authoritative reconciliation before live dispatch. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
+[Shared reservations](https://github.com/hdkhosravian/strategist/commit/af363e14eb367ed42d56ec6f320ca30f70dd3457) passed 142 tests with Hermes installed. The [offline adapter](../council/hermes_adapter.py) models a separate status lookup, lost replies, confirmed missing attempts and late billing. [Regression tests](../review/test_provider_sim.py) distinguish usage from independent review.
+
+**Next acceptance check.** Recover when a caller loses its local identifiers as well as a simulated response. Demonstrate the full sequence across fresh CLI processes. Require explicit permission, a known ceiling and authoritative reconciliation before live dispatch. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
 
 ## Start with the smallest comparison
 

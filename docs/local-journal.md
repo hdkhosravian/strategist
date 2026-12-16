@@ -114,4 +114,4 @@ This check runs at dispatch. A previously delivered prompt cannot be recalled by
 
 ## Optional worker storage
 
-[Local calculations with leases](jobs.md) opt into schema 4. Starting a [provider rehearsal](provider-simulation.md) opts into schema 5. Both keep the reader and note tables. Test with disposable data and keep a compatible launcher.
+[Local calculations with leases](jobs.md) opt into schema 4. Starting a [provider rehearsal](provider-simulation.md) opts into schema 5. The first simulated dispatch upgrades to schema 6. Both keep the reader and note tables. Test with disposable data and keep a compatible launcher.

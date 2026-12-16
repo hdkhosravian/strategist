@@ -2,11 +2,9 @@
 import re
 from uuid import uuid4
 
+from . import hermes_adapter as adapter
 from . import jobs
 from .policy import key, require_save
-
-# Maximum underlying calls and price per call in fictional integer credits.
-ROUTES = {"sim-single": (1, 30), "sim-retry": (2, 20)}
 
 SCHEMA = (
     """CREATE TABLE simulation_runs (
@@ -30,6 +28,13 @@ SCHEMA = (
 
 def refresh(db, now):
     db.execute("UPDATE simulation_runs SET state='expired' WHERE state='open' AND deadline<=?", (now,))
+    db.execute("""UPDATE simulation_tasks SET reason='stale',
+        state=CASE WHEN state='unknown' THEN state ELSE 'quarantined' END
+        WHERE state IN ('unknown','simulated') AND reason IS NULL
+        AND version!=(SELECT version FROM cases WHERE id=case_id)""")
+    db.execute("""UPDATE simulation_tasks SET reason=(SELECT state FROM simulation_runs WHERE id=run_id)
+        WHERE state='unknown' AND reason IS NULL AND
+        run_id IN (SELECT id FROM simulation_runs WHERE state!='open')""")
     db.execute("""UPDATE simulation_tasks SET state='cancelled',reason='stale'
         WHERE state IN ('queued','reserved') AND version!=(SELECT version FROM cases WHERE id=case_id)""")
     db.execute("""UPDATE simulation_tasks SET state='cancelled',
@@ -48,9 +53,15 @@ def _run(db, run_id):
 def _budget(db, run):
     calls, credits = db.execute("""SELECT coalesce(sum(max_calls),0),coalesce(sum(max_credits),0)
         FROM simulation_tasks WHERE run_id=? AND state IN ('reserved','unknown')""", (run["id"],)).fetchone()
+    lost_calls, lost_credits = 0, 0
+    if db.execute("PRAGMA user_version").fetchone()[0] >= 6:
+        lost_calls, lost_credits = db.execute(
+            "SELECT calls,credits FROM simulation_forfeits WHERE run_id=?", (run["id"],)
+        ).fetchone() or (0, 0)
     return dict(run, reserved_calls=calls, reserved_credits=credits,
-                available_calls=run["call_limit"] - run["spent_calls"] - calls,
-                available_credits=run["credit_limit"] - run["spent_credits"] - credits)
+                forfeited_calls=lost_calls, forfeited_credits=lost_credits,
+                available_calls=run["call_limit"] - run["spent_calls"] - calls - lost_calls,
+                available_credits=run["credit_limit"] - run["spent_credits"] - credits - lost_credits)
 
 
 def _start(db, now, run_id, *, call_limit, credit_limit, seconds, confirm, save_local=False):
@@ -82,10 +93,9 @@ def _start(db, now, run_id, *, call_limit, credit_limit, seconds, confirm, save_
 
 
 def _reserve(db, run, now, *, case_id, if_version, task, route, digest, save_local=False):
-
     require_save(save_local)
     key(task, "task")
-    if key(route, "route") not in ROUTES:
+    if key(route, "route") not in adapter.ROUTES:
         raise ValueError("Unknown or unmetered route. Cannot guarantee a ceiling")
     if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
         raise ValueError("Supply the SHA-256 digest of a synthetic brief")
@@ -105,13 +115,13 @@ def _reserve(db, run, now, *, case_id, if_version, task, route, digest, save_loc
             return task_id
     else:
         task_id = uuid4().hex
-        calls, price = ROUTES[route]
+        calls, price = adapter.ROUTES[route]
         db.execute("""INSERT INTO simulation_tasks
             (id,run_id,case_id,version,task,route,digest,max_calls,max_credits,state,created)
             VALUES(?,?,?,?,?,?,?,?,?,'queued',?)""",
             (task_id, run["id"], case_id, if_version, task, route, digest, calls, calls * price, now))
     budget = _budget(db, run)
-    calls, price = ROUTES[route]
+    calls, price = adapter.ROUTES[route]
     if calls > budget["available_calls"] or calls * price > budget["available_credits"]:
         reason = "budget"
     elif jobs.at_capacity(db):
@@ -131,12 +141,61 @@ def _task(db, run_id, *, case_id, task_id):
     return row
 
 
+def forget(db, case_id):
+    # Deletion fences this offline fixture permanently. Burn the full bound,
+    # without retaining an alias, digest or unverified billing assertion.
+    db.execute("""INSERT INTO simulation_forfeits(run_id,calls,credits)
+        SELECT run_id,sum(max_calls),sum(max_credits) FROM simulation_tasks
+        WHERE case_id=? AND state='unknown' GROUP BY run_id
+        ON CONFLICT(run_id) DO UPDATE SET calls=calls+excluded.calls,credits=credits+excluded.credits""",
+        (case_id,))
+
+
+def _settle(db, row, now):
+    if row["state"] != "unknown":
+        return
+    receipt = adapter.lookup(db, row, now)
+    if receipt is None:
+        return
+    db.execute("""UPDATE simulation_runs SET spent_calls=spent_calls+?,spent_credits=spent_credits+?
+                  WHERE id=?""", (receipt["calls"], receipt["credits"], row["run_id"]))
+    db.execute("UPDATE simulation_attempts SET settled=? WHERE id=?", (now, receipt["attempt_id"]))
+    if row["reason"]:
+        state, reason = "quarantined", row["reason"]
+    elif receipt["outcome"] == "missing":
+        state, reason = "queued", "confirmed_missing"
+    elif receipt["outcome"] == "charged_no_reply":
+        state, reason = "incomplete", "charged_no_reply"
+    else:
+        state, reason = "simulated", None
+    db.execute("UPDATE simulation_tasks SET state=?,reason=? WHERE id=?", (state, reason, row["id"]))
+
+
+def _operate(db, run_id, now, action, *, case_id, task_id, **args):
+    row = _task(db, run_id, case_id=case_id, task_id=task_id)
+    if action == "dispatch":
+        adapter.dispatch(db, row, now, **args)
+    elif action in ("ack", "publish"):
+        adapter.observe(db, row, now, acknowledgement=action == "ack", **args)
+    elif args or action not in ("status", "reconcile", "cancel"):
+        raise ValueError("Invalid simulation task request")
+    elif action == "reconcile":
+        _settle(db, row, now)
+    elif action == "cancel":
+        if row["state"] in ("queued", "reserved"):
+            db.execute("UPDATE simulation_tasks SET state='cancelled',reason='cancelled' WHERE id=?",
+                       (task_id,))
+        elif row["state"] == "unknown" and not row["reason"]:
+            db.execute("UPDATE simulation_tasks SET reason='cancelled' WHERE id=?", (task_id,))
+    return task_id
+
+
 def handle(db, now, *, action, run_id, **args):
     task_id = None
     if action == "start":
         _start(db, now, run_id, **args)
     else:
-        if db.execute("PRAGMA user_version").fetchone()[0] != 5:
+        if db.execute("PRAGMA user_version").fetchone()[0] < 5:
             raise ValueError("Start a simulation first")
         run = _run(db, run_id)
         if action == "reserve":
@@ -144,15 +203,15 @@ def handle(db, now, *, action, run_id, **args):
         elif action == "stop" and not args:
             db.execute("UPDATE simulation_runs SET state='stopped' WHERE id=? AND state='open'", (run_id,))
             refresh(db, now)
-        elif action in ("cancel", "status") and args:
-            row = _task(db, run_id, **args)
-            task_id = row["id"]
-            if action == "cancel" and row["state"] in ("queued", "reserved"):
-                db.execute("UPDATE simulation_tasks SET state='cancelled',reason='cancelled' WHERE id=?",
-                           (task_id,))
         elif action != "status" or args:
-            raise ValueError("Invalid simulation request")
+            task_id = _operate(db, run_id, now, action, **args)
     result = {"simulation": True, "budget": _budget(db, _run(db, run_id))}
     if task_id:
-        result["task"] = dict(_task(db, run_id, case_id=args["case_id"], task_id=task_id))
+        row = _task(db, run_id, case_id=args["case_id"], task_id=task_id)
+        result["task"] = dict(row)
+        result["independent_review"] = "missing"
+        attempt = adapter.latest(db, row)
+        if attempt:
+            result["attempt"] = {field: attempt[field] for field in
+                                 ("id", "previous", "sent", "acknowledged", "settled")}
     return result

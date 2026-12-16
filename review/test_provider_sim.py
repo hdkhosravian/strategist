@@ -135,3 +135,137 @@ class Reservations(SimulationCase):
         with self.assertRaises(ValueError):
             self.reserve("late")
         self.assertEqual(self.start(run_id="new")["budget"]["state"], "open")
+
+
+class ProviderRecovery(SimulationCase):
+    def setUp(self):
+        super().setUp()
+        self.start()
+        self.task = self.reserve(route="sim-retry")["id"]
+        self.route = dict(route="sim-retry", digest=self.digest, confirm="simulate-dispatch",
+                          scenario="delivered")
+
+    def step(self, action, **args):
+        return self.sim(action, case_id=self.case, task_id=self.task, **args)
+
+    def send(self, **args):
+        result = self.step("dispatch", **{**self.route, **args})
+        self.assertEqual(result["task"]["state"], "unknown")
+        self.assertEqual(result["independent_review"], "missing")
+        return result["attempt"]["id"]
+
+    def test_silence_and_ack_cannot_release_an_unknown_attempt(self):
+        attempt = self.send(scenario="retried")
+        self.step("ack", attempt_id=attempt)
+        for action in ("reconcile", "status", "reconcile"):
+            state = self.step(action)
+            self.assertEqual(state["task"]["state"], "unknown")
+            self.assertEqual(state["budget"]["reserved_credits"], 40)
+            self.assertEqual(state["budget"]["available_calls"], 1)
+            self.assertNotIn("result", state)
+        with self.assertRaises(ValueError):
+            self.send()
+        for _ in range(2):
+            self.step("publish", attempt_id=attempt)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            settled = list(pool.map(self.step, ["reconcile"]*4))
+        for result in settled:
+            self.assertEqual(result["task"]["state"], "simulated")
+            self.assertEqual(result["independent_review"], "missing")
+            budget = result["budget"]
+            self.assertEqual((budget["spent_calls"], budget["spent_credits"]), (2, 40))
+            self.assertEqual(budget["reserved_calls"], 0)
+        self.assertEqual(self.reserve("last")["state"], "reserved")
+        self.assertEqual(self.reserve("over")["reason"], "budget")
+
+    def test_only_confirmed_missing_allows_new_attempt(self):
+        attempt = self.send(scenario="missing")
+        self.step("publish", attempt_id=attempt)
+        state = self.step("reconcile")
+        self.assertEqual(state["task"]["reason"], "confirmed_missing")
+        self.assertEqual(state["budget"]["spent_calls"], 0)
+        self.assertEqual(self.reserve(route="sim-retry")["id"], self.task)
+        with self.assertRaises(ValueError):
+            self.send()
+        new = self.send(retry_of=attempt)
+        self.assertNotEqual(new, attempt)
+        with self.assertRaises(ValueError):
+            self.step("publish", attempt_id=attempt)
+        self.step("publish", attempt_id=new)
+        state = self.step("reconcile")
+        self.assertEqual(state["attempt"]["previous"], attempt)
+        self.assertEqual(state["budget"]["spent_credits"], 20)
+        self.assertEqual(state["budget"]["available_calls"], 2)
+
+    def test_billed_without_reply_is_incomplete_and_cannot_retry(self):
+        attempt = self.send(scenario="charged_no_reply")
+        self.step("publish", attempt_id=attempt)
+        state = self.step("reconcile")
+        self.assertEqual(state["task"]["state"], "incomplete")
+        self.assertEqual(state["budget"]["spent_calls"], 1)
+        with self.assertRaises(ValueError):
+            self.send(retry_of=attempt)
+
+    def test_invalid_dispatch_does_not_upgrade_or_consume_reservation(self):
+        for args in (dict(route="sim-single"), dict(digest="0"*64), dict(confirm=True),
+                     dict(scenario="unbounded"), dict(retry_of="old"), dict(result="approve")):
+            with self.assertRaises(ValueError):
+                self.send(**args)
+        with ledger(self.home) as store:
+            self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 5)
+        self.edit()
+        with self.assertRaises(ValueError):
+            self.send()
+        self.assertEqual(self.step("status")["budget"]["reserved_calls"], 0)
+
+    def test_revoke_or_expire_preserves_hold_until_billing_is_resolved(self):
+        self.sim("stop")
+        for reason in ("cancelled", "expired", "stale", "stopped"):
+            with self.subTest(reason=reason):
+                self.start(run_id=reason)
+                case = self.create()
+                task = self.reserve(task=reason, case_id=case, route="sim-retry", run_id=reason)
+                self.assertEqual(task["state"], "reserved")
+                def step(action, **args):
+                    return self.sim(action, run_id=reason, case_id=case, task_id=task["id"], **args)
+                attempt = step("dispatch", **self.route)["attempt"]["id"]
+                if reason == "cancelled":
+                    step("cancel")
+                elif reason == "stale":
+                    self.call(op="record", case_id=case, if_version=1, kind="constraint",
+                              body="No credit", source="owner", mechanism="limit", save_local=True)
+                elif reason == "stopped":
+                    self.sim("stop", run_id=reason)
+                else:
+                    self.now += timedelta(seconds=100)
+                self.assertEqual(step("reconcile")["budget"]["reserved_calls"], 2)
+                with self.assertRaises(ValueError):
+                    self.start(run_id="replacement")
+                step("publish", attempt_id=attempt)
+                state = step("reconcile")
+                self.assertEqual(state["task"]["reason"], reason)
+                self.assertEqual(state["task"]["state"], "quarantined")
+                self.assertEqual(state["budget"]["spent_credits"], 20)
+                self.sim("stop", run_id=reason)
+
+    def test_mismatched_receipt_fails_closed(self):
+        attempt = self.send()
+        self.step("publish", attempt_id=attempt)
+        with ledger(self.home) as store:
+            store.db.execute("UPDATE simulation_receipts SET credits=0")
+        with self.assertRaisesRegex(ValueError, "Unverified"):
+            self.step("reconcile")
+        self.assertEqual(self.step("status")["budget"]["reserved_credits"], 40)
+
+    def test_erasure_removes_pending_identity_without_refunding_unknown_spend(self):
+        attempt = self.send()
+        self.step("publish", attempt_id=attempt)
+        self.call(op="forget", case_id=self.case, if_version=1, confirm="delete-case")
+        budget = self.sim("status")["budget"]
+        self.assertEqual(budget["available_calls"], 1)
+        self.assertEqual(budget["forfeited_credits"], 40)
+        self.assertEqual(budget["spent_credits"], 0)
+        with ledger(self.home) as store:
+            dump = "".join(store.db.iterdump())
+            for value in (self.task, self.case, self.digest, attempt):
+                self.assertNotIn(value, dump)

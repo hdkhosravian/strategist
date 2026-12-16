@@ -7,7 +7,7 @@ import sqlite3
 import stat
 from uuid import uuid4
 
-from . import jobs, reader, provider_sim
+from . import hermes_adapter, jobs, provider_sim, reader
 from .recall import focus
 from .policy import key, mechanism as normalize, require_save, text, timestamp
 
@@ -76,7 +76,7 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
                     raise ValueError("Refusing to initialize an unrelated database")
                 for statement in SCHEMA:
                     db.execute(statement)
-            if version in (1, 2, 3, 4, 5):
+            if version in (1, 2, 3, 4, 5, 6):
                 # user_version is not an application identifier. Only migrate
                 # the original journal definitions, leaving other files alone.
                 tables = db.execute("SELECT sql FROM sqlite_master WHERE type='table'")
@@ -89,8 +89,11 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
                 if version >= 4:
                     expected.update(" ".join(sql.split()) for sql in jobs.SCHEMA
                                     if sql.startswith("CREATE TABLE"))
-                if version == 5:
+                if version >= 5:
                     expected.update(" ".join(sql.split()) for sql in provider_sim.SCHEMA
+                                    if sql.startswith("CREATE TABLE"))
+                if version == 6:
+                    expected.update(" ".join(sql.split()) for sql in hermes_adapter.SCHEMA
                                     if sql.startswith("CREATE TABLE"))
                 if not expected.issubset(actual):
                     raise ValueError("Refusing to migrate an unrelated or modified database")
@@ -99,7 +102,7 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
             if version in (0, 1, 2):
                 db.execute(reader.REFUSALS)
                 db.execute("PRAGMA user_version=3")
-            elif version not in (3, 4, 5):
+            elif version not in (3, 4, 5, 6):
                 raise ValueError("Unsupported ledger schema")
         yield Ledger(db, clock)
 
@@ -130,7 +133,7 @@ class Ledger:
                     version = self.db.execute("PRAGMA user_version").fetchone()[0]
                     if version >= 4:
                         jobs.refresh(self.db, now)
-                    if version == 5:
+                    if version >= 5:
                         provider_sim.refresh(self.db, now)
                     result = jobs.recoverable(self.db, commands[op], op, now, args)
                 else:
@@ -314,6 +317,8 @@ class Ledger:
             if not result.rowcount:
                 raise ValueError("Unknown note for this case")
         elif note_id is None and confirm == "delete-case":
+            if self.db.execute("PRAGMA user_version").fetchone()[0] == 6:
+                provider_sim.forget(self.db, case_id)
             self.db.execute("DELETE FROM cases WHERE id=?", (case_id,))
             version = None
         else:

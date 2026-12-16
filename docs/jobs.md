@@ -50,4 +50,4 @@ For the example above, a completed result has choice `test` and advantage `35` Ø
 
 During reconciliation the controller rejects duplicate reply fields and checks the direction of the decision against the exact advantage. A covered floor requires zero shortfall and a breach requires a positive shortfall. Incomplete schedules can have either. These consistency checks cannot establish the truth of a plausible but altered result. The original inputs remain outside the journal.
 
-The optional [provider rehearsal](provider-simulation.md) shares these three slots and requires an explicit upgrade to schema 5. It has a separate run deadline and resource ledger.
+The optional [provider rehearsal](provider-simulation.md) shares these three slots and requires an explicit upgrade to schema 5. The first simulated dispatch upgrades to schema 6. It has a separate run deadline and resource ledger.

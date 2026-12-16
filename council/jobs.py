@@ -109,7 +109,7 @@ def _enqueue(db, case, now, *, if_version, role, task, payload, save_local=False
 
 def at_capacity(db):
     count = db.execute("SELECT count(*) FROM jobs WHERE state IN (?,?,?,?)", ACTIVE).fetchone()[0]
-    if db.execute("PRAGMA user_version").fetchone()[0] == 5:
+    if db.execute("PRAGMA user_version").fetchone()[0] >= 5:
         count += db.execute("""SELECT count(*) FROM simulation_tasks
             WHERE state IN ('reserved','unknown')""").fetchone()[0]
     return count >= SLOTS

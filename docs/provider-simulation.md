@@ -20,4 +20,27 @@ Replace the placeholder digest with the lowercase SHA-256 of your synthetic brie
 
 Use `status` with `run_id` for aggregate usage. Include `case_id` and `task_id` (the returned `task.id`) to inspect one task. Use `cancel` with those three IDs to withdraw one reservation, or `stop` with the run ID to close the run. Editing a case invalidates earlier reservations at the next check. Use a fresh run ID for a separately approved budget.
 
-This checkpoint covers reservations, expiry and cancellation before dispatch. Provider delivery and reconciliation are pending.
+## Simulate a lost response and settle usage
+
+The first successful simulated dispatch opts into **schema 6**. Use the same identifiers from the reservation. Repeat the exact route and digest. An attempt ID becomes durable before any provider observation. Losing the response requires a status lookup, never blind redispatch.
+
+```json
+{"op":"provider_sim","action":"dispatch","run_id":"pilot","case_id":"CASE_ID","task_id":"TASK_ID","route":"sim-retry","digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","confirm":"simulate-dispatch","scenario":"retried"}
+```
+
+All following actions require the run, case and task IDs. Both `ack` and `publish` additionally require `attempt_id` from `attempt.id`. They advance the offline fixture. No data leaves the journal.
+
+1. Optionally `ack` the dispatch. The state stays `unknown`. Call `reconcile` before publishing a receipt to reproduce an outage. The slot, calls and credits remain reserved.
+2. Use `publish` to make the scripted provider record available. Repeating publication cannot replace a receipt. The scenario is fixed at dispatch. No caller-supplied result, price or usage record is accepted.
+3. Call `reconcile`. A matching terminal record settles once. A missing or mismatched receipt retains the reservation. Acknowledgement alone never provides an answer. The response always identifies independent review as missing.
+
+| Fixture | Simulated billing | Eligible outcome |
+|---|---|---|
+| `delivered` | One call | Simulated completion |
+| `retried` | Two calls on sim-retry only | Simulated completion after an internal retry |
+| `charged_no_reply` | One call | Incomplete, no retry |
+| `missing` | Confirmed zero calls | Queued again. Repeat reserve, then dispatch with `retry_of` set to the last settled attempt ID. |
+
+Cancellation, a stopped or expired run and a newer case version block use of a pending result. They leave its reservation in place until reconciliation, then quarantine it even if billed. A new run cannot start over an unknown dispatch. Deleting a case permanently fences its local simulation and removes its tasks, attempts and receipts. Unsettled reservations become aggregate **forfeitures** for that run, distinct from verified usage. They cannot be spent again. Never infer that deleting local state cancels a real external request.
+
+The adapter and controller share a trusted database. This experiment covers transaction boundaries, simulated billing and absence of an answer. It cannot prove a real service's idempotency, exact cost, access controls or advice quality.
