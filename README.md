@@ -1,0 +1,63 @@
+# Personal strategy council for Hermes
+
+A Persian and English strategy adviser for personal and business decisions. The chair questions the premise, checks how competing commitments fit together, investigates who might respond and identifies the evidence that would reverse a recommendation.
+
+## Run locally
+
+Install [Hermes Agent](https://github.com/NousResearch/hermes-agent#quick-install) with the `hermes` executable on your PATH. The launcher uses Python 3.10+ and the standard library. The configuration was checked against [Hermes v1.0.4](https://github.com/NousResearch/hermes-agent/releases/tag/v1.0.4).
+
+```sh
+git clone https://github.com/hdkhosravian/strategist.git
+cd strategist
+python3 strategist.py init
+python3 strategist.py skills
+python3 strategist.py model
+python3 strategist.py chat
+```
+
+`init` copies the [settings](hermes/config.yaml), [chair instructions](hermes/SOUL.md) and complete skill to a new `~/.hermes-strategist` directory. Rerunning it preserves local changes. Look for `strategy-council` in the skill list. Use the model picker to connect an eligible provider locally. Chat can incur charges. Keep private details out of cloud prompts.
+
+The chair can delegate up to three tasks concurrently using the selected model. For different models, follow the [multi-provider setup](docs/hermes.md#use-different-models-for-workers). Public web research is opt-in via `python3 strategist.py chat --web` and needs a working search provider. No credentials, scheduled jobs or live model results are included.
+
+Try a synthetic case in either language.
+
+> A founder wants to hire two salespeople. Four of the last six deals stalled after the customer said yes. Ask me one question that separates a sales problem from an approval problem. Then show the strongest rival diagnosis, the cheapest discriminating test and what would make you reverse course.
+
+> از شش معاملهٔ اخیر، چهار مورد بعد از موافقت مشتری متوقف شده‌اند. می‌خواهم دو فروشنده استخدام کنم. اول یک سؤال بپرس که معلوم کند مشکل از فروش است یا فرایند تأیید. بعد قوی‌ترین توضیح رقیب، کم‌هزینه‌ترین راه بررسی و شواهدی را بگو که نظرت را عوض می‌کند.
+
+## Explore the design
+
+- [See what changes when the team questions the premise](docs/opportunities.md) — a founder weighing two hires may have an approval bottleneck instead.
+- [Open the chair's guide](skills/strategy-council/SKILL.md) — one portable Hermes skill with seven reference files, including [questions drawn from all 18 books](skills/strategy-council/references/lenses.md).
+- [Use the optional English and Persian brief](examples/owner-brief.md) to start with a real incident rather than a long questionnaire.
+- [Read the new research synthesis](docs/design-research.md) and [Hermes operating guide](docs/hermes.md). The [manual profile fragment](examples/hermes-strategist.yaml) is an alternative for existing installations.
+
+## Earlier work and later evaluation
+
+The [earlier research review](docs/review.md) includes a reanalysis of 260 published agent configurations. The [original reading map](docs/research.md) identifies source limitations. The [distribution case](docs/case.md) explores incentives after signing. The [implementation roadmap](docs/implementation.md) describes the future software and comparison with single advisers.
+
+Run `python3 -B -m unittest discover -s review -v` from the repository root for offline [installation checks](review/test_setup.py) and numerical examples. The configuration, official routing plugin and skill loading were checked in an isolated cloud installation. No live model comparison has been run. The [development exercises](review/exercises.md), [numerical keys](review/test_decisions.py) and [comparison script](review/compare_architectures.py) concern worked examples and published data. They cannot establish live advisory performance.
+
+## What I understand you want
+
+You already know how to ask a model to think strategically. The problem persists when the model confidently repeats a familiar playbook, misses a constraint you didn't mention, or recommends something that falls apart when another person responds. The team must be able to tell you your question is wrong, find a better question, and give reasons that survive challenge.
+
+- One long-term view across personal goals, income, business, learning, relationships, time, optionality and risk. A profitable opportunity can still be wrong for you.
+- You can work privately with a chair, participate throughout a debate, leave an investigation running within limits, or reconvene when evidence changes. Switch mid-case without losing decisions.
+- The intended deployment runs Hermes Agent on your machine. Use one available provider or run Claude Code, Codex and a Google route concurrently. You report subscriptions to all three. Local authentication, regional availability and automation entitlements need verification.
+- Research in Persian and English, respond in the language you use, preserve meaningful terms in the original. Look for Iran-specific evidence even when the question sounds universal. Explain when local context is immaterial.
+- Challenge your preferred idea, the team's leading alternative and the premise shared by both. Return a decision, dissent, evidence and a way to find out if everyone was wrong.
+
+## What the first meeting should establish
+
+Do this over real decisions. Never require a long biography before giving useful help.
+
+**Start with the last disappointment.** “What were you deciding, what did the assistant tell you that you already knew, and what happened when you tried it?” Collect the exact disappointing answer when available. Ask what would make a new answer worth acting on. Keep that as a benchmark, hidden from the first-pass analysts.
+
+**Find the conflict.** “If your business doubled but demanded your presence every day for three more years, would you count that as winning?” Replace the example with two plausible futures drawn from the actual case. Ask what must survive either outcome, whose interests matter, and where a loss becomes unacceptable. Separate values from beliefs about what will work.
+
+**Build a private strategy record.** For each desired future, capture horizon, evidence of progress, unacceptable trade, available assets, liabilities, decision rights, and last confirmation. Track household and business cash separately, their common exposures, and a single calendar. Link every proposed commitment to what it displaces. Ask before saving sensitive context. Expire preferences and distinguish your statements from the system's inferences.
+
+**Agree on boundaries.** What may leave the machine, which tools can see which facts, how much time and usage can be spent, when to interrupt, and which actions always require you. Default to advisory work, synthetic tests and no external action. A cloud model still receives what the local client sends.
+
+The first real case, personal priorities, operating system, budget and sharing permissions are open. The example uses invented constraints to avoid guessing yours.

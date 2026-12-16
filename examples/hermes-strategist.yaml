@@ -1,0 +1,31 @@
+# Optional configuration fragment for a dedicated Hermes agent.
+# Merge reviewed keys into the intended agent's config.yaml. Do not overwrite
+# an existing config, provider settings, unrelated paths or access controls.
+# Replace the example path with the absolute path to this repo's skills folder.
+skills:
+  external_dirs:
+    - /absolute/path/to/strategist/skills
+  write_approval: true
+
+# No built-in persistent personal notes initially. Existing external memory,
+# transcript storage, web caches and provider history are separate concerns.
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+  write_approval: true
+
+auxiliary:
+  background_review:
+    enabled: false
+
+curator:
+  enabled: false
+
+delegation:
+  subagent_auto_approve: false
+  inherit_mcp_toolsets: false
+
+# Optional ceiling on continuation turns if the owner later uses /goal.
+# No goal is created. This does not cap total calls, costs or runtime.
+goals:
+  max_turns: 4

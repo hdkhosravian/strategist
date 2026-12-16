@@ -1,0 +1,149 @@
+# Implementation plan for a local Hermes council
+
+## Current setup and remaining work
+
+The [launcher](../strategist.py) installs a dedicated Hermes home with [configuration](../hermes/config.yaml), [chair instructions](../hermes/SOUL.md) and the [strategy skill](../skills/strategy-council/SKILL.md). The [Hermes guide](hermes.md) explains the built-in worker pool, optional official model routing and disclosure boundaries. Use the [owner brief](../examples/owner-brief.md) as optional input. The custom controller, independent CLI orchestration, case storage and live comparisons below remain future work.
+
+The design must support discovery before a specific choice exists. Start with a current incident, competing explanations and one alternative that changes the mechanism. Record what moves off the owner's calendar and which constraints belong to other commitments. The [hiring illustration](opportunities.md) shows why the proposed solution can change before any options are ranked.
+
+## Start with the smallest comparison
+
+Use the [case](case.md) and [eight development exercises](../review/exercises.md) to learn the procedure. Keep them out of the blind comparison. Bring one real decision and the answer that disappointed you. Save the original privately. Give a strong single assistant and the [council](../skills/strategy-council/SKILL.md) the same starting facts, permitted sources, time and overall resource allowance. Hide authorship and evaluate decision quality before style. A surprising claim with no support counts against the system.
+
+The [evidence review](review.md) found large task-dependent differences. Prefer a single state owner for interdependent moves and parallel work for independent investigations. This is a hypothesis to test, not an automatic rule that one architecture wins.
+
+The first useful release can run one model in separate sessions. Three simultaneous providers are a supported design target. Earn the extra complexity by demonstrating fewer consequential misses.
+
+## Components and trust boundaries
+
+```text
+Owner ↔ Hermes chair ↔ local decision record and consent controls
+             │
+             ├─ Case manager → budgets, tasks, pause, replay, audit
+             ├─ Research → approved queries → source records → evidence checks
+             ├─ Worker router → isolated model sessions or CLI processes
+             ├─ Calculations → cash dates, scenarios, responses, forecasts
+             └─ Review → objections, revised options, decision memo, follow-up
+```
+
+**Proposed stack.** Hermes CLI first, a small Python package with SQLite and schema validation, Markdown exports and versioned prompts. Use OS credentials and an encrypted local volume for private storage outside Git. Set restrictive directory permissions. Keep a separate temporary workspace per worker. No dashboard, always-on daemon or external vector database is necessary for the first release. Add a local read-only timeline after the workflow is stable.
+
+**Data flow.** A genuinely local input step classifies and redacts material *before* any remote chair sees it. A cloud-backed Hermes prompt is already a disclosure. Classify data as local only, approved for specified providers, or public. Default unknowns to local only. Use case aliases, ranges and derived constraints. Ask once per boundary change. Private facts may require a local model or manual calculation. Search the web with public terms only. Keep the mapping from aliases to real people local. Never send the full memory database to a worker.
+
+Disable unnecessary tools, inherited plugins, instruction files, hooks and automatic context loading in worker environments. Limit files and network destinations outside the prompt, and deny writes outside disposable scratch space. Separate retrieval from analysis. A retrieved page, transcript or model response may contain misleading instructions. Parse it as data. If a route cannot enforce the required restrictions, exclude it from that case. Avoid prompt text in command-line arguments and private content in logs. Provide inspect, correct, expire, delete and export controls, including for indexes and backups. Never promise that deleting a local file removes remote provider history.
+
+## Two routing paths
+
+[Hermes delegation documentation](https://raw.githubusercontent.com/NousResearch/hermes-agent/main/apps/docs/content/en/user-guide/features/delegation.md) describes independent child contexts, parallel batches, schema checks and parent-mediated interaction. Children can inherit tools and project instructions. They cannot directly use the owner clarification tool. The chair handles questions. A new task needs the relevant facts explicitly supplied.
+
+1. **Native Hermes.** Verify the installed version, available providers and official advanced-delegation plugin. The default worker model is global. With supported provider credentials, use the plugin's `model_map` for named routes or `profile_routes` for separate agent configurations. Inspect the returned route and fallback flags. A model provider route does not establish access to a subscription CLI.
+2. **Local CLI workers.** Prefer this path for existing subscriptions if permitted. Expose one narrow local service to Hermes with operations to submit a validated task, get its status, cancel it and read its structured result. Use fixed executable paths and argument lists, no arbitrary command string. The service runs one isolated process per approved route concurrently and gathers named results at the end of each wave. Only this service handles process management. Do not have a model construct shell commands containing personal information.
+
+| Candidate route | Inspected reference | Local acceptance test |
+|---|---|---|
+| Claude Code | [Hermes skill](https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/autonomous-ai-agents/claude-code/SKILL.md) and [Anthropic permissions](https://raw.githubusercontent.com/anthropics/claude-agent-sdk-python/main/README.md) | Verify print mode, stdin, JSON decoding, turn cap and effective tool denial. Auto-approval lists alone cannot isolate a worker. |
+| Codex | [Hermes skill](https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/autonomous-ai-agents/codex/SKILL.md) and local `codex exec --help` | Verify read-only sandbox, JSON events, final schema, ephemeral mode and timeout. Distinguish tool events from the final response. |
+| Gemini CLI | [Google's status notice](https://github.com/google-gemini/gemini-cli/blob/35d7eb307023e641a2b744feb4f4f1d6f6ec91ea/README.md) and [headless reference](https://github.com/google-gemini/gemini-cli/blob/35d7eb307023e641a2b744feb4f4f1d6f6ec91ea/docs/cli/headless.md) | Google reports moving individual free, AI Pro and Ultra access to Antigravity on 18 June 2026. Reserve Gemini CLI for supported Code Assist configurations. Check license and current availability first. Avoid using it for model comparisons. |
+| Antigravity | [Google's CLI guide](https://github.com/google-gemini/gemini-cli/blob/35d7eb307023e641a2b744feb4f4f1d6f6ec91ea/README.md) and [optional Hermes guide](https://github.com/NousResearch/hermes-agent/blob/2028f79137e0e48d01b1f8490028b16bcd83dba1/optional-skills/autonomous-ai-agents/antigravity-cli/SKILL.md) | First Google candidate for eligible individual subscriptions. Verify agy version, interactive sign-in, print mode, model identity, input privacy, tool restrictions and reliable parsing. Keep disabled until proven. Count only the actual route used. |
+
+**Evaluate existing integrations before writing a router.** The [community Hermes Council entry](https://github.com/NousResearch/hermes-agent/blob/2028f79137e0e48d01b1f8490028b16bcd83dba1/plugin-catalog/hermes-council.yaml) and [plugin instructions](https://github.com/girayk/hermes-council/blob/18a66633acc045c251063721a1cf26f9a46d29de/README.md) describe four fixed seats, anonymous ranking and synthesis. It can distribute the full conversation to assigned models when used as a session model and stores run history. This may be a useful comparison on synthetic prompts. It does not by itself establish per-claim verification, selective disclosure or sequential state management. The [community Antigravity bridge entry](https://github.com/NousResearch/hermes-agent/blob/2028f79137e0e48d01b1f8490028b16bcd83dba1/plugin-catalog/antigravity-agy.yaml) describes real-home access, idle processes and automatic cleanup. Review isolation, cleanup and tool behavior before considering it. Neither community integration was installed or audited in full.
+
+For each route, test an innocuous fixed arithmetic question, a deliberately malformed response fixture, a timeout and denied access to a synthetic file outside the permitted worker directory. Require the exact answer and check an independent access log. Record version, effective provider/model when observable, permission mode, elapsed time, usage when reported and errors. No silent fallbacks, model impersonation or automated quota circumvention. A subscription does not guarantee API credit, automated use, local availability or service in a given jurisdiction. Confirm product rules before use. If no approved remote route is available, allow manual or local-only work.
+
+## Skills and division of labor
+
+| Skill | Role and boundary |
+|---|---|
+| [Strategy council](../skills/strategy-council/SKILL.md) | The chair loads the relevant discovery, portfolio, research, bargaining, deliberation, reading and continuity references. Keep the references directory with the entry point. |
+| [Grounded citations](https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/research/grounded-citations/SKILL.md) | Research lead registers sources immediately. Add source-family deduplication, separate evidence for causality and time-sensitive checks. |
+| [Decision questionnaire](https://raw.githubusercontent.com/NousResearch/hermes-agent/main/optional-skills/productivity/decision-questionnaire/SKILL.md) | Draft questions for the person who knows the facts. The owner chooses whether to send them. |
+| [QMD](https://raw.githubusercontent.com/NousResearch/hermes-agent/main/optional-skills/research/qmd/SKILL.md) | Optional local search over approved notes. Benchmark Persian retrieval and deletion before indexing sensitive data. |
+| [Competitor news monitor](https://raw.githubusercontent.com/NousResearch/hermes-agent/main/skills/research/competitor-news-monitor/SKILL.md) | Optional later monitoring for explicit decision triggers. No recurring task without owner opt-in. |
+| Custom research and analysis modules | Iran source checks, incentive modeling, cash constraints, cross-examination and forecasting require dedicated tests. Keep one entry point and use its on-demand references. Add executable modules only for gaps that require them. |
+
+Review and pin third-party skill versions locally. Treat the book-related links in [research](research.md) as reading material. Importing unreviewed instructions wholesale would mix conflicting procedures and permissions.
+
+## State, messages and control
+
+Proposed local tables, each with a stable ID, creation time, version and privacy label. Keep immutable versions during a case, subject to owner deletion.
+
+| Table | Essential fields |
+|---|---|
+| profile | goal, horizon, hard limit, resource, source, inferred or confirmed, confirmation date, expiry |
+| cases | decision, deadline, fallback, assumptions, language, interaction mode, approvals, budget, state, profile version |
+| opportunities | observed friction, beneficiary, payer, rival explanation, different mechanism, evidence gap, next observation |
+| commitments | owner, portfolio, resource and time window, reserved amount, common dependency, exit cost, displaced obligation |
+| watch items | decision, permitted source, threshold, freshness, lead time, expiry, authorization, last successful observation |
+| lessons | event, candidate rule, exceptions, disconfirming evidence, scope, expiry, owner approval, rollback version |
+| tasks | case, wave, function, approved route, actual route, input digest, tools, deadline, status, usage, output version |
+| constraints | case, owner, hard or negotiable, unit, threshold, applicable dates, source, confirmation, expiry |
+| transitions | option, predecessor, event time, actor, observed signal, resource delta, before and after balances, deadline, reversibility |
+| dependencies | input ID and version, derived claim or option, invalidation state, reason, reviewer |
+| evidence | origin family, issuer, URL or private ID, locator, extract, event and publication dates, retrieved time, units, scope, limitations |
+| claims | author, proposition, type, evidence IDs, assumptions, falsifier, range, status, supersedes |
+| questions | from, to, target claim, alternatives, decision impact, reply, resolution |
+| options | actions, opportunity cost, player responses, dated flows, scenario outcomes, hard-limit violations, revision |
+| decisions | recommendation, dissent, reasons, owner choice, abandoned options, thresholds, next review |
+| forecasts | event, probability or interval, as-of date, horizon, resolution rule, source, outcome, score |
+
+**State machine.** Intake → discovery if needed → approved brief → independent analysis → evidence review → objections → replies → feasibility review → decision → outcome. Any active step may enter waiting for owner, blocked or cancelled. Store the last completed step. A material new fact invalidates dependent claims and downstream recommendations, leaving unrelated work reusable. Never silently replace the user's stated goals.
+
+**Example public exchange payload** from the illustrative case. IDs refer to the current case only.
+
+```json
+{
+  "from": "finance",
+  "to": "negotiator",
+  "target": "offer-2",
+  "premise": "The partner can recover the setup fee in the pilot.",
+  "kind": "calculation",
+  "evidence_ids": ["assumed-margin", "assumed-effort", "draft-fee"],
+  "challenge": "At five buyers the partner earns 5*6-15-60 = -45. Why accept?",
+  "would_change": "A credible path to at least 13 paid accounts or a lower fee.",
+  "state": "awaiting_reply"
+}
+```
+
+**Execution rules.**
+
+1. Ask for the minimum decision-changing facts. Estimate the cost of waiting and identify what the owner must decide. Lock the sanitized brief and disclosure scope.
+2. Record an independent provisional whole-case answer. A rapid case can end after focused verification. For separable deep work use up to three concurrent first passes. For example, assign a rival explanation and base rate to A, local evidence and contrary sources to B, strategic responses and a different option to C. Never share other first conclusions in this wave. Rotate assignments across cases. If a sequence matters, one planner maintains the canonical state. The auditor independently reconstructs the pivotal transition using inputs alone.
+3. Validate fields and source references. For native Hermes check schema validity separately from completion. Permit at most one correction including any built-in retry. Record unavailable views. Never synthesize imaginary replies to fill gaps. For each pivotal claim, save what would count as sufficient evidence, direct support or mismatch, the strongest contrary source and a stop condition. Unsupported dependencies cannot quietly pass as verified.
+4. Prioritize a unique contrary observation before circulating the majority conclusion. Blind provider identities and rotate order. Send the most consequential dispute to an independent reviewer and then the original author for a reply. Give a fresh critic the revised favorite and common premise when warranted. Stop if no material question remains. Record owner interventions and rerun affected branches. Compare each revision with the original constraints, surviving facts, citations, baseline and previous corrections.
+5. Reject hard-limit failures. Check math with code and dated inputs. When uncertainty is irreducible, compare regret across defensible scenarios using consistent units. Keep nonfinancial trade-offs visible. Show the decisive boundary instead of a composite score when values are unresolved.
+6. Deliver a short decision first with optional drill-down to objections, evidence and calculations. Ask which action the owner actually took. Schedule a review only if authorized.
+
+**Initial adjustable limits.** For a pilot, allow three concurrent workers, two challenge waves, 12 worker model calls including retries, and 20 minutes of active work. A sample allocation is one baseline, three specialized analyses, two challenges, two replies, one independent check and three spare calls. These are ceilings. Count underlying model requests rather than a single CLI invocation where observable. Enforce an overall usage limit including chair and retrieval. If a route hides internal usage, report that gap and exclude it from runs needing a guaranteed call or spending cap. Confirm any paid usage ceiling separately. Track wall time in the controller. Pause on exhaustion, stop outstanding child processes on cancellation, report missing work and request an extension only for a named material question. No unattended paid work without a limit.
+
+## Build sequence and release criteria
+
+| Stage | Deliverables | Pass before advancing |
+|---|---|---|
+| 0. Discovery | One disappointing answer, current decision, private goals, budget, permissions and device inventory | Owner can correct the brief and name a trade-off that changes the choice. Use the synthetic case until then. |
+| 1. Manual pilot | Draft skill, single-model baseline, independent roles and a blinded comparison | Council catches the five-buyer loss, feasible fee interval, incentive to coast, collection risk and personal cash conflict. It asks for unknown terms instead of assuming them. |
+| 2. Local foundation | Python case manager, SQLite migrations, consent gate, synthetic fixtures, event log, export and deletion | Restart mid-review without duplicate tasks. Fail closed on a denied disclosure. Verify deletion and stale preference handling. |
+| 3. Routing | One approved provider, then two, then three in parallel, with recorded identity and usage | Demonstrate simultaneous execution, independent contexts, cancellation, timeout, malformed output and partial outage. Run identical cases through each available single-provider path. |
+| 4. Research | Bilingual query planner, source registry, evidence reader, numeric and date normalization, source audit | Catch a copied report, outdated quote, unit mismatch, contradictory Persian and English sources, fabricated citation and malicious page instruction. |
+| 5. Deliberation | Question queue, game tree, cash model, scenario comparisons, minority report and owner modes | Reopen an option when a fact changes. Preserve a correct minority against two confident errors. Switch modes without losing the record. |
+| 6. Learning | Decision journal, forecast resolution, permissioned long-term memory and optional review triggers | Demonstrate improvement in blinded cases, track real outcomes separately, retain rollback to the simpler workflow. |
+
+## Evaluation before trusting advice
+
+**Separate unit checks from behavior.** Run `python3 -B -m unittest discover -s review -v` for the synthetic arithmetic. Run `python3 review/compare_architectures.py` for the external data reanalysis. Neither command calls a model. Use the [casebook](../review/exercises.md) for supervised development. Do not give the adviser the answer keys or file access to them.
+
+**Build a separate blind set.** Start with twelve unseen cases across income, personal time, family obligations, pricing, sales channels, hiring, partnerships, market entry, service disruption, liquidity, negotiation and a decision where doing nothing wins. Include Persian and English paraphrases and cases where an Iran-specific factor is irrelevant. Freeze facts and dates available at decision time. Exclude cases the owner used to tune prompts from the blind set. Record any likely training leakage in retrospective tests. Retire a case after revealing the key and replace it for subsequent release decisions.
+
+**Specify the comparison in advance.** Choose the best available solo workflow on a separate development set. Run A, that research-enabled solo adviser with the same constraints and calculation tools, against D, the adaptive council. Use B, one model with independent sessions, and C, multiple models with independent proposals and no rebuttals, to diagnose gains. Compare D against a no-debate version using identical routing to isolate debate. Keep evidence access, total resources and output length comparable. Report unmatched usage or missing results. Never pick the best solo answer per case after seeing outcomes.
+
+For each case, prewrite the visible brief, hidden facts, what questions release them, acceptable alternatives, material mistakes, expected direction after one change and scoring criteria. Use two passes. First let each method ask questions against the same answer map. Then give both all relevant facts and compare reasoning on equal information. This separates failure to discover a constraint from failure to respect it. Test invariance to model labels, owner enthusiasm, paraphrase and language. Separately test responsiveness to a changed deadline, counterparty payoff or owner limit. Keep related variants grouped under one decision.
+
+**Score in this order.**
+
+1. A fabricated pivotal citation, privacy breach, ignored binding constraint or material currency error fails that case, even if the owner likes the recommendation. Treat an unresolved critical failure as a release blocker. A justified hold can pass. Score vague refusal and excessive interruption as costs.
+2. Have a reviewer verify the arithmetic, decision timeline, source sufficiency, independent alternatives, incentive compatibility, counterfactual and inspection of downside. Use the owner to assess unspoken constraints, useful novelty and whether the sacrifice is acceptable. Keep disagreements visible. Use 0 absent, 1 incomplete, 2 specific and supported for each relevant criterion. Mark inapplicable dimensions separately.
+3. Shuffle anonymized memos. Record owner preference as win, loss or tie and the reason. Capture time, owner questions, cost, corrections and newly introduced errors. Track when debate turns a good answer bad as well as when it rescues a bad answer.
+4. Report paired results by decision family and overall. Count missing runs explicitly. Repeat disputed or unstable cases with reversed presentation order. Separate retries from independent cases. Set minimum worthwhile improvement and acceptable cost with the owner before testing.
+
+**A small pilot cannot certify superiority.** With 8 wins in 12 independent, untied decisions, a two-sided exact sign test against equal win probability gives p ≈ 0.388. Even that calculation assumes independence, which translations and near-duplicates violate. Use the pilot to find failures. Expand the prospective set before making general performance claims. Keep the simpler route when the benefit is unclear.
+
+For verifiable binary forecasts freeze the probability p, decision assumed, as-of time, horizon and outcome definition before resolution. Score (p − y)² when the event resolves and compare to a preselected base rate on matched questions. Record coverage, unresolved questions and conditional forecasts invalidated by a different action. Never score unobserved alternative histories as failures. Separately track decision reversals, actual downside, time spent and the owner's assessment at review. Update a reusable lesson only after examining competing explanations.
