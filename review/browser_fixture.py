@@ -60,7 +60,9 @@ def run(browser, home):
 
     def select(target):
         source.locator(target).evaluate("node => window.getSelection().selectAllChildren(node)")
-        captured = source.evaluate("() => {" + selection_js + "\nreturn selectedPassage();}")
+        captured = source.evaluate("args => {" + selection_js +
+                                   "\nreturn selectedPassage(args[0], Date.parse(args[1]));}",
+                                   [PAGE, permit["expires_at"]])
         popup.evaluate("capture => { window.fixtureSelection = capture; }", captured)
 
     def preview():

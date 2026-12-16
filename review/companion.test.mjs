@@ -26,7 +26,7 @@ test('reject search, credentials, query strings, revoked or expired grants', () 
   }
 });
 
-test('only the selected tab, no permit data injected and no cross-document redirects', async () => {
+test('only URL and deadline enter the isolated frame, with recheck pinned to the document', async () => {
   const permit = parsePermit(JSON.stringify(request()));
   let count = 0;
   const tab = {url:permit.url, id:2};
@@ -38,18 +38,53 @@ test('only the selected tab, no permit data injected and no cross-document redir
     }},
     scripting:{executeScript: async input => {
       count++;
-      assert.deepEqual(input, {target:{tabId:2}, func:selectedPassage});
+      const target = count === 2 ? {tabId:2, documentIds:['doc-01']} : {tabId:2};
+      assert.deepEqual(input, {target, func:selectedPassage, args:[permit.url, Date.parse(permit.expires_at)]});
       return [frame];
     }},
   };
-  assert.equal((await inspect(permit, api)).excerpt, 'اطلاعیه');
+  const selection = await inspect(permit, api);
+  assert.equal(selection.excerpt, 'اطلاعیه');
+  assert.deepEqual(await inspect(permit, api, selection), selection);
   tab.url = 'https://other.example/';
   await assert.rejects(inspect(permit, api));
-  assert.equal(count, 1);
+  assert.equal(count, 2);
   tab.url = permit.url;
   frame.result.url = 'https://other.example/';
   await assert.rejects(inspect(permit, api));
   frame.result.url = permit.url;
   frame.frameId = 1;
   await assert.rejects(inspect(permit, api));
+});
+
+test('redirects and elapsed permission stop before any access to selected text', () => {
+  const grant = request();
+  let reads = 0;
+  globalThis.window = {getSelection: () => { reads++; return null; }};
+  globalThis.location = {href: 'https://notice.example.ir/other'};
+  try {
+    assert.equal(selectedPassage(grant.url, Date.now() + 10000), null);
+    globalThis.location.href = grant.url;
+    assert.equal(selectedPassage(grant.url, Date.now() - 1), null);
+    assert.equal(reads, 0);
+  } finally {
+    delete globalThis.window;
+    delete globalThis.location;
+  }
+});
+
+test('reject switching tabs during a read and before a second inspection', async () => {
+  const permit = request();
+  let id = 1, reads = 0;
+  const api = {
+    tabs:{query: async () => [{url:permit.url, id}]},
+    scripting:{executeScript: async () => {
+      reads++;
+      id++;
+      return [{frameId:0, documentId:'doc-01', result:{url:permit.url, title:'test', excerpt:'sample'}}];
+    }},
+  };
+  await assert.rejects(inspect(permit, api));
+  await assert.rejects(inspect(permit, api, {tab_id:1, document_id:'doc-01'}));
+  assert.equal(reads, 1);
 });

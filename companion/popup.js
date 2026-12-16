@@ -64,7 +64,7 @@ element('prepare').onclick = async () => {
   }
   element('prepare').disabled = true;
   try {
-    const latest = await inspect(permit, chrome);
+    const latest = await inspect(permit, chrome, selection);
     if (current !== generation) return;
     if (JSON.stringify(latest) !== JSON.stringify(selection)) throw new Error('Changed selection');
     const capture = {...selection, issuer, locator, access, coverage: 'selection',
