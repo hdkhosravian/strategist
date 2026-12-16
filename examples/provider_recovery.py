@@ -60,6 +60,31 @@ def replay(home):
     print("Lost dispatch response recovered. Second case queued. Revised brief quarantined the reply.")
     print("Settled 2 simulated calls and 40 credits once. Independent review missing. No live calls.")
 
+    # The target case stays at version one. Only the source permission changes.
+    run = simulate("start", run_id="consent", credit_limit=30, call_limit=1, seconds=1200,
+                   save_local=True, confirm="simulate-only")
+    expiry = run["budget"]["deadline"]
+    note = dict(case_id=sale, kind="observation", source="fixture", mechanism="signature",
+                body="تأیید پرداخت", save_local=True)
+    saved = cli(op="record", if_version=2, share_until=expiry, **note)
+    selection = dict(question="Is the approval transferable?", note_ids=[saved["note_id"]],
+                     mechanisms=["signature"], expires_at=expiry)
+    fields = dict(run_id="consent", case_id=other, task="permission")
+    preview = simulate("preview", **fields, selection=selection)
+    check(note["body"] in preview["prompt"] and "fixture" not in preview["prompt"])
+    route = dict(route="sim-reviewed", digest=preview["digest"])
+    held = simulate("reserve", **fields, if_version=1, save_local=True, **route)
+    task = dict(run_id="consent", case_id=other, task_id=held["task"]["id"])
+    sent = simulate("dispatch", **task, **route, selection=selection, scenario="delivered",
+                    confirm="simulate-dispatch")
+    cli(op="revise", if_version=3, note_id=saved["note_id"], **note)
+    simulate("publish", **task, attempt_id=sent["attempt"]["id"])
+    state = simulate("reconcile", **task, selection=selection)
+    check(state["task"]["reason"] == "permission_changed" and state["task"]["state"] == "quarantined")
+    check(state["budget"]["spent_calls"] == 1 and "prompt" not in state)
+    simulate("stop", run_id="consent")
+    print("Source sharing revoked. Unchanged target case. Late review quarantined, usage retained.")
+
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:

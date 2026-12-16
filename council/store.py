@@ -147,7 +147,7 @@ class Ledger:
     def _provider_sim(self, op, now, args):
         if args.get("action") == "pending" and args.keys() == {"action", "case_id"}:
             return provider_sim.pending(self.db, self._case(args["case_id"])["id"])
-        return provider_sim.handle(self.db, now, **args)
+        return provider_sim.handle(self, now, **args)
 
     def _job(self, op, now, args):
         case_id = args.pop("case_id", None)

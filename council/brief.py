@@ -17,6 +17,14 @@ INSTRUCTIONS = (
 
 def prepare(store, *, case_id, question, note_ids, provider, model, expires_at, mechanisms=None):
     """Build only from currently visible notes. Do not emit identifiers or source labels."""
+    view = store.execute(dict(op="recall", case_id=case_id, mechanisms=mechanisms))
+    return project(view, question=question, note_ids=note_ids, provider=provider,
+                   model=model, expires_at=expires_at)
+
+
+def project(view, *, question, note_ids, provider, model, expires_at):
+    """Project a current recall view. Callers must never accept a view from input."""
+    case_id = view["case_id"]
     key(provider, "provider")
     if provider.lower() in ("auto", "custom"):
         raise ValueError("Choose an explicit named Hermes provider")
@@ -28,7 +36,6 @@ def prepare(store, *, case_id, question, note_ids, provider, model, expires_at, 
     if len(set(note_ids)) != len(note_ids):
         raise ValueError("Duplicate selected note")
 
-    view = store.execute(dict(op="recall", case_id=case_id, mechanisms=mechanisms))
     expiry = timestamp(expires_at)
     if expiry <= view["known_at"]:
         raise ValueError("Expired brief")

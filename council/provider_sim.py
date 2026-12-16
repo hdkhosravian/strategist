@@ -1,9 +1,11 @@
 """One owner's offline provider rehearsal. All writes use the journal writer lock."""
+from hashlib import sha256
+import json
 import re
 from uuid import uuid4
 
 from . import hermes_adapter as adapter
-from . import jobs
+from . import brief, jobs
 from .policy import key, require_save
 
 SCHEMA = (
@@ -171,15 +173,50 @@ def _settle(db, row, now):
     db.execute("UPDATE simulation_tasks SET state=?,reason=? WHERE id=?", (state, reason, row["id"]))
 
 
-def _operate(db, run_id, now, action, *, case_id, task_id, **args):
+def _preview(store, run_id, now, *, case_id, task, selection):
+    """Rebuild from the current journal snapshot under the same writer lock."""
+    key(task, "task")
+    if not isinstance(selection, dict) or selection.keys() - {
+            "question", "note_ids", "expires_at", "mechanisms"}:
+        raise ValueError("Provide the original review selection")
+    view = store._view("recall", now, case_id=case_id, mechanisms=selection.get("mechanisms"))
+    preview = brief.project(view, question=selection.get("question"), note_ids=selection.get("note_ids"),
+                            expires_at=selection.get("expires_at"), provider=adapter.REVIEWED,
+                            model="reviewer")
+    # Domain separation prevents a review rehearsal authorizing a real advise request.
+    binding = ["provider_sim", run_id, task, preview["digest"]]
+    digest = sha256(json.dumps(binding).encode("ascii")).hexdigest()
+    return dict(preview, simulation=True, run_id=run_id, task=task, digest=digest)
+
+
+def _matches(store, row, now, selection):
+    try:
+        current = _preview(store, row["run_id"], now, case_id=row["case_id"],
+                           task=row["task"], selection=selection)
+    except ValueError:
+        return False
+    return current["digest"] == row["digest"]
+
+
+def _operate(store, run_id, now, action, *, case_id, task_id, selection=None, **args):
+    db = store.db
     row = _task(db, run_id, case_id=case_id, task_id=task_id)
+    reviewed = row["route"] == adapter.REVIEWED
+    if selection is not None and (not reviewed or action not in ("dispatch", "reconcile")):
+        raise ValueError("Unexpected selection")
     if action == "dispatch":
+        if reviewed and not _matches(store, row, now, selection):
+            raise ValueError("Selection unavailable or changed. Review again")
         adapter.dispatch(db, row, now, **args)
     elif action in ("ack", "publish"):
         adapter.observe(db, row, now, acknowledgement=action == "ack", **args)
     elif args or action not in ("status", "reconcile", "cancel"):
         raise ValueError("Invalid simulation task request")
     elif action == "reconcile":
+        if (reviewed and row["state"] == "unknown" and not row["reason"]
+                and not _matches(store, row, now, selection)):
+            db.execute("UPDATE simulation_tasks SET reason='permission_changed' WHERE id=?", (task_id,))
+            row = _task(db, run_id, case_id=case_id, task_id=task_id)
         _settle(db, row, now)
     elif action == "cancel":
         if row["state"] in ("queued", "reserved"):
@@ -207,7 +244,8 @@ def pending(db, case_id):
     return {"simulation": True, "pending": items}
 
 
-def handle(db, now, *, action, run_id, **args):
+def handle(store, now, *, action, run_id, **args):
+    db = store.db
     task_id = None
     if action == "start":
         _start(db, now, run_id, **args)
@@ -215,13 +253,17 @@ def handle(db, now, *, action, run_id, **args):
         if db.execute("PRAGMA user_version").fetchone()[0] < 5:
             raise ValueError("Start a simulation first")
         run = _run(db, run_id)
+        if action == "preview":
+            if run["state"] != "open" or now < run["started"]:
+                raise ValueError("Run is not active")
+            return _preview(store, run_id, now, **args)
         if action == "reserve":
             task_id = _reserve(db, run, now, **args)
         elif action == "stop" and not args:
             db.execute("UPDATE simulation_runs SET state='stopped' WHERE id=? AND state='open'", (run_id,))
             refresh(db, now)
         elif action != "status" or args:
-            task_id = _operate(db, run_id, now, action, **args)
+            task_id = _operate(store, run_id, now, action, **args)
     result = {"simulation": True, "budget": _budget(db, _run(db, run_id))}
     if task_id:
         row = _task(db, run_id, case_id=args["case_id"], task_id=task_id)

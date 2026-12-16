@@ -1,6 +1,6 @@
 # Offline provider rehearsal
 
-Use a disposable home with synthetic cases. The [design decision](adr/0003-provider-simulation.md) explains the trust boundary. This interface cannot dispatch live work. It uses fictional credits and never reads a case question or note.
+Use a disposable home with synthetic cases. The [design decision](adr/0003-provider-simulation.md) explains the trust boundary. This interface cannot dispatch live work. It uses fictional credits. The two basic routes handle digests only. An optional reviewed route checks an owner-selected projection locally.
 
 ## Start and reserve
 
@@ -16,7 +16,7 @@ Only one run may be open in a journal. The ID is an opaque local alias. Repeatin
 {"op":"provider_sim","action":"reserve","run_id":"pilot","case_id":"CASE_ID","if_version":1,"task":"countercheck","route":"sim-retry","digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","save_local":true}
 ```
 
-Replace the placeholder digest with the lowercase SHA-256 of your synthetic brief. The simulator accepts only a digest, so it cannot check the content itself. The case version, task, route and digest bind the reservation. `sim-single` holds one call at 30 credits. `sim-retry` holds two at 20 each. Hidden usage and other routes are refused. Reservations and active [local jobs](jobs.md) share three slots across cases. Retry the identical reserve request to reconsider a queued task after capacity or budget becomes available. A changed route or digest needs a new task.
+Replace the placeholder digest with the lowercase SHA-256 of your synthetic brief. The basic routes accept only a digest, so they cannot check the content itself. The case version, task, route and digest bind the reservation. `sim-single` holds one call at 30 credits. `sim-retry` holds two at 20 each. Hidden usage and other routes are refused. Reservations and active [local jobs](jobs.md) share three slots across cases. Retry the identical reserve request to reconsider a queued task after capacity or budget becomes available. A changed route or digest needs a new task.
 
 Use `status` with `run_id` for aggregate usage. Include `case_id` and `task_id` (the returned `task.id`) to inspect one task. Use `cancel` with those three IDs to withdraw one reservation, or `stop` with the run ID to close the run. Editing a case invalidates earlier reservations at the next check. Use a fresh run ID for a separately approved budget.
 
@@ -56,3 +56,19 @@ Recover the case ID with the journal's scoped `inventory` if needed. Send this r
 ```
 
 The response lists this case's queued, reserved and unknown tasks, including unresolved dispatches from closed runs. It omits brief digests and aliases for tasks. Inspect the returned run and task IDs with `status` before proceeding. An unknown task's `attempt_id` identifies outstanding work. A queued or reserved task may instead have a `retry_of` after a confirmed negative receipt. Never substitute one for the other. The pending list cannot establish whether a provider billed a call.
+
+## Rehearse a time-limited, reviewed brief
+
+The second part of the example uses the **sim-reviewed** route. It binds a one-call, 30-credit reservation to a projection from [eligible journal notes](local-journal.md). Start a new run, then use the following template. Replace the placeholders and supply a future expiry. This is a local `case` operation.
+
+```json
+{"op":"provider_sim","action":"preview","run_id":"consent","case_id":"CASE_ID","task":"permission",
+ "selection":{"question":"Is the approval transferable?","note_ids":["NOTE_ID"],
+              "mechanisms":["signature"],"expires_at":"YYYY-MM-DDTHH:MM:SSZ"}}
+```
+
+1. Review the projected prompt locally. It includes the supplied question, language and selected note content. It can contain sensitive text. The digest also binds the target case version, selected revisions, expiry, run, task and fixed reviewer route. A simulation preview cannot authorize `advise`.
+2. Reserve with the same run, case and task, route `sim-reviewed`, the preview digest, current case version and explicit local saving. Dispatch using `scenario: delivered`, the exact digest and route, the same `selection` object and `confirm: simulate-dispatch`. An unavailable source or changed selection blocks dispatch. Cancel the reservation before replacing it.
+3. Publish the synthetic receipt using only identifiers. Supply the original `selection` again on every `reconcile` for this route. Missing, changed, revoked or expired selections disqualify a pending reply. An otherwise matching receipt still settles the simulated charges. Use `status` for inspection without a permission decision.
+
+Only the preview returns the prompt. The controller does not persist it or supply it to the provider double. Source notes retain their existing journal lifecycle. Checks use the local clock at dispatch and reconciliation. There is no continuous monitoring, retroactive recall or authentication of an external recipient.

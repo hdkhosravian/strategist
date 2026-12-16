@@ -85,7 +85,9 @@ At `21fff0f`, 134 tests passed with the Hermes interpreter. A disposable upgrade
 
 [Simulated reconciliation](https://github.com/hdkhosravian/strategist/commit/d26d80640bf2db25263199813f0892574ff34da8) passed 149 tests with Hermes installed. A [fresh-process example](../examples/provider_recovery.py) now recovers lost identifiers using the case alone, including after a changed constraint. A stopped or expired run can still have outstanding charges.
 
-**Next acceptance check.** Bind task permission to a specific approved disclosure and recheck it on delivery, independently of the case version. Require explicit permission, a known ceiling and authoritative reconciliation before live dispatch. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
+[Case-scoped recovery](https://github.com/hdkhosravian/strategist/commit/2f861bc4720b914f3f051c837ca5cb90f9ca4329) passed 151 tests with Hermes installed. The [reviewed simulation](provider-simulation.md#rehearse-a-time-limited-reviewed-brief) additionally checks cross-case sharing at dispatch and reconciliation. The local adapter receives a digest only. No actual provider was contacted.
+
+**Next acceptance check.** Exercise the PR 06 structured reply boundary with malformed, misattributed and incomplete synthetic submissions. A completion flag alone cannot establish valid evidence or independent review. Require explicit permission, a known ceiling and authoritative reconciliation before live dispatch. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
 
 ## Start with the smallest comparison
 

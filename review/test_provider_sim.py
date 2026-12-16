@@ -302,3 +302,82 @@ class Restart(SimulationCase):
         self.sim("publish", case_id=self.case, task_id=row["task_id"], attempt_id=row["attempt_id"])
         self.sim("reconcile", case_id=self.case, task_id=row["task_id"])
         self.assertEqual(pending(), [])
+
+
+class ReviewedSimulation(SimulationCase):
+    def setUp(self):
+        super().setUp()
+        self.start()
+        self.origin = self.create()
+        self.note = dict(case_id=self.origin, mechanism="signature", kind="observation",
+                         body="تأیید پرداخت", source="PRIVATE", save_local=True)
+        self.expiry = (self.now + timedelta(seconds=50)).isoformat()
+        added = self.call(op="record", if_version=1, share_until=self.expiry, **self.note)
+        self.selection = dict(note_ids=[added["note_id"]], mechanisms=["signature"],
+                              question="آیا منتظر بمانیم؟", expires_at=self.expiry)
+        self.preview = self.sim("preview", case_id=self.case, task="review", selection=self.selection)
+        self.route = dict(route="sim-reviewed", digest=self.preview["digest"])
+        self.task = self.reserve(**self.route)["id"]
+
+    def revoke(self, **args):
+        self.call(op="revise", if_version=2, note_id=self.selection["note_ids"][0],
+                  **self.note, **args)
+
+    def send(self, **args):
+        return self.sim("dispatch", case_id=self.case, task_id=self.task,
+                        scenario="delivered", confirm="simulate-dispatch", **self.route, **args)
+
+    def settle(self, **args):
+        return self.sim("reconcile", case_id=self.case, task_id=self.task, **args)
+
+    def publish(self):
+        attempt = self.send(selection=self.selection)["attempt"]["id"]
+        self.sim("publish", case_id=self.case, task_id=self.task, attempt_id=attempt)
+
+    def test_scoped_preview_rechecked_before_use_and_no_outbound_text_saved(self):
+        from council.brief import prepare
+        self.assertIn(self.note["body"], self.preview["prompt"])
+        self.assertNotIn("PRIVATE", self.preview["prompt"])
+        for task in ("different", "other"):
+            preview = self.sim("preview", case_id=self.case, task=task, selection=self.selection)
+            self.assertNotEqual(preview["digest"], self.preview["digest"])
+        with ledger(self.home, clock=lambda: self.now) as store:
+            ordinary = prepare(store, case_id=self.case, provider="sim-reviewed",
+                               model="reviewer", **self.selection)
+            self.assertNotEqual(ordinary["digest"], self.preview["digest"])
+        with self.assertRaises(ValueError):
+            self.send()
+        with self.assertRaises(ValueError):
+            self.send(selection=dict(self.selection, question="different"))
+        self.publish()
+        state = self.settle(selection=self.selection)
+        self.assertEqual(state["task"]["state"], "simulated")
+        self.assertNotIn(self.note["body"], str(state))
+        with ledger(self.home) as store:
+            self.assertNotIn(self.selection["question"], "".join(store.db.iterdump()))
+
+    def test_new_source_revision_blocks_dispatch_even_when_words_match(self):
+        self.revoke(share_until=self.expiry)
+        with self.assertRaises(ValueError):
+            self.send(selection=self.selection)
+        self.assertEqual(self.sim("status")["budget"]["spent_calls"], 0)
+
+    def test_cross_case_revocation_after_dispatch_settles_without_release(self):
+        self.publish()
+        self.revoke()
+        state = self.settle(selection=self.selection)
+        self.assertEqual(state["task"]["state"], "quarantined")
+        self.assertEqual(state["task"]["reason"], "permission_changed")
+        self.assertEqual(state["budget"]["spent_calls"], 1)
+        self.assertNotIn("prompt", state)
+
+    def test_expired_selection_after_dispatch_cannot_be_accepted(self):
+        self.publish()
+        self.now += timedelta(seconds=50)
+        self.assertEqual(self.settle(selection=self.selection)["task"]["state"], "quarantined")
+
+    def test_missing_selection_cannot_skip_delivery_check(self):
+        self.publish()
+        state = self.settle()
+        self.assertEqual(state["task"]["state"], "quarantined")
+        self.assertEqual(state["budget"]["spent_calls"], 1)

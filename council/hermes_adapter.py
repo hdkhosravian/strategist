@@ -7,7 +7,8 @@ from uuid import uuid4
 
 from .policy import key
 
-ROUTES = {"sim-single": (1, 30), "sim-retry": (2, 20)}
+REVIEWED = "sim-reviewed"
+ROUTES = {"sim-single": (1, 30), "sim-retry": (2, 20), REVIEWED: (1, 30)}
 SCENARIOS = {"delivered": 1, "retried": 2, "missing": 0, "charged_no_reply": 1}
 
 SCHEMA = (
