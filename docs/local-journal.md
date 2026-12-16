@@ -57,7 +57,7 @@ A successful write returns the new case version and note ID. Use the current cas
 |---|---|
 | create | Supply scope, purpose, language (en or fa), question and explicit save_local. Scope and purpose are exact ASCII identifiers up to 64 characters. Use distinct names per client and type of work. |
 | inventory | Supply scope and purpose. Retrieve case IDs, creation dates, versions and note IDs including inactive ones. Note bodies and questions are omitted. |
-| record | Supply the fields shown above. Optionally add valid_from, valid_until and share_until. Time values are ISO timestamps with a time zone. |
+| record | Supply the fields shown above. Optionally add valid_from, valid_until and share_until. Use YYYY-MM-DDTHH:MM with optional seconds and up to six fractional digits, followed by Z or a ±HH:MM offset. |
 | revise | Submit a full replacement record with note_id, matching case, mechanism, kind and basis. Omitted sharing permission ends cross-case sharing. |
 | view | Supply case_id and optionally known_at and valid_at. Returns the question, current_version for edits and applicable notes in this case. |
 | recall | Same as view plus mechanisms, a list of explicit tags. Also returns eligible, explicitly shared notes matching any tag within the same scope and purpose. Empty tags return only the case’s own applicable notes. |

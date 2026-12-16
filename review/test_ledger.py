@@ -154,6 +154,8 @@ class LedgerTests(unittest.TestCase):
     def test_invalid_time_or_version(self):
         a = self.case()
         for bad in (dict(if_version=True), dict(valid_from="2026-03-02"),
+                    dict(share_until="2027-01-01T10:00:00-03:99"),
+                    dict(valid_until="2027-01-01T10:00:00+00:60"),
                     dict(valid_until="2026-03-01T10:00:00Z"), dict(share_until=""),
                     dict(source=" "), dict(kind="instruction"), dict(mechanism="")):
             with self.assertRaises(ValueError):

@@ -25,7 +25,10 @@ def mechanism(value):
 
 
 def timestamp(value):
-    if not isinstance(value, str) or "T" not in value:
+    # fromisoformat normalizes malformed offsets such as -03:99 on some runtimes.
+    pattern = (r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}"
+               r"(?::[0-9]{2}(?:[.][0-9]{1,6})?)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])")
+    if not isinstance(value, str) or not re.fullmatch(pattern, value):
         raise ValueError("Expected an ISO timestamp with time zone")
     try:
         dt = datetime.fromisoformat(value.removesuffix("Z") + ("+00:00" if value.endswith("Z") else ""))
