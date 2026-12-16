@@ -113,9 +113,12 @@ class Ledger:
             self.db.execute("BEGIN" if op in ("view", "recall", "inventory") else "BEGIN IMMEDIATE")
             now = timestamp(self.clock().isoformat())
             try:
-                return commands[op](op, now, **args)
+                result = commands[op](op, now, **args)
             except TypeError as exc:
                 raise ValueError("Missing or unexpected request fields") from exc
+        if isinstance(result, reader.ClosedRequest):
+            raise result
+        return result
 
     def _reader(self, op, now, *, case_id, **args):
         return reader.handle(self.db, self._case(case_id), now, **args)

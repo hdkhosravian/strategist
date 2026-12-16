@@ -42,6 +42,29 @@ class ReaderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.reader("pause")
 
+    def test_expired_review_cannot_reopen_after_clock_rollback(self):
+        capture = self.selection()
+        pending = self.reader("preview", capture=capture)
+        self.now += timedelta(minutes=10)
+        with self.assertRaises(ValueError):
+            self.reader("accept", confirm="accept-local", digest=pending["digest"], capture=capture)
+        self.now -= timedelta(minutes=1)
+        self.assertEqual(self.reader("status")["state"], "expired")
+        self.assertIsNone(self.reader("status")["digest"])
+        with self.assertRaises(ValueError):
+            self.reader("preview", capture=capture)
+
+    def test_revocation_removes_pending_digest_but_preserves_prior_acceptance(self):
+        capture = self.selection()
+        self.reader("preview", capture=capture)
+        self.assertIsNone(self.reader("revoke")["digest"])
+        self.ref = self.reader("request", **self.fields)["reader_id"]
+        pending = self.reader("preview", capture=capture)
+        self.reader("accept", confirm="accept-local", digest=pending["digest"], capture=capture)
+        revoked = self.reader("revoke")
+        self.assertIsNotNone(revoked["accepted_at"])
+        self.assertEqual(revoked["digest"], pending["digest"])
+
     def test_upgrade_v1_preserves_prior_cases_and_is_repeatable(self):
         path = self.home / "private/council.sqlite3"
         db = sqlite3.connect(path)

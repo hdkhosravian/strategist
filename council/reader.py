@@ -17,6 +17,10 @@ SCHEMA = """CREATE TABLE reader_requests (
 )"""
 
 
+class ClosedRequest(ValueError):
+    """Signal a refusal after persisting the terminal state."""
+
+
 def _url_hash(url):
     # Only canonical, simple public paths. No credentials, ports, search or fragment.
     label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
@@ -106,6 +110,12 @@ def handle(db, case, now, *, action, **args):
     row = load()
     status = _status(row, case, now)
     state = status["state"]
+    if state != row["state"]:
+        # A later clock adjustment must never revive an observed expiry.
+        db.execute("UPDATE reader_requests SET state=?, digest=NULL WHERE id=?", (state, ref))
+        status = _status(load(), case, now)
+    if state in ("expired", "stale") and action not in ("status", "revoke"):
+        return ClosedRequest("Reader request expired or stale. Request a fresh review.")
     if action in ("preview", "accept") and state == "active":
         selection = _review(db, case, row, now, action, **args)
         return dict(_status(load(), case, now), selection=selection, verified=False)
@@ -116,7 +126,8 @@ def handle(db, case, now, *, action, **args):
     if action == "status":
         return status
     if action == "revoke":
-        db.execute("UPDATE reader_requests SET state='revoked' WHERE id=?", (ref,))
+        db.execute("""UPDATE reader_requests SET state='revoked',
+                      digest=CASE WHEN accepted_at IS NOT NULL THEN digest END WHERE id=?""", (ref,))
     elif action == "resume" and state == "paused":
         db.execute("UPDATE reader_requests SET state='active', valid_from=? WHERE id=?", (now, ref))
     elif action == "blocked_action" and state == "active":

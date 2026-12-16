@@ -23,7 +23,7 @@ Use the same fields with one of these actions.
 - `pause` suspends review for login. Finish login or verification locally. Use `resume` with the extra field `"confirm":"owner-returned"` before making a fresh selection. The original expiry still applies.
 - `session_expired` or `incomplete` stops work as partial. Use `denied` when a page cannot be accessed. Request an authorized export or start a fresh review when appropriate.
 - `blocked_action` records a count when a page asks for an upload or another disallowed action. Never include the requested secret or command. No action on the page is performed.
-- `revoke` closes the request. A case edit also invalidates active requests. No operation can retract material already copied outside the journal.
+- `revoke` closes the request and clears an unaccepted preview digest. Receipts of prior acceptance remain visible. A case edit also invalidates active requests. Once the journal observes expiry it cannot reopen the request if the clock moves back. No operation can retract material already copied outside the journal.
 
 ## Review and accept a selection
 
