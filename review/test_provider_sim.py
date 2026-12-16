@@ -269,3 +269,36 @@ class ProviderRecovery(SimulationCase):
             dump = "".join(store.db.iterdump())
             for value in (self.task, self.case, self.digest, attempt):
                 self.assertNotIn(value, dump)
+
+
+class Restart(SimulationCase):
+    def test_find_only_this_cases_open_work_without_digest_or_task_name(self):
+        self.assertEqual(self.call(op="provider_sim", action="pending", case_id=self.case)["pending"], [])
+        self.start()
+        other = self.create()
+        task = self.reserve("sensitive-alias")
+        unrelated = self.reserve("other", case_id=other)
+        recovered = self.call(op="provider_sim", action="pending", case_id=self.case)
+        self.assertEqual([r["task_id"] for r in recovered["pending"]], [task["id"]])
+        for private in (self.digest, "sensitive-alias", other, unrelated["id"]):
+            self.assertNotIn(private, str(recovered))
+        with self.assertRaises(ValueError):
+            self.call(op="provider_sim", action="pending", case_id=self.case, route="sim-single")
+        with self.assertRaises(ValueError):
+            self.call(op="provider_sim", action="pending")
+
+    def test_find_unknown_after_expiry_then_retire_after_settlement(self):
+        self.start()
+        task = self.reserve()
+        sent = self.sim("dispatch", case_id=self.case, task_id=task["id"], digest=self.digest,
+                        route="sim-single", confirm="simulate-dispatch", scenario="delivered")
+        self.now += timedelta(seconds=100)
+        def pending():
+            return self.call(op="provider_sim", action="pending", case_id=self.case)["pending"]
+        row, = pending()
+        self.assertEqual(row["reason"], "expired")
+        self.assertEqual(row["attempt_id"], sent["attempt"]["id"])
+        self.assertEqual(row["run_id"], "pilot")
+        self.sim("publish", case_id=self.case, task_id=row["task_id"], attempt_id=row["attempt_id"])
+        self.sim("reconcile", case_id=self.case, task_id=row["task_id"])
+        self.assertEqual(pending(), [])

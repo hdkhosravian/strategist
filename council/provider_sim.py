@@ -190,6 +190,23 @@ def _operate(db, run_id, now, action, *, case_id, task_id, **args):
     return task_id
 
 
+def pending(db, case_id):
+    """Recover handles after a crash, including blocked work on a closed run."""
+    items = []
+    if db.execute("PRAGMA user_version").fetchone()[0] >= 5:
+        rows = db.execute("""SELECT id,run_id,version,state,reason FROM simulation_tasks
+            WHERE case_id=? AND state IN ('queued','reserved','unknown') ORDER BY rowid""",
+            (case_id,))
+        for row in rows:
+            item = dict(row)
+            item["task_id"] = item.pop("id")
+            attempt = adapter.latest(db, row)
+            if attempt:
+                item["attempt_id" if row["state"] == "unknown" else "retry_of"] = attempt["id"]
+            items.append(item)
+    return {"simulation": True, "pending": items}
+
+
 def handle(db, now, *, action, run_id, **args):
     task_id = None
     if action == "start":

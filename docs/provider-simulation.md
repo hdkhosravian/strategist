@@ -44,3 +44,15 @@ All following actions require the run, case and task IDs. Both `ack` and `publis
 Cancellation, a stopped or expired run and a newer case version block use of a pending result. They leave its reservation in place until reconciliation, then quarantine it even if billed. A new run cannot start over an unknown dispatch. Deleting a case permanently fences its local simulation and removes its tasks, attempts and receipts. Unsettled reservations become aggregate **forfeitures** for that run, distinct from verified usage. They cannot be spent again. Never infer that deleting local state cancels a real external request.
 
 The adapter and controller share a trusted database. This experiment covers transaction boundaries, simulated billing and absence of an answer. It cannot prove a real service's idempotency, exact cost, access controls or advice quality.
+
+## Find unresolved work after a restart
+
+Run `python3 -B examples/provider_recovery.py` for a disposable two-case example. Each step uses a new process. The demonstration discards the dispatch response, changes a Persian decision constraint, finds the outstanding attempt and settles the late retry charges once.
+
+Recover the case ID with the journal's scoped `inventory` if needed. Send this request without a run ID.
+
+```json
+{"op":"provider_sim","action":"pending","case_id":"CASE_ID"}
+```
+
+The response lists this case's queued, reserved and unknown tasks, including unresolved dispatches from closed runs. It omits brief digests and aliases for tasks. Inspect the returned run and task IDs with `status` before proceeding. An unknown task's `attempt_id` identifies outstanding work. A queued or reserved task may instead have a `retry_of` after a confirmed negative receipt. Never substitute one for the other. The pending list cannot establish whether a provider billed a call.

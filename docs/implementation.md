@@ -83,7 +83,9 @@ At `21fff0f`, 134 tests passed with the Hermes interpreter. A disposable upgrade
 
 [Shared reservations](https://github.com/hdkhosravian/strategist/commit/af363e14eb367ed42d56ec6f320ca30f70dd3457) passed 142 tests with Hermes installed. The [offline adapter](../council/hermes_adapter.py) models a separate status lookup, lost replies, confirmed missing attempts and late billing. [Regression tests](../review/test_provider_sim.py) distinguish usage from independent review.
 
-**Next acceptance check.** Recover when a caller loses its local identifiers as well as a simulated response. Demonstrate the full sequence across fresh CLI processes. Require explicit permission, a known ceiling and authoritative reconciliation before live dispatch. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
+[Simulated reconciliation](https://github.com/hdkhosravian/strategist/commit/d26d80640bf2db25263199813f0892574ff34da8) passed 149 tests with Hermes installed. A [fresh-process example](../examples/provider_recovery.py) now recovers lost identifiers using the case alone, including after a changed constraint. A stopped or expired run can still have outstanding charges.
+
+**Next acceptance check.** Bind task permission to a specific approved disclosure and recheck it on delivery, independently of the case version. Require explicit permission, a known ceiling and authoritative reconciliation before live dispatch. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
 
 ## Start with the smallest comparison
 
