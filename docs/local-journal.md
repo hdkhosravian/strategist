@@ -71,6 +71,10 @@ A successful write returns the new case version and note ID. Use the current cas
 
 **Permission.** Each revision is case-only by default. A future share_until explicitly allows compatible local cases to retrieve the whole note, including source text, identifiers and exception. Use sanitized inputs. Expiry is enforced against the current clock, including during historical cross-case queries. Expiry is a visibility rule and does not erase stored history. Local owners can still inspect their original case. A note’s supporting record is not automatically shared.
 
+## Search approved experience
+
+Add `"query": "امضای قرارداد"` to recall with the relevant mechanisms. An in-memory SQLite FTS5 index ranks already permitted history by normalized words in note bodies and exceptions. It closes after the request. The default is five ranked matches. Set a positive integer `limit` to change this. The current case and eligible constraints are always retained, plus one matching counterexample if it fell outside the ranked selection. The limit therefore applies to ranked matches only. No implicit translation or semantic inference is performed. Without a query, recall retains its original tag-only behavior.
+
 ## Limits
 
 - The local SQLite file is stored under the dedicated home at `private/council.sqlite3`. On POSIX, the home, private directory and database must be owner-only. Use OS access controls and disk encryption. The database is plaintext. This is a single-user design, without tenant authentication or isolation from processes running as the same user.

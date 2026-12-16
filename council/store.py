@@ -7,6 +7,7 @@ import sqlite3
 import stat
 from uuid import uuid4
 
+from .recall import focus
 from .policy import key, mechanism as normalize, require_save, text, timestamp
 
 KINDS = {"constraint", "preference", "observation", "belief", "forecast", "dissent",
@@ -196,14 +197,17 @@ class Ledger:
             raise ValueError("A lesson needs a current observation or outcome from this case")
         return row["version"]
 
-    def _view(self, op, now, *, case_id, known_at=None, valid_at=None, mechanisms=None):
+    def _view(self, op, now, *, case_id, known_at=None, valid_at=None, mechanisms=None,
+              query=None, limit=None):
         case = self._case(case_id)
         cutoff = now if known_at is None else timestamp(known_at)
         effective = cutoff if valid_at is None else timestamp(valid_at)
         if cutoff > now or cutoff < case["created"]:
             raise ValueError("Knowledge cutoff must fall between case creation and now")
-        if op == "view" and mechanisms is not None:
-            raise ValueError("Use recall to specify mechanisms")
+        if op == "view" and any(v is not None for v in (mechanisms, query, limit)):
+            raise ValueError("Use recall for cross-case searches")
+        if limit is not None and query is None:
+            raise ValueError("limit requires a query")
         if mechanisms is not None and not isinstance(mechanisms, list):
             raise ValueError("mechanisms must be a list of tags")
         tags = {normalize(v) for v in (mechanisms or [])}
@@ -249,6 +253,8 @@ class Ledger:
             if row["kind"] == "lesson":
                 item["status"] = "provisional"
             notes.append(item)
+        if query is not None:
+            notes = focus(notes, query, limit if limit is not None else 5)
         return {"case_id": case_id, "current_version": case["version"],
                 "language": case["language"], "question": case["question"],
                 "known_at": cutoff, "valid_at": effective, "notes": notes}

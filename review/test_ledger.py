@@ -283,3 +283,37 @@ class LedgerTests(unittest.TestCase):
             with ledger(self.home, clock=self.clock) as store, self.assertRaises(ValueError):
                 store.execute(bad)
         self.assertEqual(self.send("view", case_id=case)["current_version"], 1)
+
+    def test_ranked_recall_keeps_constraints_and_a_matching_counterexample(self):
+        a, b = self.case(), self.case()
+        self.record(b, kind="preference", body="current case")
+        for version, (kind, body) in enumerate([
+            ("constraint", "protected hours"), ("observation", "invoice invoice"),
+            ("counterexample", "invoice paid but implementation never started"),
+            ("belief", "other issue")], 1):
+            self.record(a, if_version=version, kind=kind, body=body,
+                        share_until="2026-03-15T00:00:00Z")
+        args = dict(case_id=b, mechanisms=["calendar"], limit=1)
+        notes = self.send("recall", query="invoice", **args)["notes"]
+        self.assertCountEqual([n["kind"] for n in notes],
+                              ["preference", "constraint", "observation", "counterexample"])
+        unrelated = self.send("recall", query="discount", **args)["notes"]
+        self.assertEqual(len(unrelated), 2)
+        for bad in (dict(query="*"), dict(query="invoice", limit=False), dict(limit=1)):
+            with self.assertRaises(ValueError):
+                self.send("recall", **{**args, **bad})
+
+    def test_persian_ranked_recall_cannot_widen_permissions(self):
+        source, target = self.case(), self.case()
+        detail = dict(kind="observation", body="پیگیری سفارش ۱۲", share_until="2026-04-01T00:00:00Z")
+        saved = self.record(source, **detail)
+        self.record(source, if_version=2, **{**detail, "share_until": None})
+        self.record(self.case(scope="another"), **detail)
+        args = dict(case_id=target, query='"پيگيري" OR * 12')
+        self.assertEqual(self.send("recall", **args)["notes"], [])
+        args["mechanisms"] = ["calendar"]
+        results = self.send("recall", **args)["notes"]
+        self.assertEqual([r["body"] for r in results], [detail["body"]])
+        self.send("forget", case_id=source, if_version=3, note_id=saved["note_id"],
+                  confirm="delete-note")
+        self.assertEqual(self.send("recall", **args)["notes"], [])
