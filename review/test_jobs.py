@@ -227,6 +227,35 @@ class Jobs(unittest.TestCase):
             self.assertEqual(result["state"], "quarantined")
             self.assertNotIn("result", result)
 
+    def test_contradictory_and_ambiguous_receipts_never_guide_a_decision(self):
+        bad = [
+            '{"unit":"تومان","choice":"now","choice":"test","advantage":"35"}',
+            '{"unit":"تومان","choice":"now","advantage":"35"}',
+            '{"unit":"تومان","choice":"tie","advantage":"-0.01"}',
+            '{"unit":"تومان","choice":"test","advantage":"0.00"}',
+        ]
+        for n, response in enumerate(bad):
+            with self.subTest(response=response):
+                auth = self.dispatch(task=f"lot-{n}")
+                self.job("deliver", **auth, payload=bid())
+                with ledger(self.home) as store:
+                    store.db.execute("UPDATE job_receipts SET response=? WHERE job_id=?",
+                                     (response, auth["job_id"]))
+                result = self.job("reconcile", job_id=auth["job_id"])
+                self.assertEqual(result["state"], "quarantined")
+                self.assertNotIn("result", result)
+
+    def test_floor_status_agrees_with_shortfall(self):
+        from council.roles import validate
+        for status, amount in (("covered", 1), ("breach", 0), ("incomplete", 0),
+                               ("incomplete", 1), ("covered", 0), ("breach", 2)):
+            result = dict(unit="rial", floor_status=status, shortfall=amount, closing=8)
+            if (status, amount) in (("covered", 1), ("breach", 0)):
+                with self.assertRaises(ValueError):
+                    validate("treasurer", result)
+            else:
+                self.assertEqual(validate("treasurer", result), result)
+
     def test_refused_late_worker_cannot_revive_after_clock_rollback(self):
         auth = self.dispatch()
         self.now += timedelta(seconds=60)

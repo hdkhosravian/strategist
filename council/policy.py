@@ -45,3 +45,12 @@ def timestamp(value):
 def require_save(save_local):
     if save_local is not True:
         raise ValueError("Local persistence requires explicit save_local=true")
+
+
+def unique_pairs(pairs):
+    result = {}
+    for k, v in pairs:
+        if k in result:
+            raise ValueError("Duplicate JSON field")
+        result[k] = v
+    return result

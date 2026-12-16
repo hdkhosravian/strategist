@@ -1,4 +1,5 @@
 """Fixed local calculation roles. Never dispatch a caller-selected command."""
+from decimal import Decimal
 from hashlib import sha256
 import json
 
@@ -37,13 +38,19 @@ def validate(role, result):
         if (role == "treasurer" and result.keys() == {"unit", "floor_status", "shortfall", "closing"}
                 and result["unit"] == "rial" and type(result["closing"]) is int
                 and type(result["shortfall"]) is int and result["shortfall"] >= 0
-                and result["floor_status"] in ("covered", "breach", "incomplete")):
+                and result["floor_status"] in ("covered", "breach", "incomplete")
+                and (result["floor_status"] == "incomplete"
+                     or (result["floor_status"] == "breach") == (result["shortfall"] > 0))):
             return result
         if (role == "decision" and result.keys() == {"unit", "choice", "advantage"}
                 and len(text(result["unit"], "unit")) <= 32
                 and result["choice"] in ("now", "test", "tie")):
             value = result["advantage"]
-            if ((value is None and result["choice"] == "now")
-                    or (isinstance(value, str) and re.fullmatch(r"-?[0-9]+(?:[.][0-9]+)?", value))):
+            if value is None and result["choice"] == "now":
                 return result
+            if isinstance(value, str) and re.fullmatch(r"-?[0-9]+(?:[.][0-9]+)?", value):
+                advantage = Decimal(value)
+                expected = "test" if advantage > 0 else ("now" if advantage < 0 else "tie")
+                if result["choice"] == expected:
+                    return result
     raise ValueError("Invalid local reply")

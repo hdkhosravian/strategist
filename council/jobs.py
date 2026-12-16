@@ -4,7 +4,7 @@ import json
 from uuid import uuid4
 
 from . import roles
-from .policy import key, require_save
+from .policy import key, require_save, unique_pairs
 
 SLOTS = 3
 ACTIVE = ("leased", "dispatching", "acknowledged", "unknown")
@@ -184,7 +184,7 @@ def _verified(row, receipt):
             or (row["lease"] is not None and receipt["lease"] != row["lease"])
             or not row["created"] <= receipt["at"] < row["lease_until"]):
         raise ValueError("Mismatched local receipt")
-    return roles.validate(row["role"], json.loads(receipt["response"]))
+    return roles.validate(row["role"], json.loads(receipt["response"], object_pairs_hook=unique_pairs))
 
 
 def _reconcile(db, row, now):

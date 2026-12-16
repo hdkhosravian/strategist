@@ -15,16 +15,8 @@ from .intake import interview
 from .operations import calendar, capacity
 from .partnership import partnership
 from .sources import quote_review, report_growth
+from .policy import unique_pairs
 from .store import ledger
-
-
-def _unique_pairs(pairs):
-    result = {}
-    for k, v in pairs:
-        if k in result:
-            raise ValueError("Duplicate JSON field")
-        result[k] = v
-    return result
 
 
 def _advise(home, request):
@@ -59,7 +51,7 @@ def _preview(store, fields):
 
 
 def run(home, stream, *, advise=False):
-    request = json.load(stream, object_pairs_hook=_unique_pairs)
+    request = json.load(stream, object_pairs_hook=unique_pairs)
     if not isinstance(request, dict):
         raise ValueError("Provide one JSON object")
     if advise:
