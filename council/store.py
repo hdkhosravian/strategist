@@ -76,6 +76,14 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
                     raise ValueError("Refusing to initialize an unrelated database")
                 for statement in SCHEMA:
                     db.execute(statement)
+            if version == 1:
+                # user_version is not an application identifier. Only migrate
+                # the original journal definitions, leaving other files alone.
+                tables = db.execute("SELECT sql FROM sqlite_master WHERE type='table'")
+                actual = {" ".join(row[0].split()) for row in tables}
+                expected = {" ".join(sql.split()) for sql in SCHEMA if sql.startswith("CREATE TABLE")}
+                if not expected.issubset(actual):
+                    raise ValueError("Refusing to migrate an unrelated or modified database")
             if version in (0, 1):
                 db.execute(reader.SCHEMA)
                 db.execute("PRAGMA user_version=2")

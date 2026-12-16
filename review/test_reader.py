@@ -1,8 +1,11 @@
 """Owner-supervised, offline fixtures. No assertion of live access."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sqlite3
 import tempfile
+from threading import Barrier
 import unittest
 
 from council.store import ledger
@@ -53,6 +56,38 @@ class ReaderTests(unittest.TestCase):
             with ledger(self.home) as store:
                 self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 2)
         self.assertEqual(self.reader("request", **self.fields)["state"], "active")
+
+    def test_unrelated_version_one_database_is_unchanged(self):
+        elsewhere = self.home / "other"
+        folder = elsewhere / "private"
+        elsewhere.mkdir(mode=0o700)
+        folder.mkdir(mode=0o700)
+        path = folder / "council.sqlite3"
+        path.touch(mode=0o600)
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("CREATE TABLE cases (id TEXT)")
+            db.execute("PRAGMA user_version=1")
+        before = path.read_bytes()
+        with self.assertRaisesRegex(ValueError, "unrelated"), ledger(elsewhere):
+            pass
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_concurrent_acceptance_is_single_use(self):
+        capture = self.selection()
+        preview = self.reader("preview", capture=capture)
+        barrier = Barrier(2)
+
+        def accept():
+            barrier.wait(timeout=5)
+            try:
+                return self.reader("accept", confirm="accept-local",
+                                   digest=preview["digest"], capture=capture)["state"]
+            except ValueError:
+                return "refused"
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = [pool.submit(accept) for _ in range(2)]
+            self.assertCountEqual([future.result() for future in results], ["accepted", "refused"])
 
     def test_s083_no_search_results_or_credentials(self):
         for url in ("http://example.org/a", "https://a@example.org/", "https://example.org/?token=a",
