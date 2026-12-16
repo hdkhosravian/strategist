@@ -100,3 +100,129 @@ class Jobs(unittest.TestCase):
         last = self.enqueue(if_version=2)
         self.now += timedelta(minutes=20)
         self.assertEqual(self.claim(last)["state"], "expired")
+
+    def dispatch(self, **args):
+        job = self.enqueue(**args)
+        auth = dict(job_id=job, worker="a", lease=self.claim(job)["lease"])
+        self.job("dispatch", payload=args.get("payload", bid()), **auth)
+        return auth
+
+    def test_ack_and_receipt_are_not_answers(self):
+        from unittest.mock import patch
+        from council import roles
+        auth = self.dispatch()
+        job = auth["job_id"]
+        self.assertNotIn("result", self.job("ack", **auth))
+        self.assertEqual(self.job("reconcile", job_id=job)["state"], "acknowledged")
+        with patch.object(roles, "calculate", wraps=roles.calculate) as calculation:
+            for _ in range(2):
+                delivery = self.job("deliver", payload=bid(), **auth)
+                self.assertNotIn("result", delivery)
+                self.assertTrue(delivery["receipt"])
+            self.now += timedelta(seconds=61)
+            self.assertEqual(self.claim(job)["state"], "unknown")
+            result = self.job("reconcile", job_id=job)
+            self.assertEqual(result["state"], "completed")
+            self.assertEqual(result["result"], dict(unit="تومان", choice="test", advantage="35"))
+            self.assertEqual(result, self.job("reconcile", job_id=job))
+            self.assertEqual(calculation.call_count, 1)
+        self.assertEqual([e["state"] for e in result["events"]],
+                         ["queued", "leased", "dispatching", "acknowledged", "unknown", "completed"])
+
+    def test_ambiguous_dispatch_reserves_capacity_until_fenced(self):
+        auth = self.dispatch()
+        self.now += timedelta(seconds=60)
+        job = auth["job_id"]
+        self.assertEqual(self.claim(job)["state"], "unknown")
+        with self.assertRaises(ValueError):
+            self.enqueue(replaces=job)
+        for task in ("b", "c"):
+            self.assertIn("lease", self.claim(self.enqueue(task=task)))
+        fourth = self.enqueue(task="d")
+        self.assertEqual(self.claim(fourth)["state"], "queued")
+        self.assertEqual(self.job("reconcile", job_id=job)["state"], "queued")
+        self.assertIn("lease", self.claim(fourth))
+        self.job("cancel", job_id=fourth)
+        new = self.claim(job)
+        self.assertEqual(new["attempt"], 2)
+        self.job("dispatch", payload=bid(), **dict(auth, lease=new["lease"]))
+        with self.assertRaises(ValueError):
+            self.job("deliver", payload=bid(), **auth)
+
+    def test_reject_injected_result_wrong_role_input_or_identity(self):
+        auth = self.dispatch()
+        for change in (dict(payload=dict(bid(), prior="0.1")), dict(worker="b"),
+                       dict(lease="old"), dict(result="approve"), dict(route="remote"),
+                       dict(role="treasurer"), dict(spawn=True)):
+            with self.assertRaises(ValueError):
+                self.job("deliver", **{**auth, "payload": bid(), **change})
+        self.assertFalse(self.job("status", job_id=auth["job_id"])["receipt"])
+
+    def test_cancel_after_dispatch_fences_late_worker(self):
+        auth = self.dispatch()
+        job = auth["job_id"]
+        self.assertEqual(self.job("cancel", job_id=job)["state"], "unknown")
+        with self.assertRaises(ValueError):
+            self.job("deliver", payload=bid(), **auth)
+        self.assertEqual(self.job("reconcile", job_id=job)["state"], "cancelled")
+
+    def test_quarantine_cancelled_expired_and_obsolete_receipts(self):
+        for reason in ("cancelled", "expired", "stale"):
+            auth = self.dispatch(task=reason)
+            job = auth["job_id"]
+            self.job("deliver", **auth, payload=bid())
+            if reason == "cancelled":
+                self.job("cancel", job_id=job)
+            elif reason == "expired":
+                self.now += timedelta(minutes=20)
+            else:
+                self.edit()
+            result = self.job("reconcile", job_id=job)
+            self.assertEqual((result["state"], result["reason"]), ("quarantined", reason))
+            self.assertNotIn("result", result)
+
+    def test_old_accepted_result_and_forget(self):
+        auth = self.dispatch()
+        self.job("deliver", **auth, payload=bid())
+        self.job("reconcile", job_id=auth["job_id"])
+        self.edit()
+        old = self.job("status", job_id=auth["job_id"])
+        self.assertNotIn("result", old)
+        self.assertEqual(old["state"], "quarantined")
+        self.call(op="forget", case_id=self.case, if_version=2, confirm="delete-case")
+        with ledger(self.home) as store:
+            for table in ("jobs", "job_receipts", "job_events"):
+                self.assertEqual(store.db.execute("SELECT count(*) FROM "+table).fetchone()[0], 0)
+
+    def test_idle_status_does_not_repeat_recovery(self):
+        job = self.enqueue()
+        self.claim(job)
+        self.now += timedelta(seconds=60)
+        first = self.job("status", job_id=job)
+        self.assertEqual(first["state"], "queued")
+        self.assertEqual(first, self.job("status", job_id=job))
+
+    def test_cash_and_invalid_input(self):
+        cash = dict(op="cash", unit="toman", rials_per_toman=10, opening=9, floor=10,
+                    opening_at="2026-01-01T00:00Z", as_of="2026-01-01T00:00Z", obligations=[])
+        auth = self.dispatch(role="treasurer", payload=cash)
+        self.job("deliver", **auth, payload=cash)
+        answer = self.job("reconcile", job_id=auth["job_id"])["result"]
+        self.assertEqual(answer, dict(unit="rial", floor_status="breach", shortfall=10, closing=90))
+        invalid = dict(bid(), prior="1.1")
+        auth = self.dispatch(task="bad", payload=invalid)
+        failed = self.job("deliver", payload=invalid, **auth)
+        self.assertEqual(failed["state"], "failed")
+        self.assertFalse(failed["receipt"])
+        self.assertNotIn("result", failed)
+
+    def test_malformed_and_misrouted_receipts_are_quarantined(self):
+        for field in ("route", "attempt", "role", "worker", "lease", "digest", "response"):
+            auth = self.dispatch(task=field)
+            self.job("deliver", payload=bid(), **auth)
+            with ledger(self.home) as store:
+                store.db.execute("UPDATE job_receipts SET "+field+"=? WHERE job_id=?",
+                                 ("{}", auth["job_id"]))
+            result = self.job("reconcile", job_id=auth["job_id"])
+            self.assertEqual(result["state"], "quarantined")
+            self.assertNotIn("result", result)

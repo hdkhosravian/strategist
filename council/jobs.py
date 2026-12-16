@@ -1,5 +1,6 @@
 """Local work queue. Every operation runs under Ledger's BEGIN IMMEDIATE."""
 from datetime import datetime, timedelta
+import json
 from uuid import uuid4
 
 from . import roles
@@ -49,8 +50,10 @@ def _transition(db, job_id, now, state, reason=None):
     db.execute("UPDATE jobs SET state=?,reason=? WHERE id=?", (state, reason, job_id))
     db.execute("""INSERT INTO job_events(job_id,at,attempt,worker,state,reason)
                   SELECT id,?,attempt,worker,state,reason FROM jobs WHERE id=?""", (now, job_id))
+    if state == "queued":
+        db.execute("UPDATE jobs SET worker=NULL,lease_until=NULL WHERE id=?", (job_id,))
     if state not in ACTIVE:
-        db.execute("UPDATE jobs SET lease=NULL,lease_until=NULL WHERE id=?", (job_id,))
+        db.execute("UPDATE jobs SET lease=NULL WHERE id=?", (job_id,))
 
 
 def _refresh(db, now):
@@ -126,6 +129,87 @@ def _cancel(db, row, now):
     return {}
 
 
+def _authorize(row, worker, lease, states):
+    if (row["state"] not in states or row["worker"] != worker
+            or row["lease"] != lease or row["route"] != roles.ROUTE):
+        raise ValueError("Inactive attempt or mismatched worker")
+
+
+def _check_input(row, payload):
+    if roles.digest(row["role"], payload) != row["digest"]:
+        raise ValueError("Job input changed")
+
+
+def _dispatch(db, row, now, *, worker, lease, payload):
+    _authorize(row, worker, lease, ("leased",))
+    _check_input(row, payload)
+    _transition(db, row["id"], now, "dispatching")
+    return {}
+
+
+def _ack(db, row, now, *, worker, lease):
+    _authorize(row, worker, lease, ("dispatching", "acknowledged"))
+    if row["state"] == "dispatching":
+        _transition(db, row["id"], now, "acknowledged")
+    return {}
+
+
+def _receipt(db, row):
+    return db.execute("SELECT * FROM job_receipts WHERE job_id=?", (row["id"],)).fetchone()
+
+
+def _deliver(db, row, now, *, worker, lease, payload):
+    _authorize(row, worker, lease, ("dispatching", "acknowledged"))
+    _check_input(row, payload)
+    if _receipt(db, row):
+        return {}
+    # Only pure local functions are safe here. The calculation and durable
+    # receipt share a transaction. No payment or external I/O can escape it.
+    try:
+        result = roles.calculate(row["role"], payload)
+        response = json.dumps(result, sort_keys=True, allow_nan=False)
+    except (ValueError, TypeError, OverflowError):
+        _transition(db, row["id"], now, "failed", "invalid_calculation")
+        return {}
+    db.execute("""INSERT INTO job_receipts(job_id,attempt,worker,lease,role,route,digest,at,response)
+                  VALUES(?,?,?,?,?,?,?,?,?)""",
+               (row["id"], row["attempt"], worker, lease, row["role"], row["route"],
+                row["digest"], now, response))
+    return {}
+
+
+def _verified(row, receipt):
+    if (not receipt or receipt["route"] != roles.ROUTE
+            or any(receipt[k] != row[k] for k in ("attempt", "worker", "role", "route", "digest"))
+            or (row["lease"] is not None and receipt["lease"] != row["lease"])
+            or not row["created"] <= receipt["at"] < row["lease_until"]):
+        raise ValueError("Mismatched local receipt")
+    return roles.validate(row["role"], json.loads(receipt["response"]))
+
+
+def _reconcile(db, row, now):
+    if row["state"] not in ("dispatching", "acknowledged", "unknown"):
+        return {}
+    receipt = _receipt(db, row)
+    reason = row["reason"]
+    blocked = reason in ("cancelled", "stale", "expired")
+    if receipt:
+        try:
+            _verified(row, receipt)
+        except (ValueError, TypeError):
+            _transition(db, row["id"], now, "quarantined", "invalid_receipt")
+        else:
+            if blocked:
+                _transition(db, row["id"], now, "quarantined", reason)
+            else:
+                _transition(db, row["id"], now, "completed")
+    elif row["state"] == "unknown":
+        # The writer lock excludes concurrent delivery. Invalidate the token
+        # before requeueing. A remote provider would need its own lookup here.
+        _transition(db, row["id"], now, reason if blocked else "queued", "no_receipt")
+    return {}
+
+
 def _summary(row):
     public = {k: row[k] for k in row.keys() if k not in ("id", "lease")}
     return dict(public, job_id=row["id"])
@@ -148,7 +232,8 @@ def handle(db, case, now, *, action, job_id=None, **args):
         row = _enqueue(db, case, now, **args)
     else:
         row = _get(db, case, job_id)
-        handlers = {"claim": _claim, "cancel": _cancel}
+        handlers = {"claim": _claim, "cancel": _cancel, "dispatch": _dispatch,
+                    "ack": _ack, "deliver": _deliver, "reconcile": _reconcile}
         if action in handlers:
             extra = handlers[action](db, row, now, **args)
             row = _get(db, case, job_id)
@@ -156,4 +241,8 @@ def handle(db, case, now, *, action, job_id=None, **args):
             raise ValueError("Invalid job operation")
     events = db.execute("""SELECT at,attempt,worker,state,reason FROM job_events
                            WHERE job_id=? ORDER BY seq""", (row["id"],))
+    receipt = _receipt(db, row)
+    extra["receipt"] = receipt is not None
+    if row["state"] == "completed":
+        extra["result"] = _verified(row, receipt)
     return dict(_summary(row), events=[dict(event) for event in events], **extra)
