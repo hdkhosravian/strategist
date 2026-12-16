@@ -1,0 +1,18 @@
+{
+  "baseline": "7b9ed842b32629b4133109c8243cd9c2be31a852",
+  "hermes": "3158e0779add50282a6fa69e16e4eb2a26a9a623",
+  "archive_sha256": "d7ce88c950f5c97944fdbe6f6032a43c5721103c1f3fc6734af7a91b308a60a8",
+  "files": {
+    "briefs.jsonl": "e2694b6969ccecb73bf123e69bca299756efb70c329baf35ac9b94d9b75c7c3e",
+    "cases.jsonl": "7730eb6b44db01b398f53be4d8702fb21a66c57a1a70e43ec5ecaa626e4390cd",
+    "ratings.jsonl": "637aa11d148e2c25a14c4dfe9e8015cb4d2e94ef7aa8414d2ef90ded6c174a7c"
+  },
+  "cases": 100,
+  "classification": {
+    "K": 10,
+    "P": 26,
+    "T": 12,
+    "B": 52
+  },
+  "live_runs": 0
+}
