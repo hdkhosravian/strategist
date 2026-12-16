@@ -6,6 +6,21 @@ The [launcher](../strategist.py) installs a dedicated Hermes home with [configur
 
 The design must support discovery before a specific choice exists. Start with a current incident, competing explanations and one alternative that changes the mechanism. Record what moves off the owner's calendar and which constraints belong to other commitments. The [hiring illustration](opportunities.md) shows why the proposed solution can change before any options are ranked.
 
+## Verified implementation checkpoints
+
+Before resuming, follow [the recovery prompt](continue.md) and check the remote branches for newer revisions. The [engineering plan](plan/Strategist-Plan.md) describes the target. Its coverage labels refer to the original baseline.
+
+| Revision | Observed behavior | Boundary |
+|---|---|---|
+| [5edadaa](https://github.com/hdkhosravian/strategist/commit/5edadaa5c77ba07e655a2803faaf02782723bdb6) on main | The foundation passed 55 offline tests with Hermes installed after review and merge. Expiry rejects malformed offsets. A future correction changes a lesson at the appropriate time. | Cross-case recall needs authorized matching tags. The provider handoff was tested without live inference. |
+| [785976a](https://github.com/hdkhosravian/strategist/commit/785976a0cbcd0c8a2e85f0c8e75d5bbbef6ec0bb) | The [evidence check](evidence.md) preserves conflicting excerpts, groups declared origins and filters ineligible material. | Source identity, coverage, scope and stance are supplied by the caller. No page was fetched. |
+| [23c1d8c](https://github.com/hdkhosravian/strategist/commit/23c1d8c32985255729617b851924f4ede2e2a691) | The [cash replay](cash.md) reproduces the S001 floor breach and revised advance. | Each movement is supplied explicitly. Link advances to the same obligation. |
+| [fb84f12](https://github.com/hdkhosravian/strategist/commit/fb84f12986340c3089e760e63f550bc8cb971fdd) | The [offline example](../examples/local_case.py) replays a bilingual dispute, cash timing and correction across fresh processes. | The objection, action, outcomes and counterexample are scripted. Genuine independent review is outstanding. |
+
+The last three checkpoints were developed on `feature/evidence-checks` from `5edadaa`. At the example checkpoint, 65 tests passed with the Hermes interpreter. Python 3.10 and 3.12 each skipped one Hermes-specific check. The archive validator checked 100 cases with zero live runs.
+
+**Next acceptance check.** Exercise the remaining numerical cases starting with S002. Compute the best feasible action for each test result, charge both the test and waiting costs, and confirm the preferred policy changes when delay rises. Keep solution keys out of adviser inputs. For research, start with offline fixtures for S082–S085 before testing an authorized browser. Require evidence of what was actually read. Keep these tests separate from claims about answer quality. The earlier phase still needs semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
+
 ## Start with the smallest comparison
 
 Use the [case](case.md) and [eight development exercises](../review/exercises.md) to learn the procedure. Keep them out of the blind comparison. Bring one real decision and the answer that disappointed you. Save the original privately. Give a strong single assistant and the [council](../skills/strategy-council/SKILL.md) the same starting facts, permitted sources, time and overall resource allowance. Hide authorship and evaluate decision quality before style. A surprising claim with no support counts against the system.
