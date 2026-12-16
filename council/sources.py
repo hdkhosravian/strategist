@@ -2,7 +2,7 @@
 from fractions import Fraction
 
 from .analysis import _exact, _label
-from .policy import text
+from .policy import key, text, timestamp
 
 
 def _fields(record, required):
@@ -56,3 +56,65 @@ def report_growth(request):
         growth = _exact(100 * Fraction(continuing["current"] - continuing["prior"], continuing["prior"]))
     return dict(source=request, continuing=continuing, growth_percent=growth,
                 gaps=gaps, verified=False, origin="declared")
+
+
+def _order(record):
+    key(record["scope"], "scope")
+    text(record["unit"], "unit")
+    if record["cohort"] not in ("public", "member"):
+        raise ValueError("Choose public or member terms")
+    if type(record["quantity"]) is not int or record["quantity"] <= 0:
+        raise ValueError("Use a positive whole quantity")
+
+
+def quote_review(request):
+    """Check declared terms at purchase time. Do not rank unlike offers."""
+    match = {"scope", "cohort", "unit", "quantity"}
+    costs = ("unit_price", "tax", "delivery", "fees")
+    dates = ("observed", "valid_from", "expires")
+    _fields(request, match | {"op", "as_of", "purchase_at", "offers"})
+    _order(request)
+    cutoff, purchase = timestamp(request["as_of"]), timestamp(request["purchase_at"])
+    if purchase < cutoff or not isinstance(request["offers"], list):
+        raise ValueError("Supply offers and a purchase at or after the decision time")
+    eligible, excluded, expired = {}, {}, {}
+    for offer in request["offers"]:
+        _fields(offer, match | set(costs) | set(dates) | {"id", "kind", "terms"})
+        _order(offer)
+        ref = key(offer["id"], "offer")
+        if ref in eligible or ref in excluded:
+            raise ValueError("Duplicate offer")
+        if offer["kind"] not in ("signed_quote", "checkout", "screenshot", "listing"):
+            raise ValueError("Unknown source of terms")
+        if offer["terms"] not in ("confirmed", "withdrawn", "unknown"):
+            raise ValueError("Declare the current status of the terms")
+        reasons = sorted(k for k in match if offer[k] != request[k])
+        if offer["kind"] not in ("signed_quote", "checkout"):
+            reasons.append("kind")
+        if offer["terms"] != "confirmed":
+            reasons.append("terms")
+        times = {k: timestamp(offer[k]) if offer[k] is not None else None for k in dates}
+        if times["observed"] is None or times["observed"] > cutoff:
+            reasons.append("observed")
+        if times["valid_from"] is None or times["valid_from"] > purchase:
+            reasons.append("valid_from")
+        if times["expires"] is None or times["expires"] <= purchase:
+            reasons.append("expires")
+        if times["valid_from"] and times["expires"] and times["valid_from"] >= times["expires"]:
+            raise ValueError("Invalid offer validity interval")
+        for field in costs:
+            if offer[field] is None:
+                reasons.append(field)
+            elif type(offer[field]) is not int or offer[field] < 0:
+                raise ValueError("Use whole nonnegative costs or null for unknowns")
+        if reasons:
+            excluded[ref] = reasons
+        if not reasons or (reasons == ["expires"] and times["expires"] is not None):
+            total = offer["quantity"] * offer["unit_price"] + sum(offer[k] for k in costs[1:])
+            if reasons:
+                expired[ref] = total
+            else:
+                eligible[ref] = total
+    return dict(unit=request["unit"], cohort=request["cohort"], purchase_at=purchase,
+                eligible=eligible, excluded=excluded, expired_reference_only=expired,
+                request_fresh_terms=not eligible, origin="declared", verified=False)
