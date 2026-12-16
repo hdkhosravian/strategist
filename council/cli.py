@@ -8,6 +8,7 @@ import subprocess
 import sqlite3
 
 from .brief import prepare
+from .evidence import assess
 from .intake import interview
 from .store import ledger
 
@@ -67,6 +68,8 @@ def run(home, stream, *, advise=False):
         if request.keys() - {"op", "language", "choice"}:
             raise ValueError("Unexpected interview fields")
         result = interview(request.get("language"), request.get("choice"))
+    elif request.get("op") == "evidence":
+        result = assess(request)
     else:
         try:
             with ledger(home) as store:
