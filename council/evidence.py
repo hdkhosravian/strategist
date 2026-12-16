@@ -1,4 +1,7 @@
 """Offline inspection of declared source links. No retrieval or inference."""
+import unicodedata
+from urllib.parse import urlsplit
+
 from .policy import key, text, timestamp
 
 
@@ -6,6 +9,19 @@ _MATCH = {"scope", "jurisdiction", "period", "stage", "unit"}
 _REQUEST = _MATCH | {"op", "claim", "as_of", "sources"}
 _SOURCE = _MATCH | {"id", "family", "issuer", "document", "locator", "excerpt",
                     "limitations", "published", "observed", "retrieved", "coverage", "stance"}
+
+
+def _document_identity(document):
+    """Compare common aliases without rewriting the original citation."""
+    name = unicodedata.normalize("NFC", document.strip())
+    if not name.lower().startswith(("http://", "https://")):
+        return name
+    url = urlsplit(name)
+    if not url.hostname or url.username is not None or any(c.isspace() for c in name):
+        raise ValueError("Use a document URL without credentials or a private record ID")
+    default_port = 443 if url.scheme == "https" else 80
+    port = default_port if url.port is None else url.port
+    return url.scheme, url.hostname, port, url.path or "/", url.query
 
 
 def _validate(record, required, optional=()):
@@ -51,7 +67,8 @@ def assess(request):
         ids.add(ref)
         for field in ("issuer", "document", "locator", "excerpt", "limitations"):
             text(source[field], field)
-        if documents.setdefault(source["document"], family) != family:
+        identity = _document_identity(source["document"])
+        if documents.setdefault(identity, family) != family:
             raise ValueError("Conflicting origin families for one document")
         if source["stance"] not in ("supports", "contradicts"):
             raise ValueError("Unknown stance")

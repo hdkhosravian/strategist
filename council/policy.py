@@ -5,7 +5,10 @@ import unicodedata
 
 
 def text(value, field):
-    if not isinstance(value, str) or not value.strip() or "\0" in value:
+    # Format marks such as Persian half-spaces are legitimate inside a word.
+    # They cannot stand on their own as a claim, quotation or source locator.
+    if (not isinstance(value, str) or "\0" in value or re.search(r"[\ud800-\udfff]", value)
+            or not any(unicodedata.category(c)[0] in "LNPS" for c in value)):
         raise ValueError(f"{field} must be nonempty text")
     return value
 

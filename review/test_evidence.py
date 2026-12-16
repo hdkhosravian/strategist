@@ -32,6 +32,31 @@ def check(*sources, **changes):
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_invisible_provenance_cannot_support_a_claim(self):
+        for field in ("issuer", "document", "locator", "excerpt", "limitations", "period"):
+            for value in (" \u200c\u200f", "\u200b", "\ufeff", "\ud800"):
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    check(source(**{field: value}))
+        original = "صورت\u200cحساب ۱۲"
+        self.assertEqual(check(source(excerpt=original))["sources"][0]["excerpt"], original)
+
+    def test_document_aliases_cannot_claim_independent_origins(self):
+        for first, second in (
+            ("private-42", " private-42 "),
+            ("café", "cafe\u0301"),
+            ("HTTPS://Example.org/Doc#page=1", "https://example.org/Doc#page=2"),
+        ):
+            with self.subTest(first=first), self.assertRaises(ValueError):
+                check(source(document=first), source("b", family="other", document=second))
+        # A query may select an entirely different report.
+        docs = [source(document="https://example.org/r?id=1"),
+                source("b", family="other", document="https://example.org/r?id=2")]
+        self.assertEqual(len(check(*docs)["families"]), 2)
+        for invalid in ("https:///missing-host", "https://name@example.org/doc",
+                        "https://example.org:99999/doc", "https://example.org/a b"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                check(source(document=invalid))
+
     def test_syndication_and_minority_survive_reordering(self):
         a = source()
         b = source("b", document="paper", issuer="Other", excerpt="Paid")
