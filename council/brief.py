@@ -15,6 +15,10 @@ INSTRUCTIONS = (
 )
 
 
+class UnavailableSelection(ValueError):
+    """The brief expired or a selected note is no longer available."""
+
+
 def prepare(store, *, case_id, question, note_ids, provider, model, expires_at, mechanisms=None):
     """Build only from currently visible notes. Do not emit identifiers or source labels."""
     view = store.execute(dict(op="recall", case_id=case_id, mechanisms=mechanisms))
@@ -38,13 +42,13 @@ def project(view, *, question, note_ids, provider, model, expires_at):
 
     expiry = timestamp(expires_at)
     if expiry <= view["known_at"]:
-        raise ValueError("Expired brief")
+        raise UnavailableSelection("Expired brief")
     available = {note["note_id"]: note for note in view["notes"]}
     selected = []
     versions = []
     for note_id in note_ids:
         if note_id not in available:
-            raise ValueError("Selection contains an unavailable note. Review current permissions.")
+            raise UnavailableSelection("Selection contains an unavailable note. Review current permissions.")
         note = available[note_id]
         selected.append({k: note[k] for k in ("kind", "body", "exception", "status")
                          if note.get(k) is not None})

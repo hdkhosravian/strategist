@@ -372,6 +372,47 @@ class ReviewedSimulation(SimulationCase):
         self.assertEqual(state["budget"]["spent_calls"], 1)
         self.assertNotIn("prompt", state)
 
+    def test_observed_review_expiry_fences_dispatch_after_clock_rollback(self):
+        self.now += timedelta(seconds=50)
+        with self.assertRaises(ValueError):
+            self.send(selection=self.selection)
+        self.now -= timedelta(seconds=1)
+        with self.assertRaises(ValueError):
+            self.send(selection=self.selection)
+        status = self.sim("status", case_id=self.case, task_id=self.task)
+        self.assertEqual(status["task"]["state"], "cancelled")
+        self.assertEqual(status["budget"]["reserved_calls"], 0)
+        self.assertEqual(status["budget"]["spent_calls"], 0)
+        self.assertNotIn("attempt", status)
+
+    def test_unbound_refusal_cannot_release_reserved_or_dispatched_work(self):
+        expired = dict(self.selection, expires_at=self.now.isoformat())
+        for fields in (dict(confirm=False), dict(route="sim-retry"), dict(digest="0"*64)):
+            with self.assertRaises(ValueError):
+                self.sim("dispatch", case_id=self.case, task_id=self.task, selection=expired,
+                         **{**self.route, "scenario": "delivered", "confirm": "simulate-dispatch", **fields})
+        self.send(selection=self.selection)
+        with self.assertRaises(ValueError):
+            self.send(selection=expired)
+        status = self.sim("status", case_id=self.case, task_id=self.task)
+        self.assertEqual(status["task"]["state"], "unknown")
+        self.assertEqual(status["budget"]["reserved_calls"], 1)
+
+    def test_observed_source_expiry_fences_a_still_current_brief(self):
+        later = (self.now + timedelta(seconds=80)).isoformat()
+        selection = dict(self.selection, expires_at=later)
+        preview = self.sim("preview", case_id=self.case, task="later", selection=selection)
+        route = dict(route="sim-reviewed", digest=preview["digest"])
+        task = self.reserve("later", **route)
+        self.now += timedelta(seconds=50)
+        for seconds in (0, 1):
+            self.now -= timedelta(seconds=seconds)
+            with self.subTest(seconds=seconds), self.assertRaises(ValueError):
+                self.sim("dispatch", case_id=self.case, task_id=task["id"], scenario="delivered",
+                         confirm="simulate-dispatch", selection=selection, **route)
+        # The failed request cannot cancel another task.
+        self.assertEqual(self.sim("status")["budget"]["reserved_calls"], 1)
+
     def test_expired_selection_after_dispatch_cannot_be_accepted(self):
         self.publish()
         self.now += timedelta(seconds=50)

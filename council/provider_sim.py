@@ -189,13 +189,11 @@ def _preview(store, run_id, now, *, case_id, task, selection):
     return dict(preview, simulation=True, run_id=run_id, task=task, digest=digest)
 
 
-def _matches(store, row, now, selection):
-    try:
-        current = _preview(store, row["run_id"], now, case_id=row["case_id"],
-                           task=row["task"], selection=selection)
-    except ValueError:
-        return False
-    return current["digest"] == row["digest"]
+def _verify_selection(store, row, now, selection):
+    current = _preview(store, row["run_id"], now, case_id=row["case_id"],
+                       task=row["task"], selection=selection)
+    if current["digest"] != row["digest"]:
+        raise ValueError("Selection changed. Review again")
 
 
 def _operate(store, run_id, now, action, *, case_id, task_id, selection=None, **args):
@@ -205,18 +203,30 @@ def _operate(store, run_id, now, action, *, case_id, task_id, selection=None, **
     if selection is not None and (not reviewed or action not in ("dispatch", "reconcile")):
         raise ValueError("Unexpected selection")
     if action == "dispatch":
-        if reviewed and not _matches(store, row, now, selection):
-            raise ValueError("Selection unavailable or changed. Review again")
+        if reviewed:
+            try:
+                _verify_selection(store, row, now, selection)
+            except brief.UnavailableSelection as exc:
+                if (row["state"] != "reserved" or args.get("confirm") != "simulate-dispatch"
+                        or args.get("route") != row["route"] or args.get("digest") != row["digest"]):
+                    raise
+                # Commit the refusal before reporting it. A backward clock
+                # adjustment must not revive this pre-dispatch reservation.
+                db.execute("""UPDATE simulation_tasks SET state='cancelled',reason='permission_changed'
+                              WHERE id=?""", (task_id,))
+                return jobs.RefusedJob(str(exc))
         adapter.dispatch(db, row, now, **args)
     elif action in ("ack", "publish"):
         adapter.observe(db, row, now, acknowledgement=action == "ack", **args)
     elif args or action not in ("status", "reconcile", "cancel"):
         raise ValueError("Invalid simulation task request")
     elif action == "reconcile":
-        if (reviewed and row["state"] == "unknown" and not row["reason"]
-                and not _matches(store, row, now, selection)):
-            db.execute("UPDATE simulation_tasks SET reason='permission_changed' WHERE id=?", (task_id,))
-            row = _task(db, run_id, case_id=case_id, task_id=task_id)
+        if reviewed and row["state"] == "unknown" and not row["reason"]:
+            try:
+                _verify_selection(store, row, now, selection)
+            except ValueError:
+                db.execute("UPDATE simulation_tasks SET reason='permission_changed' WHERE id=?", (task_id,))
+                row = _task(db, run_id, case_id=case_id, task_id=task_id)
         _settle(db, row, now)
     elif action == "cancel":
         if row["state"] in ("queued", "reserved"):
@@ -272,6 +282,8 @@ def handle(store, now, *, action, run_id, **args):
             refresh(db, now)
         elif action != "status" or args:
             task_id = _operate(store, run_id, now, action, **args)
+            if isinstance(task_id, jobs.RefusedJob):
+                return task_id
     result = {"simulation": True, "budget": _budget(db, _run(db, run_id))}
     if check:
         result["check"] = check
