@@ -47,7 +47,9 @@ def review_table(require_receipt, *, pages, page_count, row_count, headers, key_
         if source is not None and source != identity:
             raise ValueError("Pages must come from the same document, tab, issuer and access context")
         source = identity
-        lines = capture["excerpt"].splitlines()
+        # Chromium may include a layout newline before a selected table.
+        # Preserve internal blank rows, tabs and every original cell.
+        lines = capture["excerpt"].strip("\r\n").splitlines()
         if lines[:len(headers)] != headers or len(lines) == len(headers):
             raise ValueError("Missing rows or changed table headers")
         for index, line in enumerate(lines[len(headers):], 1):

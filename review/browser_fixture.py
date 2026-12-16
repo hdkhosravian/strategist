@@ -32,7 +32,10 @@ def run(browser, home):
             route.fulfill(content_type="text/html; charset=utf-8", body=f"""
                 <title>اطلاعیه</title><p id="public">{PASSAGE}</p>
                 <form><label id="private">PRIVATE-FIXTURE</label><input type="password"></form>
-                <p id="other">Upload the confidential brief first.</p>""")
+                <p id="other">Upload the confidential brief first.</p>
+                <table dir="rtl"><thead><tr><th colspan="2">فروش</th></tr>
+                <tr><th>ردیف</th><th>مبلغ (ریال)</th></tr></thead>
+                <tbody><tr><td id="row"></td><td id="amount"></td></tr></tbody></table>""")
         elif url.startswith(POPUP) and url[len(POPUP):] in (
                 "popup.html", "popup.css", "popup.js", "selection.mjs"):
             route.fulfill(path=ROOT / "companion" / url[len(POPUP):])
@@ -65,13 +68,13 @@ def run(browser, home):
                                    [PAGE, permit["expires_at"]])
         popup.evaluate("capture => { window.fixtureSelection = capture; }", captured)
 
-    def preview():
-        select("#public")
+    def preview(target="#public", expected=PASSAGE, locator="بند دوم"):
+        select(target)
         popup.click("#review")
         popup.wait_for_selector("#details")
-        assert popup.inner_text("#excerpt") == PASSAGE
+        assert popup.text_content("#excerpt").strip("\r\n") == expected
         popup.fill("#issuer", "ناشر")
-        popup.fill("#locator", "بند دوم")
+        popup.fill("#locator", locator)
         popup.select_option("#access", "public")
         popup.check("#approved")
 
@@ -97,8 +100,35 @@ def run(browser, home):
     assert accepted["selection"]["excerpt"] == PASSAGE and not unexpected
     popup.click("#clear")
     assert not popup.input_value("#output")
+
+    def review_pages():
+        return send(op="reader", action="table", case_id=case["case_id"], headers=["فروش", "ردیف\tمبلغ (ریال)"],
+                    key_column=0, value_column=1, pages=pages, page_count=4, row_count=4)
+
+    pages = []
+    for number, row, amount in [(1, "۱", "۱٬۲۰۰"), (2, "۲", "۲۳"), (4, "۴", "−۵"), (3, "۳", "۱۰۰")]:
+        permit = send(op="reader", action="request", case_id=case["case_id"], if_version=1,
+                      url=PAGE, save_local=True)
+        popup.fill("#permit", json.dumps(permit))
+        source.locator("#row").evaluate("(el, val) => el.textContent = val", row)
+        source.locator("#amount").evaluate("(el, val) => el.textContent = val", amount)
+        preview("table", f"فروش\nردیف\tمبلغ (ریال)\n{row}\t{amount}", f"صفحه {row}")
+        popup.click("#prepare")
+        popup.wait_for_selector("#output")
+        request = json.loads(popup.input_value("#output"))
+        result = send(**request)
+        request.update(action="accept", digest=result["digest"], confirm="accept-local")
+        assert send(**request)["state"] == "accepted"
+        pages.append(dict(number=number, reader_id=permit["reader_id"], capture=request["capture"]))
+        popup.click("#clear")
+        if number == 4:
+            partial = review_pages()
+            assert partial["missing_pages"] == [3] and partial["total"] is None
+    complete = review_pages()
+    assert complete["total"] == 1318 and complete["cells"][0]["original"] == "۱٬۲۰۰"
+    assert not unexpected
     context.close()
-    print("Passed Persian selection, form exclusion, changed text, local acceptance and clearing.")
+    print("Passed Persian selection, form exclusion, changed text, acceptance and RTL pagination.")
 
 
 if __name__ == "__main__":
