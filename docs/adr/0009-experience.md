@@ -5,3 +5,7 @@ PR 08 extends ADRs 0005–0008 for one trusted local operator. The original cond
 Use the existing lineage graph and re-evaluate current permission before deriving a review. Avoid copying documents or history to a new search service. Recompute on demand inside a journal transaction. One incident can yield a scoped question or a redacted regression. No automated promotion, model training, external dispatch or scheduler follows.
 
 Use a disposable copy for upgrades. Older launchers do not understand new recovery markers. Stop new writes and keep the latest paired files with a compatible reader to roll back. Restoring both files together defeats the protection. Already delivered copies, external backups and undisclosed source relationships remain outside this control.
+
+## Dated settlement · schema 16
+
+A global overwrite would lose the basis of past decisions. Save append-only contract plans and notice corrections against reviewed, immutable evidence. Recompute the screen for every registered plan at the requested knowledge date. Distinguish applicability at acceptance from the time of recording. Suppress generic settlement advice and its tracked descendants during a regime change. Use the individual screen for exceptions. Keep a version marker outside the database. Lost entries block review and reuse. Erasure clears the linked payload and retains a gap marker until case deletion. This prevents a deleted exception or restriction silently turning into the old policy.

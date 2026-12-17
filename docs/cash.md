@@ -30,3 +30,19 @@ All returned amounts are **rials**. The first breach is rent, with a projected s
 - The timeline orders events by UTC time and places payments before receipts in a tie. The minimum includes opening cash. The first breach is the first event below the floor, or `opening` if already below it. A zero shortfall covers only the supplied movements.
 - Check `floor_status` before using the numbers. Any unscheduled remainder makes the status `incomplete`, even if scheduled cash shows zero shortfall. `unscheduled_outflows` totals the undated payments in rials without offsetting them against undated income. A fully dated scenario returns `breach` or `covered`. Future receipts still depend on the stated assumptions.
 - This calculation cannot confirm settlements, detect the same obligation under different IDs, infer holidays or select a suitable denomination. Check original evidence and rerun alternative dates separately.
+
+## Dated settlement review · S028
+
+Use `strategist.py case` with an initialized private home. First admit each local contract or notice as a distinct [tracked observation](lineage.md) tagged `settlement`. Use aliases and the current lock. The first successful plan or notice upgrades to schema 16. The following synthetic requests illustrate the fields. Update the version after each admission and write.
+
+```json
+{"op":"settlement","action":"plan","case_id":"CASE","if_version":3,"save_local":true,"confirm":"review-contract","source_id":"contract-A","group":"retail","contract":"A","accepted_at":"2026-12-03T12:00Z","payable_at":"2026-12-06T15:00Z","unit":"toman","opening":12,"incoming":20,"payment":15,"floor":5,"rials_per_toman":10}
+```
+
+```json
+{"op":"settlement","action":"notice","case_id":"CASE","if_version":6,"save_local":true,"confirm":"approve-notice","source_id":"terms-B","group":"retail","effective":"2026-12-02T00:00Z","until":"2027-01-01T00:00Z","grandfathered":["B"],"calendar":{"2026-12-03":true,"2026-12-04":false,"2026-12-05":false,"2026-12-06":true,"2026-12-07":false,"2026-12-08":true,"2026-12-09":true,"2026-12-10":true},"cutoff_hour":12}
+```
+
+Read with `{"op":"settlement","action":"review","case_id":"CASE"}`. Add `known_at` to reproduce an earlier projection. Corrections use fresh evidence and `replaces` naming the prior source in the same scope. Dates use UTC. Supply a business calendar translated to this convention. A closed date or acceptance at or after cutoff rolls processing to the next open day. Three open days after processing, at the same UTC time, replace 24 elapsed hours. Applicability uses the acceptance instant in the half-open notice window. Unlisted calendar days, null exception lists or conflicting results hold the exposed plan. An explicitly grandfathered contract keeps 24 hours.
+
+These are isolated projections from each declared opening balance, never proof of settlement or a pooled liquidity assessment. Each plan compares one receipt and payment. Generic settlement lessons and derived recommendations are suspended during the notice or a pending affected payment. The owner can inspect historical notes. Withdrawal still takes precedence. Erasing a dependency removes its structured payload and blocks the incomplete register. Rebuild independently in a new case or recover the current authorized journal for lost writes.

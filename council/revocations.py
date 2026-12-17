@@ -62,7 +62,7 @@ def _apply(db, event):
             db.execute("UPDATE simulation_runs SET state='stopped' WHERE state='open'")
             provider_sim.refresh(db, event["recorded"])
         return
-    if action in ("weekly-check", "forecast-check"):
+    if action in ("weekly-check", "forecast-check", "settlement-check"):
         # The corresponding handler compares the last protected revision before every use.
         return
     if not db.execute("SELECT 1 FROM cases WHERE id=?", (case,)).fetchone():
@@ -138,6 +138,8 @@ def counts(db, case):
     totals = dict(notes=count("SELECT count(*) FROM notes WHERE case_id=?"),
                   revisions=count("""SELECT count(*) FROM revisions r JOIN notes n
                                       ON n.id=r.note_id WHERE n.case_id=?"""))
+    if _exists(db, "main", "settlement_entries"):
+        totals["settlements"] = count("SELECT count(*) FROM settlement_entries WHERE case_id=?")
     if _exists(db, "main", "forecasts"):
         for table in ("forecast_cohorts", "forecasts", "forecast_records"):
             totals[table] = count("SELECT count(*) FROM " + table + " WHERE case_id=?")
