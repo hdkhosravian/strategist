@@ -186,3 +186,59 @@ class Outcomes(unittest.TestCase):
         self.now -= timedelta(days=1)
         with self.assertRaises(ValueError):
             self.status()
+
+    def test_s025_delayed_credit_recomputes_matched_baseline(self):
+        rows = [self.event(str(i), due=5 if i < 6 else 10) for i in range(10)]
+        for row in rows[6:]:
+            row["baseline"]["probability"] = "0.8"
+        self.freeze(events=rows)
+        self.now += timedelta(days=1)
+        for i in range(10):
+            self.act(event=str(i))
+        self.now += timedelta(days=4)
+        for i in range(6):
+            self.resolve(event=str(i))
+        cutoff = self.at()
+        early = self.forecast("report")
+        self.assertEqual((early["total"], early["eligible"], early["coverage"]), (10, 6, "0.6"))
+        self.assertEqual(early["states"]["pending"], 4)
+        self.assertEqual(early["paired"], dict(count=6, forecast="0.09", baseline="0.25"))
+        self.assertTrue(early["delay_bias_possible"])
+        self.now += timedelta(days=6)
+        for i in (6, 7):
+            self.resolve(event=str(i), occurred=False)
+        late = self.forecast("report")
+        self.assertEqual(late["coverage"], "0.8")
+        self.assertEqual(late["paired"], dict(count=8, forecast="0.19", baseline="0.3475"))
+        self.assertEqual(late["states"]["overdue"], 2)
+        self.assertEqual(late["late_reports"], 2)
+        self.assertEqual(self.forecast("report", known_at=cutoff), early)
+        with self.assertRaises(ValueError):
+            self.forecast("report", events=["0"])
+
+    def test_unmatched_and_excluded_results_cannot_improve_paired_score(self):
+        events = [self.event(str(i), due=2) for i in range(5)]
+        del events[0]["baseline"]
+        self.freeze(events=events)
+        empty = self.forecast("report")
+        self.assertEqual(empty["paired"], dict(count=0, forecast=None, baseline=None))
+        self.assertIsNone(empty["mean_loss"])
+        self.now += timedelta(days=1)
+        for i in range(5):
+            self.act(event=str(i), actual="doubled" if i == 2 else "unchanged")
+        self.now += timedelta(days=1)
+        for i in range(3):
+            self.resolve(event=str(i), occurred=i != 1)
+        self.forecast("censor", event="3", if_revision=1, reason="unobservable")
+        self.forecast("withdraw", event="4", if_revision=1, reason="duplicate")
+        result = self.forecast("report")
+        self.assertEqual(result["mean_loss"], "0.29")
+        self.assertEqual(result["paired"], dict(count=1, forecast="0.49", baseline="0.25"))
+        self.assertEqual(result["missing_baseline"], 1)
+        self.assertEqual(result["coverage"], "0.4")
+        for state in ("withdrawn", "censored", "inapplicable"):
+            self.assertEqual(result["states"][state], 1)
+        self.assertEqual(sum(result["states"].values()), 5)
+        self.assertEqual(result["origin"], "synthetic")
+        with self.assertRaises(ValueError):
+            self.forecast("report", case_id=self.create())

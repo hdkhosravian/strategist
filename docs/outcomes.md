@@ -55,3 +55,22 @@ In this example the renewal is retained, but doubled support makes the unchanged
 - To mark observation impossible, send `censor` with a `reason` alias in place of outcome fields. Supply a correction reference if replacing an observation. Recovered evidence can replace censoring with an explicit correction.
 - To permanently exclude an invalid forecast, use `withdraw` with a reason alias. Keep the case ID, event, cohort, save flag and version fields on all writes.
 - Supply an optional `known_at` timestamp to status to reconstruct eligibility using only records entered through that time. History shows all revisions. A journal clock behind a recorded update blocks use until corrected.
+
+## Compare a whole cohort · S025
+
+```json
+{"op":"forecast","action":"report","case_id":"CASE_ID","cohort":"renewals"}
+```
+
+The report accepts an optional `known_at` cutoff. All frozen events remain in the denominator, including withdrawn and inapplicable forecasts. The event list shows each deadline, state, revision and eligible loss at the cutoff. The report never substitutes zero loss for missing data.
+
+| Field | Interpretation |
+|---|---|
+| `coverage` | Eligible resolved events divided by all registered events |
+| `mean_loss` | Mean Brier loss for every eligible event |
+| `paired` | Count and mean losses on the identical eligible subset with a preselected baseline |
+| `missing_baseline` | Eligible events omitted from that comparison |
+| `late_reports` | Eligible events whose current resolution was entered after the deadline |
+| `delay_bias_possible` | Pending, overdue or censored events might differ from resolved cases |
+
+Means with no eligible observations are null. Values are exact decimal strings or fractions. Use the paired means for comparison. Early coverage can overrepresent quick successes. This flag cannot measure the direction of that bias. Compare cohorts with similar horizons and rules. No result establishes causality or proves a procedure should be promoted.

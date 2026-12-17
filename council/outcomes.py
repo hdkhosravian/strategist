@@ -1,4 +1,6 @@
 """Private conditional event forecasts. No inference, scheduling or recall."""
+from fractions import Fraction
+from itertools import groupby
 import json
 
 from .analysis import _exact, _number
@@ -73,6 +75,11 @@ def _freeze(db, scope, now, version, *, population, rule, origin, events):
     return dict(case_id=scope[0], cohort=scope[1], version=version, frozen=now, count=len(events))
 
 
+def _unpack(row):
+    return dict(json.loads(row["record"], object_pairs_hook=unique_pairs),
+                revision=row["revision"], recorded=row["recorded"])
+
+
 def _history(db, scope, event):
     row = db.execute("""SELECT forecast FROM forecasts
                         WHERE case_id=? AND cohort=? AND event=?""", (*scope, key(event, "event"))).fetchone()
@@ -80,8 +87,7 @@ def _history(db, scope, event):
         raise ValueError("Unknown event for this cohort")
     rows = db.execute("""SELECT revision,recorded,record FROM forecast_records
                          WHERE case_id=? AND event=? ORDER BY revision""", (scope[0], event))
-    records = [dict(json.loads(r["record"], object_pairs_hook=unique_pairs),
-                    revision=r["revision"], recorded=r["recorded"]) for r in rows]
+    records = [_unpack(r) for r in rows]
     return dict(forecast=json.loads(row["forecast"], object_pairs_hook=unique_pairs), records=records)
 
 
@@ -141,6 +147,47 @@ def _evaluate(history, cutoff):
     return dict(result, state=state)
 
 
+def _report(db, scope, header, now, *, known_at=None):
+    cutoff = _cutoff(header, now, known_at)
+    # Keep forecasts with no result visible. Bound the join by knowledge time
+    # so a correction cannot leak into a previously generated report.
+    rows = db.execute("""SELECT f.event,f.forecast,r.revision,r.recorded,r.record
+        FROM forecasts f LEFT JOIN forecast_records r
+          ON r.case_id=f.case_id AND r.event=f.event AND r.recorded<=?
+        WHERE f.case_id=? AND f.cohort=? ORDER BY f.event,r.revision""", (cutoff, *scope))
+    states = dict.fromkeys(("pending", "overdue", "resolved", "inapplicable",
+                            "withdrawn", "censored"), 0)
+    paired = late = 0
+    total_loss = paired_loss = baseline_loss = Fraction(0)
+    details = []
+    for event, entries in groupby(rows, key=lambda row: row["event"]):
+        group = list(entries)
+        forecast = json.loads(group[0]["forecast"], object_pairs_hook=unique_pairs)
+        records = [_unpack(r) for r in group if r["revision"] is not None]
+        item = _evaluate(dict(forecast=forecast, records=records), cutoff)
+        states[item["state"]] += 1
+        details.append(dict(event=event, state=item["state"], revision=item["revision"],
+                            due_at=item["due_at"], loss=item["loss"], baseline_loss=item["baseline_loss"]))
+        if item["state"] != "resolved":
+            continue
+        if _latest(records, "resolve")["recorded"] > item["due_at"]:
+            late += 1
+        loss = _number(item["loss"])
+        total_loss += loss
+        if item["baseline_loss"] is not None:
+            paired += 1
+            paired_loss += loss
+            baseline_loss += _number(item["baseline_loss"])
+    total, eligible = len(details), states["resolved"]
+    return dict(header=dict(header), origin=header["origin"], known_at=cutoff, states=states,
+                total=total, eligible=eligible, coverage=_exact(Fraction(eligible, total)),
+                mean_loss=_exact(total_loss / eligible) if eligible else None,
+                paired=dict(count=paired, forecast=_exact(paired_loss / paired) if paired else None,
+                            baseline=_exact(baseline_loss / paired) if paired else None),
+                missing_baseline=eligible - paired, late_reports=late, events=details,
+                delay_bias_possible=bool(states["pending"] or states["overdue"] or states["censored"]))
+
+
 def _status(db, scope, header, now, *, event, known_at=None):
     cutoff = _cutoff(header, now, known_at)
     return dict(_evaluate(_history(db, scope, event), cutoff), known_at=cutoff,
@@ -186,7 +233,7 @@ def _write(db, scope, header, now, action, *, event, if_revision, **args):
 
 def handle(db, case, now, *, action, cohort, **args):
     scope = case["id"], key(cohort, "cohort")
-    if action not in ("history", "status"):
+    if action not in ("history", "status", "report"):
         require_save(args.pop("save_local", None))
         version = args.pop("if_version", None)
         if type(version) is not int or version != case["version"] or now < case["created"]:
@@ -201,6 +248,8 @@ def handle(db, case, now, *, action, cohort, **args):
                      WHERE f.case_id=? AND f.cohort=? AND r.recorded>? LIMIT 1""",
                   (*scope, now)).fetchone():
         raise ValueError("Clock precedes latest cohort record")
+    if action == "report":
+        return _report(db, scope, header, now, **args)
     if action == "status":
         return _status(db, scope, header, now, **args)
     if action == "history":
