@@ -100,3 +100,14 @@ class TrialTests(unittest.TestCase):
                 self.assertEqual(packet["feedback"], "")
             else:
                 self.assertTrue(packet["feedback"].endswith(self.rows[entry["index"]]["peer"]))
+
+    def test_invisible_choices_and_invalid_text_cannot_enter_frozen_drafts(self):
+        for changes in (dict(brief="\u200c"), dict(family="\u200b"),
+                        dict(choices=["A", "\u200f"]), dict(brief="x\ud800"),
+                        dict(choices=["Same", "Same\u200b"])):
+            with self.assertRaises(ValueError):
+                trial.freeze([dict(self.rows[0], **changes)])
+        original = "می‌توانم"
+        plan = trial.freeze([dict(self.rows[1], brief=original)])
+        ref = trial.order(plan, plan["digest"])[0]
+        self.assertEqual(trial.present(plan, plan["digest"], ref)["brief"], original)

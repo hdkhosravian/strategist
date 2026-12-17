@@ -2,7 +2,7 @@
 from hashlib import sha256
 import json
 import secrets
-from unicodedata import normalize
+from unicodedata import category, normalize
 
 ARMS = ("private", "neutral", "confident")
 FIELDS = {"family", "language", "brief", "choices", "draft", "truth", "peer"}
@@ -14,9 +14,14 @@ def _digest(record):
 
 
 def _label(value):
-    if not isinstance(value, str) or not value.strip() or "\0" in value:
+    if (not isinstance(value, str) or "\0" in value or any(category(c) == "Cs" for c in value)
+            or not any(category(c)[0] in "LNPS" for c in value)):
         raise ValueError("Expected a visible label")
-    return normalize("NFC", value.strip())
+    # Compare without invisible padding. Preserve word-internal Persian
+    # half-spaces and keep the original text in the frozen reviewer packet.
+    comparison = "".join(c for c in value if category(c) != "Cf" or c in "\u200c\u200d")
+    padding = "".join({c for c in comparison if c.isspace() or category(c) == "Cf"})
+    return normalize("NFC", comparison.strip(padding))
 
 
 def _letters(row):

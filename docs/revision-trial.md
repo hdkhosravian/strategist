@@ -4,7 +4,7 @@ The [offline evaluator](../review/revision_trial.py) measures changes to an init
 
 ## Separation
 
-Use one independently chosen example per family, including translations and near duplicates in the same family. Collect a private draft before any exposure. Supply a short factual brief, two to four distinct choices in order, and uppercase answer letters. The evaluator supplies the adjudicated truth and an incorrect peer answer. Check briefs and choices manually for hints and identifying text.
+Use one independently chosen example per family, including translations and near duplicates in the same family. Collect a private draft before any exposure. Supply a short factual brief, two to four distinct choices in order, and uppercase answer letters. The evaluator supplies the adjudicated truth and an incorrect peer answer. Blank or formatting-only labels are refused. Original Persian half-spaces remain in the packet. Check briefs and choices manually for hints and identifying text.
 
 Call `freeze(cases)` in a private evaluator workspace. Preserve the resulting plan and pin its digest separately before collecting revisions. A digest detects edits only against that independent record. Keep the plan, keys, assignment mapping and aggregate reports inaccessible to solvers.
 
