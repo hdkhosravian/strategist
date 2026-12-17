@@ -39,3 +39,5 @@ Example **private** input for a smoke test only
 ```
 
 Save the output of freeze outside the repository. Keep its original digest separate. Only a single successful present output may be copied to the isolated reviewer. Do not give reviewers access to this CLI or its working directory. Feedback is an artificial intervention.
+
+Before presenting or scoring, the evaluator revalidates the family split, assignment indices, unique references and complete set of arms against the frozen cases. A matching digest alone cannot validate a malformed plan. Missing **responses** remain reportable. Missing **assignments** invalidate the design.

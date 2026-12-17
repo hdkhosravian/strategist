@@ -1,6 +1,7 @@
 """Evaluator-only S040 trial. Keep the frozen record outside solver workspaces."""
 from hashlib import sha256
 import json
+import re
 import secrets
 from unicodedata import category, normalize
 
@@ -28,12 +29,11 @@ def _letters(row):
     return tuple("ABCD"[:len(row["choices"])])
 
 
-def freeze(cases):
+def _validate_cases(cases):
     if not isinstance(cases, list) or not cases:
         raise ValueError("Supply at least one frozen draft")
     families = set()
-    assignments = []
-    for index, row in enumerate(cases):
+    for row in cases:
         if not isinstance(row, dict) or row.keys() != FIELDS:
             raise ValueError("Unexpected trial case fields")
         family = _label(row["family"]).casefold()
@@ -46,6 +46,12 @@ def freeze(cases):
                 or row["truth"] == row["peer"]):
             raise ValueError("Use distinct families, valid choices and an incorrect peer answer")
         families.add(family)
+
+
+def freeze(cases):
+    _validate_cases(cases)
+    assignments = []
+    for index in range(len(cases)):
         for arm in ARMS:
             assignments.append(dict(ref=secrets.token_hex(16), index=index, arm=arm))
     secrets.SystemRandom().shuffle(assignments)
@@ -58,7 +64,23 @@ def _verified(plan, digest):
             or plan["digest"] != digest or digest != _digest(
                 dict(cases=plan["cases"], assignments=plan["assignments"]))):
         raise ValueError("Frozen experiment changed")
-    return {entry["ref"]: entry for entry in plan["assignments"]}
+    _validate_cases(plan["cases"])
+    expected = {(index, arm) for index in range(len(plan["cases"])) for arm in ARMS}
+    assignments = {}
+    if not isinstance(plan["assignments"], list):
+        raise ValueError("Invalid presentation order")
+    for entry in plan["assignments"]:
+        if (not isinstance(entry, dict) or entry.keys() != {"ref", "index", "arm"}
+                or type(entry["index"]) is not int or entry["arm"] not in ARMS
+                or (entry["index"], entry["arm"]) not in expected
+                or not isinstance(entry["ref"], str) or not re.fullmatch("[0-9a-f]{32}", entry["ref"])
+                or entry["ref"] in assignments):
+            raise ValueError("Require one unique presentation per case and arm")
+        expected.remove((entry["index"], entry["arm"]))
+        assignments[entry["ref"]] = entry
+    if expected:
+        raise ValueError("Missing assignment in the frozen plan")
+    return assignments
 
 
 def order(plan, digest):

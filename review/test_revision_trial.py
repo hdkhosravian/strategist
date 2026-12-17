@@ -111,3 +111,22 @@ class TrialTests(unittest.TestCase):
         plan = trial.freeze([dict(self.rows[1], brief=original)])
         ref = trial.order(plan, plan["digest"])[0]
         self.assertEqual(trial.present(plan, plan["digest"], ref)["brief"], original)
+
+    def test_digest_alone_cannot_bless_malformed_randomization(self):
+        for change in ("missing", "duplicate", "negative", "repeat", "collision"):
+            plan = deepcopy(self.plan)
+            items = plan["assignments"]
+            if change == "missing":
+                items.pop()
+            elif change == "duplicate":
+                items[0]["ref"] = items[1]["ref"]
+            elif change == "negative":
+                items[0]["index"] = -1
+            elif change == "repeat":
+                items[0].update(index=items[1]["index"], arm=items[1]["arm"])
+            else:
+                plan["cases"][1]["family"] = plan["cases"][0]["family"]
+            del plan["digest"]
+            plan["digest"] = trial._digest(plan)
+            with self.assertRaises(ValueError):
+                trial.score(plan, plan["digest"], [])
