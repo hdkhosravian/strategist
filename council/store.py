@@ -158,6 +158,8 @@ class Ledger:
 
     def _lineage(self, op, now, *, case_id, action, **args):
         case = self._case(case_id)
+        if action == "list" and not args:
+            return lineage.inventory(self.db, case)
         _extend(self.db, 10, action == "register")
         return lineage.handle(self, case, now, action=action, **args)
 

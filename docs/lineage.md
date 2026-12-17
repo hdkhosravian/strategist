@@ -22,6 +22,8 @@ Register an independent real interview with a new alias, origin `observed` and a
 {"op":"lineage","action":"trace","case_id":"CASE_ID","source_id":"customer-test"}
 ```
 
+Use `list` with the case ID and no source ID to recover registered aliases after a restart. It includes quarantined entries that never had journal notes. Both list and trace include immediate parent aliases without bodies.
+
 The roots are the distinct original aliases behind the selected source. The affected list contains the source and all its descendants once, even when multiple paths reach them. Aliases alone do not prove independent observations. A person can still omit provenance or retype a quote with an unrelated alias. Existing untracked notes retain their earlier behavior.
 
 ## Admit one reviewed note

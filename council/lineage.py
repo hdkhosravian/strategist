@@ -83,17 +83,39 @@ def _register(store, case_id, alias, now, *, origin, parents, if_version, save_l
     return dict(source_id=alias, state=state, version=version)
 
 
+def _metadata(db, case_id, alias=None):
+    if not enabled(db):
+        return []
+    prefix = DESCENDANTS if alias else ""
+    restrict = "AND s.source_id IN (SELECT id FROM affected)" if alias else ""
+    rows = db.execute(prefix + f"""
+        SELECT s.source_id,s.origin,s.state,s.note_id,s.registered,s.withdrawn,e.parent
+        FROM memory_sources s LEFT JOIN memory_edges e
+          ON e.case_id=s.case_id AND e.child=s.source_id
+        WHERE s.case_id=:case {restrict} ORDER BY s.rowid,e.parent""",
+        dict(case=case_id, source=alias))
+    result = {}
+    for row in rows:
+        item = dict(row)
+        parent = item.pop("parent")
+        entry = result.setdefault(item["source_id"], dict(item, parents=[]))
+        if parent:
+            entry["parents"].append(parent)
+    return list(result.values())
+
+
+def inventory(db, case):
+    return dict(version=case["version"], sources=_metadata(db, case["id"]))
+
+
 def _trace(db, case_id, alias):
     params = dict(case=case_id, source=alias)
-    affected = db.execute(DESCENDANTS + """
-        SELECT source_id,origin,state,note_id,registered,withdrawn FROM memory_sources
-        WHERE case_id=:case AND source_id IN (SELECT id FROM affected) ORDER BY rowid""", params)
     roots = db.execute("""WITH RECURSIVE ancestors(id) AS (
         SELECT :source UNION
         SELECT e.parent FROM memory_edges e JOIN ancestors a ON e.child=a.id WHERE e.case_id=:case
     ) SELECT source_id FROM memory_sources WHERE case_id=:case AND origin!='derived'
       AND source_id IN (SELECT id FROM ancestors) ORDER BY source_id""", params)
-    return dict(roots=[r[0] for r in roots], affected=[dict(r) for r in affected])
+    return dict(roots=[r[0] for r in roots], affected=_metadata(db, case_id, alias))
 
 
 def _parents(db, case_id, alias, now, end, share):

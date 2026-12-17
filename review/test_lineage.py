@@ -183,3 +183,42 @@ class SourceTests(unittest.TestCase):
         self.call(op="forget", case_id=self.case, if_version=8, confirm="delete-case")
         with ledger(self.home) as store:
             self.assertNotIn(self.case, "".join(store.db.iterdump()))
+
+    def test_inventory_recovers_quarantine_and_edges_without_note_content(self):
+        def inventory(case_id):
+            return self.call(op="lineage", action="list", case_id=case_id)
+        self.assertEqual(inventory(self.case)["sources"], [])
+        self.register("sim", "synthetic")
+        self.register("real")
+        note = self.admit("real", body="confidential")
+        self.register("joint", "derived", ["sim", "real"])
+        result = inventory(self.case)
+        self.assertEqual(result["version"], 5)
+        self.assertEqual([s["source_id"] for s in result["sources"]], ["sim", "real", "joint"])
+        self.assertEqual(result["sources"][1]["note_id"], note["note_id"])
+        self.assertEqual(result["sources"][2]["parents"], ["real", "sim"])
+        self.assertNotIn("confidential", str(result))
+        self.assertEqual(inventory(self.other)["sources"], [])
+        self.assertEqual(self.request("trace", "sim")["affected"][-1], result["sources"][2])
+        self.call(op="forget", case_id=self.case, if_version=5, confirm="delete-case")
+        with ledger(self.home) as store:
+            self.assertFalse(store.db.execute("PRAGMA foreign_key_check").fetchall())
+            self.assertNotIn(self.case, "".join(store.db.iterdump()))
+
+    def test_leaf_delete_and_lesson_withdrawal(self):
+        self.register("invoice")
+        self.admit("invoice", kind="outcome", share_until=self.after(4))
+        self.register("rule", "derived", ["invoice"])
+        with self.assertRaises(ValueError):
+            self.admit("rule", kind="lesson", basis="unknown", exception="paid",
+                       valid_until=self.after(3))
+        lesson = self.admit("rule", kind="lesson", basis="invoice", exception="paid",
+                            valid_until=self.after(3), share_until=self.after(2))
+        self.preview(lesson["note_id"])
+        self.request("withdraw", "invoice", confirm="withdraw-source")
+        self.assertFalse(self.recall())
+        with self.assertRaises(brief.UnavailableSelection):
+            self.preview(lesson["note_id"])
+        self.call(op="forget", case_id=self.case, if_version=6, note_id=lesson["note_id"],
+                  confirm="delete-note")
+        self.assertEqual(len(self.request("trace", "invoice")["affected"]), 1)
