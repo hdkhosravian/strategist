@@ -116,6 +116,21 @@ def _screen(db, case, now, schedule, *, board_id):
                 blockers=blockers, checked_at=now)
 
 
+def _resume(db, scope, now, prior, *, from_version, if_revision, save_local, minutes):
+    require_save(save_local)
+    if (not prior or type(from_version) is not int or type(if_revision) is not int
+            or prior["version"] != from_version or prior["revision"] != if_revision
+            or now < prior["recorded"]):
+        raise ValueError("Confirm the most recent prior schedule")
+    weeks = _result(prior)["weeks"]
+    revision = if_revision + 1
+    _propose(weeks, revision, minutes=minutes)
+    db.execute("""INSERT INTO weekly_limits(case_id,version,owner_digest)
+                  SELECT case_id,?,owner_digest FROM weekly_limits WHERE case_id=? AND version=?""",
+               (scope[1], scope[0], from_version))
+    _append(db, scope, revision, now, "resume", weeks)
+
+
 def handle(db, case, now, *, action, if_version, **args):
     if type(if_version) is not int or case["version"] != if_version:
         raise ValueError("Review the current case")
@@ -126,15 +141,23 @@ def handle(db, case, now, *, action, if_version, **args):
                              ORDER BY revision DESC LIMIT 1""", scope).fetchone()
 
     current = latest()
+    if not current:
+        prior = db.execute("""SELECT * FROM weekly_checks WHERE case_id=?
+                              ORDER BY version DESC,revision DESC LIMIT 1""", (scope[0],)).fetchone()
+        if action == "resume":
+            _resume(db, scope, now, prior, **args)
+            return _result(latest())
+        if prior and action == "open":
+            raise ValueError("Resume the standing limits instead of replacing them")
+    if action == "history" and not args:
+        rows = db.execute("""SELECT * FROM weekly_checks WHERE case_id=?
+                             ORDER BY version,revision""", (scope[0],))
+        return dict(revisions=[_result(row) for row in rows])
     if action == "open" and not current:
         extra = _open(db, scope, now, **args)
         return dict(_result(latest()), **extra)
     if current is None or now < current["recorded"]:
         raise ValueError("No current schedule at this time")
-    if action == "history" and not args:
-        rows = db.execute("""SELECT * FROM weekly_checks WHERE case_id=? AND version=?
-                             ORDER BY revision""", scope)
-        return dict(revisions=[_result(row) for row in rows])
     previous = _result(current)
     if action == "status" and not args:
         return previous

@@ -167,3 +167,25 @@ class WeeklyTests(unittest.TestCase):
         self.assertEqual(ready["blockers"], [])
         self.assertFalse(ready["independent_review"])
         self.assertNotIn(token, str(ready))
+
+    def test_s038_case_edits_cannot_reset_limits_or_exceptions(self):
+        token = self.start()["owner_token"]
+        self.week("amend", if_revision=1, owner_token=token, authority="exception",
+                  confirm="amend-one-week", week=FIRST, limit_minutes=900)
+        self.call(op="record", case_id=self.case, if_version=1, save_local=True,
+                  kind="observation", mechanism="sales", source="new", body="New data")
+        with self.assertRaises(ValueError):
+            self.start(if_version=2, minutes={FIRST: 840}, limit_minutes=900)
+        resume = dict(if_version=2, if_revision=2, from_version=1, save_local=True,
+                      minutes={FIRST: 840, SECOND: 840})
+        for change in (dict(if_revision=1), dict(minutes={FIRST: 840}), dict(from_version=True),
+                       dict(limit_minutes=900), dict(save_local=False)):
+            with self.assertRaises(ValueError):
+                self.week("resume", **{**resume, **change})
+        check = self.week("resume", **resume)
+        self.assertEqual(check["violations"], [SECOND])
+        self.assertEqual(check["weeks"][FIRST]["authority"], "exception")
+        self.assertEqual(check["revision"], 3)
+        self.assertEqual(self.week("amend", if_version=2, if_revision=3, owner_token=token,
+                                   authority="updated", confirm="amend-one-week", week=SECOND,
+                                   limit_minutes=900)["state"], "within_limit")

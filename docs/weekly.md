@@ -33,3 +33,13 @@ The check replays the latest proposed minutes for that week alone. The following
 ```
 
 The screen rereads one [payment review](review-board.md) and the latest weekly schedule under one lock. A stale revision is refused. Pending, expired, disputed or unfavorable payment checks block a clear result. The response keeps both blockers when both apply. Only the selected board and declared schedule are covered. Run `python3 -B examples/board_review.py` for the combined replay.
+
+## Keep limits across case edits
+
+An unrelated edit invalidates the screen. It cannot reset the original caps, owner token or exceptions. With the new case version, request `history` for the previous versions and their checks. Resume from the last row with the complete revised workload. The schedule revision keeps increasing. Reopen any required payment review under the current version.
+
+```json
+{"op":"weekly","action":"resume","case_id":"CASE_ID","if_version":2,"from_version":1,"if_revision":3,"minutes":{"2026-12-07":840,"2026-12-14":720},"save_local":true}
+```
+
+This preserves the original horizon. Start a separate case for a different horizon and explicitly account for overlapping commitments.
