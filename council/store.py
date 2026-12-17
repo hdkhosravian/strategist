@@ -374,10 +374,11 @@ class Ledger:
         # Pick the last revision known at the cutoff before filtering validity.
         # An expired replacement must never resurrect the superseded value.
         # Sharing across cases requires permission on that exact latest revision today.
-        if op == "recall" and self.db.execute("PRAGMA user_version").fetchone()[0] >= 13:
+        if op == "recall":
             # Keep past reasoning in the owner's view, out of current briefs.
             visibility += """ AND (n.kind!='recommendation' OR NOT EXISTS (
-                SELECT 1 FROM mandates m WHERE m.case_id=n.case_id AND m.version>r.version))"""
+                SELECT 1 FROM protection.revocations m WHERE m.case_id=n.case_id
+                AND m.action='close-roundtable' AND m.version>r.version))"""
         rows = self.db.execute(f"""
             SELECT n.case_id, n.kind, n.mechanism, n.basis_id, r.*
               FROM cases c JOIN notes n ON n.case_id=c.id

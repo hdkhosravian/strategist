@@ -110,3 +110,23 @@ class Waves(unittest.TestCase):
             job = self.run_wave(self.prepare("fake"))["jobs"][0]
         self.assertFalse(job["receipt"])
         self.assertEqual(job["state"], "failed")
+
+    def test_restored_queue_cannot_repeat_cancelled_or_completed_work(self):
+        from pathlib import Path
+        import shutil
+        first, second = self.prepare("one"), self.prepare("two")
+        self.call(op="provider_sim", action="start", run_id="run", seconds=1200, call_limit=1,
+                  credit_limit=30, confirm="simulate-only", save_local=True)
+        args = dict(op="provider_sim", run_id="run", case_id=self.ref)
+        route = dict(digest="a"*64, route="sim-single")
+        task = self.call(**args, action="reserve", if_version=1, task="x",
+                         **route, save_local=True)["task"]["id"]
+        path = Path(self.home)/"private/council.sqlite3"
+        backup = shutil.copyfile(path, Path(self.home)/"backup")
+        self.run_wave(first)
+        self.job("cancel", job_id=second["job_id"])
+        self.call(**args, action="dispatch", **route, task_id=task,
+                  confirm="simulate-dispatch", scenario="delivered")
+        shutil.copyfile(backup, path)
+        self.assertEqual(self.call(**args, action="status", task_id=task)["budget"]["state"], "stopped")
+        self.assertEqual([j["state"] for j in self.job("list")["jobs"]], ["quarantined"]*2)

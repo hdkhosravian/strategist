@@ -96,7 +96,8 @@ def run(store, *, case_id, if_version, panel, records, constraints, save_local):
         decision = challenge.resolve(panel, records, constraints)
         blockers = []
         schedule = None
-        if db.execute("SELECT 1 FROM weekly_limits WHERE case_id=?", (case_id,)).fetchone():
+        if (weekly.protected(db, case_id)
+                or db.execute("SELECT 1 FROM weekly_limits WHERE case_id=?", (case_id,)).fetchone()):
             try:
                 schedule = weekly.handle(db, case, now, action="status", if_version=if_version)
             except ValueError:

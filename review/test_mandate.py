@@ -127,3 +127,12 @@ class Mandates(unittest.TestCase):
         for action, args in (("release", dict(token=token)), ("preview", self.packet)):
             with self.assertRaises(ValueError):
                 self.op(action, **args)
+
+    def test_pre_migration_restore_cannot_revive_obsolete_recommendation(self):
+        self.fact(0, 0, kind="recommendation", body="PRIVATE-plan", mechanism="sales")
+        path = self.home / "private/council.sqlite3"
+        backup = shutil.copyfile(path, self.home / "backup")
+        self.change("retention")
+        shutil.copyfile(backup, path)
+        self.assertEqual(len(self.call(op="view", case_id=self.ref)["notes"]), 3)
+        self.assertEqual(len(self.call(op="recall", case_id=self.ref)["notes"]), 2)

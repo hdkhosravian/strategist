@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 from secrets import compare_digest, token_hex
 
-from . import review_board
+from . import review_board, revocations
 from .policy import key, require_save, unique_pairs
 
 SCHEMA = (
@@ -48,10 +48,20 @@ def _check(minutes, limit, authority, limit_revision, revision):
                 over_minutes=max(0, minutes - limit))
 
 
+def _anchor(version, revision):
+    return sha256(f"weekly/{version}/{revision}".encode()).hexdigest()
+
+
+def protected(db, case_id):
+    return db.execute("""SELECT target FROM protection.revocations WHERE case_id=?
+        AND action='weekly-check' ORDER BY serial DESC LIMIT 1""", (case_id,)).fetchone()
+
+
 def _append(db, scope, revision, now, action, weeks):
     db.execute("""INSERT INTO weekly_checks(case_id,version,revision,recorded,action,snapshot)
                   VALUES(?,?,?,?,?,?)""",
                (*scope, revision, now, action, json.dumps(weeks, sort_keys=True)))
+    revocations.remember(db, "weekly-check", scope[0], _anchor(scope[1], revision), now, scope[1])
 
 
 def _result(row):
@@ -140,6 +150,12 @@ def handle(db, case, now, *, action, if_version, **args):
         return db.execute("""SELECT * FROM weekly_checks WHERE case_id=? AND version=?
                              ORDER BY revision DESC LIMIT 1""", scope).fetchone()
 
+    anchor = protected(db, case["id"])
+    if anchor:
+        last = db.execute("""SELECT version, revision FROM weekly_checks WHERE case_id=?
+                             ORDER BY version DESC,revision DESC LIMIT 1""", (case["id"],)).fetchone()
+        if not last or _anchor(*last) != anchor[0]:
+            raise ValueError("Restore the current weekly schedule before reviewing this case")
     current = latest()
     if not current:
         prior = db.execute("""SELECT * FROM weekly_checks WHERE case_id=?

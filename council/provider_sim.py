@@ -288,6 +288,9 @@ def handle(store, now, *, action, run_id, **args):
             task_id = _operate(store, run_id, now, action, **args)
             if isinstance(task_id, jobs.RefusedJob):
                 return task_id
+    if action in ("dispatch", "stop", "cancel", "reconcile"):
+        from .revocations import remember
+        remember(db, "provider-boundary", None, None, now, None)
     result = {"simulation": True, "budget": _budget(db, _run(db, run_id))}
     if check:
         result["check"] = check

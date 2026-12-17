@@ -56,7 +56,21 @@ def source_key(case_id, alias):
 
 def _apply(db, event):
     case, target, action = event["case_id"], event["target"], event["action"]
+    if action == "provider-boundary":
+        # A recovered rehearsal may have lost usage. Never restart it as free capacity.
+        if _exists(db, "main", "simulation_runs"):
+            db.execute("UPDATE simulation_runs SET state='stopped' WHERE state='open'")
+            provider_sim.refresh(db, event["recorded"])
+        return
+    if action == "weekly-check":
+        # decision.handle compares the last protected revision before every use.
+        return
     if not db.execute("SELECT 1 FROM cases WHERE id=?", (case,)).fetchone():
+        return
+    if action == "job-fence":
+        if _exists(db, "main", "jobs"):
+            db.execute("""UPDATE jobs SET state='quarantined', reason='restored', lease=NULL
+                          WHERE id=? AND case_id=?""", (target, case))
         return
     if action == "retire-pilot":
         if _exists(db, "main", "pilots"):

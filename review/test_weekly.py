@@ -189,3 +189,14 @@ class WeeklyTests(unittest.TestCase):
         self.assertEqual(self.week("amend", if_version=2, if_revision=3, owner_token=token,
                                    authority="updated", confirm="amend-one-week", week=SECOND,
                                    limit_minutes=900)["state"], "within_limit")
+
+    def test_restoring_an_old_schedule_cannot_clear_a_new_veto(self):
+        from pathlib import Path
+        import shutil
+        self.start()
+        path = Path(self.home)/"private/council.sqlite3"
+        backup = shutil.copyfile(path, Path(self.home)/"backup")
+        self.week("propose", if_revision=1, minutes={FIRST: 840, SECOND: 720})
+        shutil.copyfile(backup, path)
+        with self.assertRaises(ValueError):
+            self.week("status")

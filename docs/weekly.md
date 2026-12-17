@@ -43,3 +43,5 @@ An unrelated edit invalidates the screen. It cannot reset the original caps, own
 ```
 
 This preserves the original horizon. Start a separate case for a different horizon and explicitly account for overlapping commitments.
+
+Each new revision also records a version marker in the [protection file](phase-1.md#recovery-and-compatibility). A restored journal missing that revision cannot clear or replace the schedule. Recover the current main database including the affected revision. The marker contains no workload or authority details and cannot reconstruct them.

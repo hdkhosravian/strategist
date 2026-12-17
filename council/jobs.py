@@ -51,6 +51,10 @@ def _transition(db, job_id, now, state, reason=None):
     db.execute("UPDATE jobs SET state=?,reason=? WHERE id=?", (state, reason, job_id))
     db.execute("""INSERT INTO job_events(job_id,at,attempt,worker,state,reason)
                   SELECT id,?,attempt,worker,state,reason FROM jobs WHERE id=?""", (now, job_id))
+    if state in ("dispatching", "cancelled", "completed", "failed", "superseded", "quarantined") or reason == "cancelled":
+        from .revocations import remember
+        case_id = db.execute("SELECT case_id FROM jobs WHERE id=?", (job_id,)).fetchone()[0]
+        remember(db, "job-fence", case_id, job_id, now, None)
     if state == "queued":
         db.execute("UPDATE jobs SET worker=NULL,lease_until=NULL WHERE id=?", (job_id,))
     if state not in ACTIVE:
