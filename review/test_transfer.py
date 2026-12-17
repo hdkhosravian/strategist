@@ -116,3 +116,38 @@ class Transfer(unittest.TestCase):
             self.assertIsNone(self.compare(9)["arms"]["scoped"])
             self.assertNotIn(self.lesson, str(self.call(op="recall", case_id=self.target,
                                                         mechanisms=["price-response"])))
+
+    def test_registered_language_bounds_and_missing_results(self):
+        from review.transfer_trial import registry_digest
+        registry, results = [], []
+        for lang in ("en", "fa"):
+            for i in range(30):
+                pair = dict(family=f"family{i}", language=lang)
+                registry.append(dict(pair, relevant=None))
+                arms = {k: dict(correct=k == "scoped", retrieved=[], **dict.fromkeys(FLAGS, False))
+                        for k in ("current", "episode", "scoped")}
+                results.append(dict(pair, arms=arms))
+        digest = registry_digest(registry)
+        def run():
+            return evaluate(registry, results, digest=digest)
+        report = run()
+        self.assertEqual(report["independent_families"], 30)
+        self.assertEqual(report["meets_numeric_target"], {"episode": False, "scoped": True})
+        self.assertEqual(report["retain"], "current")
+        self.assertFalse(evaluate(registry, results)["meets_numeric_target"]["scoped"])
+        for lang in ("fa", "en"):
+            bound = report["languages"][lang]["arms"]["scoped"]["lower_95"]
+            self.assertTrue(0.45 < float(bound) < 0.47)
+        for row in results[-15:]:
+            row["arms"]["scoped"]["correct"] = False
+        self.assertFalse(run()["meets_numeric_target"]["scoped"])
+        for row in results[-15:]:
+            row["arms"]["scoped"]["correct"] = True
+        results[0]["arms"]["episode"]["critical"] = True
+        self.assertFalse(run()["meets_numeric_target"]["scoped"])
+        results[0]["arms"]["episode"]["critical"] = False
+        results.pop()
+        self.assertFalse(run()["meets_numeric_target"]["scoped"])
+        registry.pop()
+        with self.assertRaises(ValueError):
+            run()
