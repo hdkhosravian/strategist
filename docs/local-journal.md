@@ -1,5 +1,7 @@
 # Local decision journal
 
+**Before upgrading**, read the [Phase 1 recovery instructions](phase-1.md#recovery-and-compatibility). Opening a journal adds a recovery cursor and a separate revocation history. A logged continuity check, grant or terms export upgrades the journal to schema 12.
+
 This is the first implementation of the [engineering plan](plan/Strategist-Plan.md). It works offline with Python 3.10+ and SQLite. A single trusted owner decides what to record. The journal stores observations, recommendations, actions and outcomes separately. It can reuse a provisional lesson in another case and invalidate it when its basis changes.
 
 ## Try it without saving real information
@@ -36,7 +38,7 @@ python3 strategist.py case <<'JSON'
 JSON
 ```
 
-The interview supports one four-choice question in English and Persian. Choose A through D or skip. It saves nothing. You may repeat it to revise the choice or write your own observation. Creation returns a case ID and version 1. Substitute that ID in requests below.
+The interview asks one four-choice question in English or Persian. Set the optional `topic` to `sales` (default), `authority`, `referrals`, `offers`, `acceptance` or `loss`. Keep the topic and language the same when answering. Choose A through D or skip. It saves nothing. You may repeat it to revise the choice or write your own observation. Creation returns a case ID and version 1. Substitute that ID in requests below.
 
 ```json
 {
@@ -52,6 +54,8 @@ The interview supports one four-choice question in English and Persian. Choose A
 ```
 
 A successful write returns the new case version and note ID. Use the current case version for subsequent changes. A stale write fails. Read the case again and reconcile before retrying. Do not retry a write blindly after losing its response.
+
+Use [continuity, budget and terms](phase-1.md#narrow-permissions) for a scoped check, two conflicting edits or a reviewed local export. The reserved mechanism `supplier-terms` blocks whole-note sharing and Hermes brief selection.
 
 For explicit source dependencies, use [tracked registration and admission](lineage.md). Tracked notes require the lineage operations for withdrawal and dependent deletion. Ordinary record and revise requests retain their behavior for unrelated notes. The first successful registration enables schema 10. A [warranty review or policy record](lessons.md) enables schema 11. Test upgrades on a private copy and retain a compatible reader.
 
@@ -82,7 +86,7 @@ Add `"query": "امضای قرارداد"` to recall with the relevant mechanism
 ## Limits
 
 - The local SQLite file is stored under the dedicated home at `private/council.sqlite3`. On POSIX, the home, private directory and database must be owner-only. Use OS access controls and disk encryption. The database is plaintext. This is a single-user design, without tenant authentication or isolation from processes running as the same user.
-- The case command never starts Hermes or contacts a provider. The separate advise command can do both. Chat, session transcripts, OS backups, exports and other tools have separate data lifecycles. Forgetting checks only the active journal. A backup may restore deleted data. Review and reconcile it offline before use.
+- The case command never starts Hermes or contacts a provider. The separate advise command can do both. Chat, session transcripts, OS backups, exports and other tools have separate data lifecycles. Forgetting verifies the active journal and records a local recovery marker. Restoring an older journal requires the current revocation history. Rolling back both files can restore deleted data.
 - Matching uses explicit tags with case folding, Persian and Arabic digit and letter normalization and whitespace handling. It does not infer scheduling conflicts from prose. This version has no automatic memory injection into chat, autonomous lesson promotion, external research, multi-agent exchanges or live outcome scoring.
 - Use this as a development pilot with synthetic cases. The public 100-case set cannot serve as a hidden release test.
 
@@ -111,6 +115,8 @@ This is optional. Configure a trusted Hermes v1.0.4 installation and an eligible
 1. Review the local preview. Check every included field and the provider, model and expiry. Choose a short expiry. Redact private text before previewing it.
 2. In a protected copy of the original request change op to `advise`, set `confirm` to `send-to-hermes` and add `digest` with the reviewed digest. Keep all other inputs unchanged. Do not copy the generated prompt into the request.
 3. Run `python3 strategist.py advise < /path/to/approved.json`. Use the same dedicated home as before. The separate command reconstructs the selection, checks current permissions and refuses changes. It pipes the reviewed prompt through standard input and returns the Hermes exit code. The answer is not automatically recorded in the journal.
+
+Add `"receipt": true` to the advise request to print a local receipt to stderr after the subprocess exits. It records the requested route, start time, case version, expiry, omitted categories, exit code and SHA-256 and length of the UTF-8 prompt supplied to Hermes. Protect this metadata. It cannot verify delivery, the final provider or Hermes-added context.
 
 This check runs at dispatch. A previously delivered prompt cannot be recalled by deleting the local record. Confirmation is local and repeatable until expiry, so avoid resubmitting a request after an uncertain result. The tests exercise the real Hermes argument parser and stdin reader when available, with gateway execution mocked.
 

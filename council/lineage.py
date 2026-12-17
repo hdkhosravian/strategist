@@ -171,11 +171,15 @@ def _withdraw(store, row, now, *, if_version, save_local, confirm):
         raise ValueError("Confirm withdrawal of a current source")
     case_id, alias = row["case_id"], row["source_id"]
     version = store._advance(case_id, if_version)
-    store.db.execute(DESCENDANTS + """
+    withdraw_tree(store.db, case_id, alias, now)
+    return dict(version=version, **_trace(store.db, case_id, alias))
+
+
+def withdraw_tree(db, case_id, alias, now):
+    db.execute(DESCENDANTS + """
         UPDATE memory_sources SET state='withdrawn',withdrawn=:now
         WHERE case_id=:case AND source_id IN (SELECT id FROM affected)
               AND state IN ('registered','admitted')""", dict(case=case_id, source=alias, now=now))
-    return dict(version=version, **_trace(store.db, case_id, alias))
 
 
 def _forget(store, row, *, if_version, save_local, confirm):
@@ -184,13 +188,18 @@ def _forget(store, row, *, if_version, save_local, confirm):
         raise ValueError("Trace first and confirm deletion of the entire dependent set")
     case_id, alias = row["case_id"], row["source_id"]
     version = store._advance(case_id, if_version)
-    affected = _trace(store.db, case_id, alias)["affected"]
+    removed = erase_tree(store.db, case_id, alias)
+    return dict(version=version, deleted_sources=removed, scope="active local journal only")
+
+
+def erase_tree(db, case_id, alias):
+    affected = _trace(db, case_id, alias)["affected"]
     # Materialize before deletion so cascading edges cannot hide further descendants.
-    store.db.executemany("DELETE FROM notes WHERE case_id=? AND id=?",
-                         [(case_id, r["note_id"]) for r in affected if r["note_id"]])
-    store.db.executemany("DELETE FROM memory_sources WHERE case_id=? AND source_id=?",
-                         [(case_id, r["source_id"]) for r in affected])
-    return dict(version=version, deleted_sources=len(affected), scope="active local journal only")
+    db.executemany("DELETE FROM notes WHERE case_id=? AND id=?",
+                   [(case_id, r["note_id"]) for r in affected if r["note_id"]])
+    db.executemany("DELETE FROM memory_sources WHERE case_id=? AND source_id=?",
+                   [(case_id, r["source_id"]) for r in affected])
+    return len(affected)
 
 
 def forget_leaf(db, case_id, note_id):

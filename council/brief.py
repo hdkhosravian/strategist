@@ -50,6 +50,8 @@ def project(view, *, question, note_ids, provider, model, expires_at):
         if note_id not in available:
             raise UnavailableSelection("Selection contains an unavailable note. Review current permissions.")
         note = available[note_id]
+        if note["mechanism"] == "supplier-terms":
+            raise UnavailableSelection("Use the local supplier terms projection")
         selected.append({k: note[k] for k in ("kind", "body", "exception", "status")
                          if note.get(k) is not None})
         versions.append((note_id, note["version"]))
@@ -60,4 +62,7 @@ def project(view, *, question, note_ids, provider, model, expires_at):
     # Also invalidate approval after local edits, even when the visible text is unchanged.
     binding = [case_id, view["current_version"], versions, preview]
     digest = hashlib.sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()
-    return {**preview, "digest": digest}
+    raw = prompt.encode("utf-8")
+    return {**preview, "digest": digest, "case_version": view["current_version"],
+            "prompt_sha256": hashlib.sha256(raw).hexdigest(), "byte_count": len(raw),
+            "omitted": ["stored_question", "identifiers", "sources", "tags", "unselected_notes"]}

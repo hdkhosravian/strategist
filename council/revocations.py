@@ -1,0 +1,121 @@
+"""Reapply privacy changes when the owner restores an older journal in place."""
+from hashlib import sha256
+from uuid import uuid4
+
+from . import lineage, provider_sim
+
+
+def attach(db, path):
+    db.execute("ATTACH DATABASE ? AS protection", (str(path),))
+    # SQLite's multi-file commit requires rollback journals on the same filesystem.
+    for schema in ("main", "protection"):
+        if db.execute(f"PRAGMA {schema}.journal_mode").fetchone()[0] != "delete":
+            raise ValueError("Restore protection requires SQLite DELETE journal mode")
+        db.execute(f"PRAGMA {schema}.synchronous=FULL")
+
+
+def _exists(db, schema, table):
+    return db.execute(f"SELECT 1 FROM {schema}.sqlite_master WHERE type='table' AND name=?",
+                      (table,)).fetchone() is not None
+
+
+def recover(db):
+    """Run inside the migration write lock, before any reads, including inventory."""
+    marked = _exists(db, "main", "privacy_cursor")
+    protected = _exists(db, "protection", "revocations")
+    if marked != protected:
+        raise ValueError("Missing or mismatched revocation history. Recover the matching files offline.")
+    if not marked:
+        db.execute("CREATE TABLE privacy_cursor (token TEXT PRIMARY KEY)")
+        db.execute("""CREATE TABLE protection.revocations (
+            serial INTEGER PRIMARY KEY, token TEXT UNIQUE, action TEXT, case_id TEXT,
+            target TEXT, recorded TEXT, version INTEGER)""")
+        remember(db, "start", None, None, None, None)
+        return
+    cursor = db.execute("""SELECT serial FROM protection.revocations
+                           JOIN privacy_cursor USING(token)""").fetchone()
+    if not cursor:
+        raise ValueError("The revocation file is stale or belongs to another journal")
+    for event in db.execute("SELECT * FROM protection.revocations WHERE serial>? ORDER BY serial",
+                            (cursor[0],)):
+        _apply(db, event)
+        db.execute("UPDATE privacy_cursor SET token=?", (event["token"],))
+
+
+def remember(db, action, case_id, target, recorded, version):
+    token = uuid4().hex
+    db.execute("INSERT INTO protection.revocations VALUES(NULL,?,?,?,?,?,?)",
+               (token, action, case_id, target, recorded, version))
+    db.execute("DELETE FROM privacy_cursor")
+    db.execute("INSERT INTO privacy_cursor VALUES(?)", (token,))
+
+
+def source_key(case_id, alias):
+    return sha256(f"{case_id}/{alias}".encode()).hexdigest()
+
+
+def _apply(db, event):
+    case, target, action = event["case_id"], event["target"], event["action"]
+    if not db.execute("SELECT 1 FROM cases WHERE id=?", (case,)).fetchone():
+        return
+    if action == "delete-case":
+        if db.execute("PRAGMA user_version").fetchone()[0] >= 6:
+            provider_sim.forget(db, case)
+        db.execute("DELETE FROM cases WHERE id=?", (case,))
+        return
+    if action == "delete-note":
+        lineage.forget_leaf(db, case, target)
+        db.execute("DELETE FROM notes WHERE case_id=? AND id=?", (case, target))
+    elif action == "export-local-terms":
+        # A restore lost this receipt. Advance the case so old approvals cannot be retried.
+        pass
+    elif action == "revoke-grant":
+        if _exists(db, "main", "projections"):
+            db.execute("DELETE FROM projections WHERE id=?", (target,))
+    elif action == "revise":
+        # The corrected prose is deliberately absent. Never restore its old permissions.
+        db.execute("""UPDATE revisions SET share_until=NULL WHERE note_id=? OR note_id IN
+                      (SELECT id FROM notes WHERE basis_id=?)""", (target, target))
+        if _exists(db, "main", "projections"):
+            db.execute("DELETE FROM projections WHERE note_id=?", (target,))
+    elif action in ("withdraw-source", "delete-lineage"):
+        if lineage.enabled(db):
+            aliases = db.execute("SELECT source_id FROM memory_sources WHERE case_id=?", (case,))
+            alias = next((r[0] for r in aliases if source_key(case, r[0]) == target), None)
+            if alias is not None:
+                if action == "withdraw-source":
+                    lineage.withdraw_tree(db, case, alias, event["recorded"])
+                else:
+                    lineage.erase_tree(db, case, alias)
+    else:
+        raise ValueError("Unknown revocation. Check the recovery file.")
+    # Invalidate old previews and outstanding version-bound jobs.
+    db.execute("UPDATE cases SET version=max(version+1,?) WHERE id=?", (event["version"], case))
+
+
+def receipt(db, case_id, before):
+    """Compare local counts inside the deleting transaction. Keep bodies out of receipts."""
+    after = counts(db, case_id)
+    if db.execute("PRAGMA foreign_key_check").fetchone():
+        raise ValueError("Deletion left dangling dependencies")
+    return dict(removed={k: before[k] - after[k] for k in before}, remaining_in_case=after,
+                search_index="request_only", embeddings="not_created",
+                external_pending=["backups", "exports", "transcripts", "unlinked copies"],
+                protection="local revocation marker retained")
+
+
+def counts(db, case):
+    def count(query):
+        return db.execute(query, (case,)).fetchone()[0]
+
+    totals = dict(notes=count("SELECT count(*) FROM notes WHERE case_id=?"),
+                  revisions=count("""SELECT count(*) FROM revisions r JOIN notes n
+                                      ON n.id=r.note_id WHERE n.case_id=?"""))
+    if lineage.enabled(db):
+        totals["tracked_sources"] = count("SELECT count(*) FROM memory_sources WHERE case_id=?")
+    if _exists(db, "main", "projections"):
+        totals["export_receipts"] = count("SELECT count(*) FROM term_exports WHERE case_id=?")
+        totals["grants"] = db.execute("""SELECT count(*) FROM projections p JOIN notes n
+            ON p.note_id=n.id WHERE n.case_id=? OR p.recipient=?""", (case, case)).fetchone()[0]
+        totals["access_log"] = count("SELECT count(*) FROM projection_access WHERE recipient=?")
+    return totals

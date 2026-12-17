@@ -4,6 +4,8 @@ A Persian and English strategy adviser for personal and business decisions. The 
 
 ## Try the offline decision journal
 
+Read the [Phase 1 recovery instructions](docs/phase-1.md#recovery-and-compatibility) before opening an existing journal. They explain the separate revocation file and schema 12. The [case and recall checklist](docs/phase-1.md) covers scoped disclosure, calendar conflicts, budget corrections and local export receipts.
+
 Run `python3 -B examples/local_case.py` for a disposable Persian and English demonstration. It records an outcome, recalls a provisional lesson for a related case and withdraws it when the evidence changes. No provider or account is required. See the [local journal guide](docs/local-journal.md) for storage, permissions, commands and limitations. The journal stays local by default. The separate [reviewed handoff](docs/local-journal.md#send-a-reviewed-brief-to-hermes) can send a selected brief to a named Hermes provider.
 
 Inspect original excerpts, source families and contradictory claims with the [offline evidence check](docs/evidence.md). Test payment timing and protected balances with the [dated cash calculation](docs/cash.md). Compare acting now with buying information in the [decision analysis guide](docs/analysis.md).

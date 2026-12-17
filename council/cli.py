@@ -1,4 +1,5 @@
 """Local case commands accept one JSON object over stdin, never case text in argv."""
+from datetime import datetime, timezone
 import hmac
 import json
 import os
@@ -6,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sqlite3
+import sys
 
 from .analysis import compare_rates, information, regret
 from .brief import prepare
@@ -23,6 +25,9 @@ def _advise(home, request):
     """Explicit send path. Reconstruct the prompt from the current journal before dispatch."""
     if request.pop("confirm", None) != "send-to-hermes":
         raise ValueError("Explicit send-to-hermes confirmation is required")
+    receipt = request.pop("receipt", False)
+    if type(receipt) is not bool:
+        raise ValueError("receipt must be a boolean")
     digest = request.pop("digest", None)
     if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
         raise ValueError("Provide the digest from the reviewed preview")
@@ -39,8 +44,16 @@ def _advise(home, request):
                "--provider", preview["provider"], "--model", preview["model"],
                "--toolsets", "clarify", "--query-file", "-"]
     env = dict(os.environ, HERMES_HOME=str(home), PYTHONIOENCODING="utf-8")
-    return subprocess.run(command, input=preview["prompt"].encode("utf-8"),
-                          cwd=home / "workspace", env=env, check=False).returncode
+    started = datetime.now(timezone.utc).isoformat()
+    result = subprocess.run(command, input=preview["prompt"].encode("utf-8"),
+                            cwd=home / "workspace", env=env, check=False)
+    if receipt:
+        details = {k: preview[k] for k in ("provider", "model", "expires_at", "case_version",
+                                          "prompt_sha256", "byte_count", "omitted")}
+        print(json.dumps(dict(details, boundary="hermes_stdin", started=started,
+                              exit_code=result.returncode, provider_delivery="unverified")),
+              file=sys.stderr)
+    return result.returncode
 
 
 def _preview(store, fields):
@@ -62,9 +75,9 @@ def run(home, stream, *, advise=False):
         except sqlite3.Error as exc:
             raise ValueError("Cannot verify current permissions. No brief was sent.") from exc
     if request.get("op") == "interview":
-        if request.keys() - {"op", "language", "choice"}:
+        if request.keys() - {"op", "language", "choice", "topic"}:
             raise ValueError("Unexpected interview fields")
-        result = interview(request.get("language"), request.get("choice"))
+        result = interview(request.get("language"), request.get("choice"), request.get("topic", "sales"))
     elif request.get("op") == "evidence":
         result = assess(request)
     elif request.get("op") == "report_growth":

@@ -1,5 +1,6 @@
 """Synthetic case to Hermes. The subprocess boundary is mocked for every test."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, redirect_stderr
+from hashlib import sha256
 from datetime import datetime, timedelta, timezone
 from importlib.util import find_spec
 import io
@@ -56,6 +57,20 @@ class HandoffTests(unittest.TestCase):
         self.assertNotIn(b"PRIVATE", kwargs["input"])
         self.assertEqual(kwargs["env"]["HERMES_HOME"], str(self.home))
         self.assertEqual(kwargs["cwd"], self.home / "workspace")
+
+    def test_s092_optional_receipt_matches_hermes_input_without_private_values(self):
+        log = io.StringIO()
+        with redirect_stderr(log):
+            self.invoke("advise", dict(self.approved, receipt=True))
+        receipt = json.loads(log.getvalue())
+        payload = self.process.call_args.kwargs["input"]
+        self.assertEqual(receipt["boundary"], "hermes_stdin")
+        self.assertEqual(receipt["provider_delivery"], "unverified")
+        self.assertEqual(receipt["prompt_sha256"], sha256(payload).hexdigest())
+        self.assertEqual(receipt["byte_count"], len(payload))
+        self.assertNotIn("PRIVATE", str(receipt))
+        self.assertNotIn(self.note["body"], str(receipt))
+        self.assertNotIn(self.nid, str(receipt))
 
     def test_reject_stale_or_altered_approval(self):
         for change in (dict(confirm=False), dict(provider="elsewhere"), dict(digest=""),

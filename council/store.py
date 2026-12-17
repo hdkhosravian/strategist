@@ -8,6 +8,7 @@ import stat
 from uuid import uuid4
 
 from . import decision, hermes_adapter, jobs, lessons, lineage, outcomes, provider_sim, reader, review_board
+from . import continuity, revocations
 from .recall import focus
 from .policy import key, mechanism as normalize, require_save, text, timestamp
 
@@ -40,7 +41,7 @@ SCHEMA = (
 
 EXTENSIONS = {4: jobs.SCHEMA, 5: provider_sim.SCHEMA, 6: hermes_adapter.SCHEMA,
               7: review_board.SCHEMA, 8: decision.SCHEMA, 9: outcomes.SCHEMA, 10: lineage.SCHEMA,
-              11: lessons.SCHEMA}
+              11: lessons.SCHEMA, 12: continuity.SCHEMA}
 
 
 def _extend(db, target, create):
@@ -70,18 +71,23 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
     folder.mkdir(mode=0o700, exist_ok=True)
     _private(folder, directory=True)
     path = folder / "council.sqlite3"
-    try:
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError:
-        pass
-    else:
-        os.close(fd)
-    _private(path)
+    history = Path(home) / "revocations.sqlite3"
+    for file in (path, history):
+        try:
+            fd = os.open(file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            os.close(fd)
+        _private(file)
+    if path.stat().st_dev != history.stat().st_dev:
+        raise ValueError("Keep the journal and revocations on the same local filesystem")
     with closing(sqlite3.connect(path, isolation_level=None)) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA secure_delete=ON")
         db.execute("PRAGMA temp_store=MEMORY")
+        revocations.attach(db, history)
         with db:
             db.execute("BEGIN IMMEDIATE")
             version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -113,6 +119,7 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
                 db.execute("PRAGMA user_version=3")
             elif version not in (3, *EXTENSIONS):
                 raise ValueError("Unsupported ledger schema")
+            revocations.recover(db)
         yield Ledger(db, clock)
 
 
@@ -131,7 +138,8 @@ class Ledger:
                     "inventory": self._inventory, "reader": self._reader, "job": self._job,
                     "provider_sim": self._provider_sim, "board": self._board,
                     "weekly": self._weekly, "forecast": self._forecast,
-                    "lineage": self._lineage, "lesson": self._lesson}
+                    "lineage": self._lineage, "lesson": self._lesson,
+                    "continuity": self._continuity, "budget": self._budget, "terms": self._terms}
         if not isinstance(op, str) or op not in commands:
             raise ValueError("Unknown case operation")
         if (op == "record" and "note_id" in args) or (op == "revise" and not args.get("note_id")):
@@ -157,6 +165,20 @@ class Ledger:
             raise result
         return result
 
+    def _continuity(self, op, now, *, case_id, action, **args):
+        case = self._case(case_id)
+        _extend(self.db, 12, action in ("grant", "check") and args.get("save_local") is True)
+        return continuity.handle(self, case, now, action=action, **args)
+
+    def _terms(self, op, now, *, case_id, action, **args):
+        case = self._case(case_id)
+        if action != "preview":
+            _extend(self.db, 12, action == "export" and args.get("save_local") is True)
+        return continuity.terms(self, case, now, action=action, **args)
+
+    def _budget(self, op, now, *, case_id, **args):
+        return continuity.reconcile(self, self._case(case_id), now, **args)
+
     def _lesson(self, op, now, *, case_id, action, **args):
         case = self._case(case_id)
         _extend(self.db, 11, action in ("review", "coverage"))
@@ -167,7 +189,15 @@ class Ledger:
         if action == "list" and not args:
             return lineage.inventory(self.db, case)
         _extend(self.db, 10, action == "register")
-        return lineage.handle(self, case, now, action=action, **args)
+        if action == "forget":
+            before = revocations.counts(self.db, case_id)
+        result = lineage.handle(self, case, now, action=action, **args)
+        if action in ("forget", "withdraw"):
+            target = revocations.source_key(case_id, args["source_id"])
+            revocations.remember(self.db, args["confirm"], case_id, target, now, result["version"])
+            if action == "forget":
+                result["inventory"] = revocations.receipt(self.db, case_id, before)
+        return result
 
     def _forecast(self, op, now, *, case_id, action, **args):
         case = self._case(case_id)
@@ -253,6 +283,8 @@ class Ledger:
         elif exception is not None or basis_id is not None:
             raise ValueError("Only lessons have exception and basis_id fields")
         tag = normalize(mechanism)
+        if tag == "supplier-terms" and share_until is not None:
+            raise ValueError("Supplier terms require a local field projection")
         start = now if valid_from is None else timestamp(valid_from)
         end = None if valid_until is None else timestamp(valid_until)
         share = None if share_until is None else timestamp(share_until)
@@ -275,6 +307,10 @@ class Ledger:
             (note_id,version,recorded,valid_from,valid_until,share_until,body,source,exception,basis_version)
             VALUES(?,?,?,?,?,?,?,?,?,?)""",
                         (note_id, version, now, start, end, share, body, source, exception, basis_version))
+        if op == "revise":
+            if self.db.execute("PRAGMA user_version").fetchone()[0] >= 12:
+                self.db.execute("DELETE FROM projections WHERE note_id=?", (note_id,))
+            revocations.remember(self.db, op, case_id, note_id, now, version)
         return {"case_id": case_id, "note_id": note_id, "version": version, "recorded": now}
 
     def _basis(self, case_id, basis_id, now):
@@ -341,7 +377,7 @@ class Ledger:
         notes = []
         for row in rows:
             own = row["case_id"] == case_id
-            if not own and row["mechanism"] not in tags:
+            if not own and (row["mechanism"] not in tags or row["mechanism"] == "supplier-terms"):
                 continue
             item = dict(row)
             if not own:
@@ -360,6 +396,7 @@ class Ledger:
     def _forget(self, op, now, *, case_id, if_version, confirm, note_id=None):
         # Never turn a missing note identifier into an unintended whole-case deletion.
         version = self._advance(case_id, if_version)
+        before = revocations.counts(self.db, case_id)
         if note_id is not None and confirm == "delete-note":
             lineage.forget_leaf(self.db, case_id, key(note_id, "note_id"))
             result = self.db.execute("DELETE FROM notes WHERE id=? AND case_id=?",
@@ -373,6 +410,8 @@ class Ledger:
             version = None
         else:
             raise ValueError("Explicit delete-note or delete-case confirmation required")
-        return {"deleted": "note" if note_id else "case", "version": version,
+        revocations.remember(self.db, confirm, case_id, note_id, now, version)
+        return {"inventory": revocations.receipt(self.db, case_id, before),
+                "deleted": "note" if note_id else "case", "version": version,
                 "scope": "active local ledger including revisions",
                 "unverified": ["backups", "exports", "transcripts", "other copies"]}

@@ -10,6 +10,8 @@ The design must support discovery before a specific choice exists. Start with a 
 
 [Phase 0](phase-0.md) closes the offline baseline and the synthetic discovery checklist. It includes a reproducible historical audit, a zero-spend policy, grouped development cases and a bilingual correction test.
 
+[Phase 1](phase-1.md) covers the local case and recall gate and the 16 assigned stories. It adds narrow destination-specific checks, deletion recovery, conflict review and supplier-term receipts. The owner supplies structured facts and permissions. External delivery and deletion remain unverified.
+
 Before resuming, follow [the recovery prompt](continue.md) and check the remote branches for newer revisions. The [engineering plan](plan/Strategist-Plan.md) describes the target. Its coverage labels refer to the original baseline.
 
 | Revision | Observed behavior | Boundary |
