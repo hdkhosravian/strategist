@@ -132,8 +132,12 @@ def handle(store, case, now, *, action, **args):
             raise ValueError("Invalid knowledge date")
         active = _active(rows, cutoff, available)
         rules = [r for r in active if r["kind"] == "notice"]
-        plans = {p["contract"]: _screen(p, rules) for p in active if p["kind"] == "plan"}
-        return dict(plans=plans, known_at=cutoff, decision_authorized=False, projection_only=True)
+        registered = [p for p in active if p["kind"] == "plan"]
+        plans = {p["contract"]: _screen(p, rules) for p in registered if p["available"]}
+        withheld = len(registered) - len(plans)
+        return dict(plans=plans, withheld_plans=withheld, known_at=cutoff,
+                    review_required=bool(withheld or any(p["state"] == "hold" for p in plans.values())),
+                    decision_authorized=False, projection_only=True)
     require_save(args.pop("save_local", None))
     alias = key(args.pop("source_id", None), "source_id")
     group = key(args.pop("group", None), "group")

@@ -113,3 +113,15 @@ class Settlement(unittest.TestCase):
                 "SELECT details FROM settlement_entries WHERE evidence IS NULL").fetchone()[0])
         result = self.call(op="forget", case_id=self.case, if_version=self.version, confirm="delete-case")
         self.assertEqual(result["inventory"]["removed"]["settlements"], 3)
+
+    def test_withdrawn_contract_never_appears_even_in_historical_reports(self):
+        self.plan("confidential")
+        self.plan("public")
+        cutoff = self.now.isoformat()
+        self.now += timedelta(hours=1)
+        self.write(op="lineage", action="withdraw", source_id="confidential", confirm="withdraw-source")
+        for options in ({}, {"known_at": cutoff}):
+            report = self.call(op="settlement", action="review", case_id=self.case, **options)
+            self.assertNotIn("confidential", str(report))
+            self.assertEqual(report["withheld_plans"], 1)
+            self.assertEqual(report["plans"]["public"]["state"], "within_floor")
