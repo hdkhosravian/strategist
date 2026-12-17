@@ -20,6 +20,8 @@ The [paired revision experiment](docs/revision-trial.md) compares a private seco
 
 Run `python3 -B examples/forecast_review.py` to see why [conditional forecasts](docs/outcomes.md) can have different scoring eligibility even when both customers renew.
 
+Run `python3 -B examples/lineage_review.py` to trace [source dependencies](docs/lineage.md), quarantine five repetitions of a simulation and withdraw a provisional lesson.
+
 Use `python3 -B review/benchmark.py` to verify the 100-case archive, or add `--brief S071` to see one opening without its solution.
 
 ## Run Hermes locally

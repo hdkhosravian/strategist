@@ -18,7 +18,7 @@ Read the following files from the current revision. Follow newer decision record
 
 - **Direction and scope** — README.md, docs/plan/Strategist-Plan.md and docs/implementation.md. Review the current decisions in docs/adr/ and follow their linked stories, scope and rollback notes. The formatted plan is docs/plan/Strategist-Plan.pdf. Distinguish the plan’s historical baseline from current capabilities.
 - **Evidence and assumptions** — docs/design-research.md, docs/research.md, docs/review.md, docs/opportunities.md and docs/case.md. Identify uncertainty, opposing findings and the conditions that would change the design. Verify changing technical assumptions against primary sources and the pinned dependency code.
-- **Operational boundaries** — docs/hermes.md, docs/local-journal.md, docs/evidence.md, docs/source-review.md, docs/cash.md, docs/analysis.md, docs/reader.md, docs/jobs.md, docs/provider-simulation.md, docs/review-board.md, docs/weekly.md, docs/outcomes.md, companion/, strategist.py, council/, hermes/config.yaml and hermes/SOUL.md. Inspect real commands, storage, permissions, model routes and the installed profile. Initialization is a snapshot. Avoid overwriting owner modifications.
+- **Operational boundaries** — docs/hermes.md, docs/local-journal.md, docs/evidence.md, docs/source-review.md, docs/cash.md, docs/analysis.md, docs/reader.md, docs/jobs.md, docs/provider-simulation.md, docs/review-board.md, docs/weekly.md, docs/outcomes.md, docs/lineage.md, companion/, strategist.py, council/, hermes/config.yaml and hermes/SOUL.md. Inspect real commands, storage, permissions, model routes and the installed profile. Initialization is a snapshot. Avoid overwriting owner modifications.
 - **Advisory behavior** — skills/strategy-council/SKILL.md and its references under skills/strategy-council/references/. Review discovery.md, evidence.md, deliberation.md, bargaining.md, portfolio.md, continuity.md and lenses.md as relevant.
 - **Acceptance evidence** — review/, review/eval/manifest.json, review/exercises.md, docs/revision-trial.md, examples/ and docs/plan/Strategist-Evaluation.zip. Read any newer tests, release notes, design decisions and handoff records. Protect the original evaluation archive and keep answers away from solver contexts.
 
@@ -39,6 +39,7 @@ python3 -B examples/worker_recovery.py
 python3 -B examples/provider_recovery.py
 python3 -B examples/board_review.py
 python3 -B examples/forecast_review.py
+python3 -B examples/lineage_review.py
 ```
 
 For browser work follow docs/reader.md, run the companion tests and exercise the Chromium fixture. Record which browser interactions were simulated and which were observed on an authorized device.

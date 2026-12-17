@@ -53,6 +53,8 @@ The interview supports one four-choice question in English and Persian. Choose A
 
 A successful write returns the new case version and note ID. Use the current case version for subsequent changes. A stale write fails. Read the case again and reconcile before retrying. Do not retry a write blindly after losing its response.
 
+For explicit source dependencies, use [tracked registration and admission](lineage.md). Tracked notes require the lineage operations for withdrawal and dependent deletion. Ordinary record and revise requests retain their behavior for unrelated notes.
+
 ## Operations
 
 | Operation | Input and behavior |
