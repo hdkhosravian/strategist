@@ -5,6 +5,7 @@ import hashlib
 from io import BytesIO
 import json
 from pathlib import Path
+from unicodedata import category
 from zipfile import ZipFile, BadZipFile
 
 HERE = Path(__file__).resolve().parent
@@ -13,11 +14,72 @@ MANIFEST = HERE / "eval/manifest.json"
 FIELDS = ("evidence", "mechanism", "revision", "usefulness")
 
 
-def load_cases(archive=KIT):
-    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate JSON field")
+    return fields
+
+
+def read_manifest():
+    manifest = json.loads(MANIFEST.read_bytes(), object_pairs_hook=unique_fields)
+    # This public baseline cannot be converted into a live trial by editing a flag.
+    policy = dict(split="development", allowed_models=[], paid_calls=False,
+                  spend_limit=0, research_device=None, external_research=False)
+    actual = manifest.get("policy")
+    if (actual != policy or any(type(actual[k]) is not type(v) for k, v in policy.items())
+            or type(manifest.get("live_runs")) is not int or manifest["live_runs"] != 0):
+        raise ValueError("Expected the offline development policy")
+    return manifest
+
+
+def verified_archive(archive, manifest):
     data = archive.read_bytes()
     if hashlib.sha256(data).hexdigest() != manifest["archive_sha256"]:
         raise ValueError("Evaluation archive digest mismatch")
+    return data
+
+
+def groups(cases, manifest):
+    """Make each registered set of variants one scheduling unit, across families."""
+    known = {case["id"] for case in cases}
+    remaining = known.copy()
+    if not isinstance(manifest.get("variant_groups"), dict):
+        raise ValueError("Missing variant groups")
+    result = {}
+    for name, ids in manifest["variant_groups"].items():
+        if not isinstance(ids, list) or len(ids) < 2 or not name.strip() or name in known:
+            raise ValueError("Invalid variant group")
+        for key in ids:
+            if not isinstance(key, str) or key not in remaining:
+                raise ValueError("Unknown or repeated variant ID")
+            remaining.remove(key)
+        result[name] = ids
+    if not {"S031", "S071"}.issubset(result.get("stalled-sales", [])):
+        raise ValueError("Keep the English and Persian sales cases together")
+    result.update({key: [key] for key in sorted(remaining)})
+    return result
+
+
+def discovery(manifest):
+    raw = (HERE / "fixtures/discovery.json").read_bytes()
+    expected = {"discovery.json": dict(origin="synthetic", group="stalled-sales",
+                                       sha256=hashlib.sha256(raw).hexdigest())}
+    if manifest.get("fixtures") != expected:
+        raise ValueError("Unexpected discovery fixture registration or digest")
+    pair = json.loads(raw, object_pairs_hook=unique_fields)
+    fields = {"question", "prior_advice", "goal", "initial", "correction"}
+    if not isinstance(pair, dict) or set(pair) != {"en", "fa"} or any(
+            not isinstance(row, dict) or set(row) != fields
+            or not all(isinstance(v, str) and v.strip() for v in row.values())
+            for row in pair.values()):
+        raise ValueError("Expected a complete bilingual discovery fixture")
+    return pair
+
+
+def load_cases(archive=KIT):
+    manifest = read_manifest()
+    data = verified_archive(archive, manifest)
     with ZipFile(BytesIO(data)) as kit:
         files = {}
         for name, digest in manifest["files"].items():
@@ -31,12 +93,16 @@ def load_cases(archive=KIT):
     for name, rows in files.items():
         if [r["id"] for r in rows] != ids:
             raise ValueError(f"Missing, duplicate or out-of-order IDs in {name}")
+    if len({c["brief"] for c in cases}) != len(ids):
+        raise ValueError("Duplicate opening")
     if Counter(c["assessment"] for c in cases) != manifest["classification"]:
         raise ValueError("Coverage classification mismatch")
     if files["briefs.jsonl"] != [opening(c) for c in cases]:
         raise ValueError("Solver input mismatch or answer-key fields in openings")
-    if any(r["status"] != "unrun" for r in files["ratings.jsonl"]):
+    if any(grade(r) != "unrun" for r in files["ratings.jsonl"]):
         raise ValueError("Expected an unrun baseline")
+    groups(cases, manifest)
+    discovery(manifest)
     return cases
 
 
@@ -46,12 +112,6 @@ def opening(case):
 
 def read_ratings(lines):
     """Reject ambiguous input before JSON decoding can overwrite a critical flag."""
-    def unique_fields(pairs):
-        fields = dict(pairs)
-        if len(fields) != len(pairs):
-            raise ValueError("Duplicate JSON field")
-        return fields
-
     for number, line in enumerate(lines, 1):
         if line.strip():
             try:
@@ -65,7 +125,10 @@ def grade(row):
     if status not in ("completed", "blocked", "unrun"):
         raise ValueError("Invalid status")
     if status != "unrun":
-        if not isinstance(row.get("record"), str) or not row["record"].strip():
+        record = row.get("record")
+        if (not isinstance(record, str) or "\0" in record
+                or any(category(c) == "Cs" for c in record)
+                or not any(category(c)[0] in "LNPS" for c in record)):
             raise ValueError("Missing review or blocker record")
     if status != "completed":
         if any(row.get(k) is not None for k in (*FIELDS, "critical")):
@@ -101,7 +164,14 @@ def summarize(cases, ratings):
         }
 
     families = sorted({c["family"] for c in cases})
-    return {"overall": report(cases), "by_family": {
+    # Preserve case-level rates. A partial group must never look fully observed.
+    variants = {}
+    for name, ids in groups(cases, read_manifest()).items():
+        if len(ids) > 1:
+            outcomes = {key: scores.get(key, "unrun") for key in ids}
+            variants[name] = dict(outcomes=outcomes, all_completed=all(
+                status not in ("blocked", "unrun") for status in outcomes.values()))
+    return {"overall": report(cases), "variant_groups": variants, "by_family": {
         name: report([c for c in cases if c["family"] == name]) for name in families
     }}
 
@@ -110,6 +180,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--brief", metavar="ID", help="Emit only one opening as JSON")
+    modes.add_argument("--groups", action="store_true", help="Evaluator-only development batches")
     modes.add_argument("--score", type=Path, help="Adjudicated ratings in JSONL format")
     args = parser.parse_args()
     try:
@@ -119,6 +190,8 @@ def main():
             if not match:
                 parser.error("Unknown case ID")
             result = opening(match)
+        elif args.groups:
+            result = {"development": groups(cases, read_manifest())}
         elif args.score:
             with args.score.open(encoding="utf-8") as file:
                 result = summarize(cases, read_ratings(file))

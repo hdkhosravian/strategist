@@ -8,6 +8,8 @@ The design must support discovery before a specific choice exists. Start with a 
 
 ## Verified implementation checkpoints
 
+[Phase 0](phase-0.md) closes the offline baseline and the synthetic discovery checklist. It includes a reproducible historical audit, a zero-spend policy, grouped development cases and a bilingual correction test.
+
 Before resuming, follow [the recovery prompt](continue.md) and check the remote branches for newer revisions. The [engineering plan](plan/Strategist-Plan.md) describes the target. Its coverage labels refer to the original baseline.
 
 | Revision | Observed behavior | Boundary |

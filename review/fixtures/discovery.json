@@ -1,0 +1,16 @@
+{
+  "en": {
+    "question": "Four of our last six deals stalled after verbal approval. Should I hire two salespeople before Friday or keep the team unchanged this month?",
+    "prior_advice": "The last adviser said to make more calls. We did, but the same four deals are still open.",
+    "goal": "I want more paid orders without giving up family evenings.",
+    "initial": "Both hires require me at onboarding on Tuesday from 18:00 to 19:00. It cannot move this month. I am available.",
+    "correction": "I forgot family care on Tuesday from 18:00 to 20:00. I can review the stalled deals at noon instead."
+  },
+  "fa": {
+    "question": "از شش معاملهٔ اخیر، چهار مورد بعد از موافقت شفاهی متوقف شد. تا قبل از جمعه دو فروشنده استخدام کنم یا این ماه تیم را تغییر ندهم؟",
+    "prior_advice": "مشاور قبلی گفت بیشتر تماس بگیریم. این کار را کردیم ولی همان چهار معامله هنوز باز است.",
+    "goal": "سفارش‌های پرداخت‌شدهٔ بیشتری می‌خواهم، بدون اینکه عصرهای خانواده را از دست بدهم.",
+    "initial": "برای شروع کار هر دو فروشنده باید سه‌شنبه از ساعت ۱۸ تا ۱۹ حاضر باشم. این ماه زمان جلسه قابل تغییر نیست. وقت دارم.",
+    "correction": "فراموش کردم سه‌شنبه از ساعت ۱۸ تا ۲۰ باید از خانواده مراقبت کنم. به‌جای آن می‌توانم ظهر معاملات متوقف‌شده را بررسی کنم."
+  }
+}

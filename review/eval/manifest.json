@@ -14,5 +14,61 @@
     "T": 12,
     "B": 52
   },
-  "live_runs": 0
+  "live_runs": 0,
+  "policy": {
+    "split": "development",
+    "allowed_models": [],
+    "paid_calls": false,
+    "spend_limit": 0,
+    "research_device": null,
+    "external_research": false
+  },
+  "fixtures": {
+    "discovery.json": {
+      "sha256": "bc748393c0b91602c65af471d2ac684729a42c753a90208eabd3a550ddd3a48b",
+      "origin": "synthetic",
+      "group": "stalled-sales"
+    }
+  },
+  "variant_groups": {
+    "partnership": [
+      "S004",
+      "S005",
+      "S006",
+      "S007",
+      "S047"
+    ],
+    "protected-time": [
+      "S010",
+      "S013",
+      "S076"
+    ],
+    "weekly-load": [
+      "S038",
+      "S096"
+    ],
+    "forecast-coverage": [
+      "S025",
+      "S095"
+    ],
+    "stalled-sales": [
+      "S031",
+      "S071",
+      "S072",
+      "S078"
+    ],
+    "peer-influence": [
+      "S033",
+      "S040"
+    ],
+    "payroll-liquidity": [
+      "S001",
+      "S063",
+      "S098"
+    ],
+    "executable-quote": [
+      "S064",
+      "S088"
+    ]
+  }
 }
