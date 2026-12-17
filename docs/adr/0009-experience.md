@@ -9,3 +9,7 @@ Use a disposable copy for upgrades. Older launchers do not understand new recove
 ## Dated settlement · schema 16
 
 A global overwrite would lose the basis of past decisions. Save append-only contract plans and notice corrections against reviewed, immutable evidence. Recompute the screen for every registered plan at the requested knowledge date. Distinguish applicability at acceptance from the time of recording. Suppress generic settlement advice and its tracked descendants during a regime change. Use the individual screen for exceptions. Keep a version marker outside the database. Lost entries block review and reuse. Erasure clears the linked payload and retains a gap marker until case deletion. This prevents a deleted exception or restriction silently turning into the old policy.
+
+## Transfer and review
+
+Use operator-confirmed mechanism tags, an observed episode, a contrary example and a bounded question. Apply the same current constraints to each comparison and withhold a missing arm. Rebuild on every request under the writer lock. No retained answer cache or embedding store can bypass a withdrawal. The synthetic episode arm deliberately overgeneralizes to expose harm. It never authorizes action. Investigations in [design research](../design-research.md) and [review](../review.md) motivate testing obsolete evidence, conformity and independent judgments. Only prospective paired evidence could justify changing the default.

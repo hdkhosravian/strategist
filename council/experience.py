@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from fractions import Fraction
 import json
 
-from . import lineage, outcomes, sources
+from . import lineage, outcomes, sources, transfer
 from .policy import key, timestamp, unique_pairs
 
 
@@ -196,7 +196,8 @@ def _extraction(store, case, now, *, format, mechanism, report, **approval):
 
 
 def handle(store, case, now, *, action, **args):
-    handlers = {"observe": _observe, "debrief": _debrief, "handoffs": _handoffs,
+    handlers = {"candidate": transfer.candidate, "transfer": transfer.compare,
+                "observe": _observe, "debrief": _debrief, "handoffs": _handoffs,
                 "extraction": _extraction}
     if action not in handlers:
         raise ValueError("Unknown experience operation")

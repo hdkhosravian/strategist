@@ -175,7 +175,7 @@ class Ledger:
 
     def _experience(self, op, now, *, case_id, action, **args):
         case = self._case(case_id)
-        if action in ("observe", "handoffs"):
+        if action in ("observe", "handoffs", "candidate"):
             _extend(self.db, 10, False)
         if action == "debrief":
             _extend(self.db, 9, False)

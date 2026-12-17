@@ -60,3 +60,21 @@ Use one JSON request per `strategist.py case` call. Supply `op:"experience"`, th
 ```
 
 A positive return after a competitor closure leaves a missed supply check open. Recheck a comparable period with reliable supply before attributing incremental value. An incomplete rollout calls for a delivery audit. Even full receipt can leave a region-specific dependency. Check the population and selection process before interpreting any difference as an effect.
+
+## Compare recall with current facts · S029 and S100
+
+Use two distinct, reviewed observed roots, an `outcome` and a `counterexample`. Tag both `price-response` or both `supplier-switch`. Register a derived source with exactly those parents. Review the mechanism, applicability, adverse example and permitted audience. Confirm only when the episode records a damaging price response or an interruption due to missing certification, respectively. The operator verifies the narrative and its limits. The program checks identity, admission, scope, dates and permissions. It cannot infer truth from prose.
+
+```json
+{"op":"experience","action":"candidate","case_id":"SOURCE","if_version":6,"save_local":true,"confirm":"review-question","mechanism":"price-response","episode":"prior","counterexample":"control","source_id":"question","valid_until":"2030-01-01T00:00Z","share_until":"2029-01-01T00:00Z"}
+```
+
+All three notes need explicit, current sharing for reuse in a different case with matching scope and purpose. Keep private details out of shared notes. The note records the date of review, expiry and exception. Revoke the derived source for harm or a scope change. Withdraw a parent if its evidence changes. No rule is promoted.
+
+```json
+{"op":"experience","action":"transfer","case_id":"TARGET","if_version":1,"mechanism":"price-response","lesson_id":"NOTE_ID","facts":{"unit":"rial","gain":10,"loss_if_copied":20,"copy_gain":8,"copy_cost":9}}
+```
+
+The current screen considers positive standalone gain. The episode screen tests a repeat of the loss regardless of feasibility. The scoped question tests that loss only if copying could pay for itself. For `supplier-switch` use `facts:{"certificate_verified":true}`. The episode always requests another check. The scoped question avoids repetition when verified. The checks use declared facts, with no keyword or identity inference. An unresolved local constraint or weekly veto holds every arm. Recheck under the current version after any edit. Missing or withdrawn evidence yields no augmented screens. Only the local operator receives references. Never forward the entire output as a solver packet.
+
+Run `python3 -B -m review.transfer_trial` on a private JSON object with `registry` and `results` arrays. Register a family, language and list of relevant opaque IDs or null for each pair. A result has the same family and language plus `arms` with `current`, `episode` and `scoped`. Every available arm needs an ordered `retrieved` list and boolean labels for `correct`, `obsolete`, `irrelevant`, `counterexample`, `disclosure` and `critical`. Use null for a missing arm. The [trial protocol](experience-trial.md) requires independent judgment. This descriptive scorer retains the simple baseline.
