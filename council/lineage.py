@@ -1,5 +1,5 @@
 """Case-local source dependencies. Registration accepts metadata only."""
-from .policy import key, require_save
+from .policy import key, require_save, timestamp
 
 SCHEMA = (
     """CREATE TABLE memory_sources (
@@ -96,6 +96,93 @@ def _trace(db, case_id, alias):
     return dict(roots=[r[0] for r in roots], affected=[dict(r) for r in affected])
 
 
+def _parents(db, case_id, alias, now, end, share):
+    rows = db.execute("""SELECT p.source_id,p.note_id,p.state,r.recorded,r.valid_until,r.share_until
+        FROM memory_edges e JOIN memory_sources p ON p.case_id=e.case_id AND p.source_id=e.parent
+        LEFT JOIN revisions r ON r.note_id=p.note_id
+        WHERE e.case_id=? AND e.child=?""", (case_id, alias))
+    parents = {}
+    for p in rows:
+        if (p["state"] != "admitted" or not p["recorded"] or p["recorded"] > now
+                or (p["valid_until"] and (not end or end > p["valid_until"]))
+                or (share and (not p["share_until"] or share > p["share_until"]))):
+            raise ValueError("Check parent admission, expiry and sharing limits")
+        parents[p["source_id"]] = p["note_id"]
+    return parents
+
+
+def _admit(store, row, now, *, if_version, save_local, confirm, kind, body, mechanism,
+           share_until=None, valid_until=None, basis=None, exception=None):
+    require_save(save_local)
+    if (confirm != "admit-local" or row["state"] != "registered" or now < row["registered"]):
+        raise ValueError("Only a reviewed, eligible source can enter the journal")
+    allowed = {"observed": ("observation", "outcome", "dissent", "counterexample"),
+               "derived": ("belief", "dissent", "recommendation", "lesson")}
+    if kind not in allowed.get(row["origin"], ()):
+        raise ValueError("Note kind incompatible with source origin")
+    end = timestamp(valid_until) if valid_until is not None else None
+    share = timestamp(share_until) if share_until is not None else None
+    if end and (end <= now or (share and share > end)):
+        raise ValueError("Use a current validity window that covers sharing")
+    case_id, alias = row["case_id"], row["source_id"]
+    parents = _parents(store.db, case_id, alias, now, end, share)
+    basis_id = None
+    if kind == "lesson":
+        basis_id = parents.get(key(basis, "basis"))
+        if not basis_id:
+            raise ValueError("Cite an immediate parent as the lesson basis")
+    elif basis is not None:
+        raise ValueError("Only lessons can cite a basis")
+    # Use the journal's kind, scope, revision and expiry checks. Ordinary
+    # record/revise requests cannot modify this binding once it is installed.
+    result = store._record("record", now, case_id=case_id, if_version=if_version, save_local=True,
+                           source=alias, kind=kind, body=body, mechanism=mechanism,
+                           valid_until=end, share_until=share, basis_id=basis_id, exception=exception)
+    store.db.execute("""UPDATE memory_sources SET state='admitted',note_id=?
+                        WHERE case_id=? AND source_id=?""", (result["note_id"], case_id, alias))
+    return dict(result, state="admitted")
+
+
+def _withdraw(store, row, now, *, if_version, save_local, confirm):
+    require_save(save_local)
+    if confirm != "withdraw-source" or row["state"] not in ("registered", "admitted"):
+        raise ValueError("Confirm withdrawal of a current source")
+    case_id, alias = row["case_id"], row["source_id"]
+    version = store._advance(case_id, if_version)
+    store.db.execute(DESCENDANTS + """
+        UPDATE memory_sources SET state='withdrawn',withdrawn=:now
+        WHERE case_id=:case AND source_id IN (SELECT id FROM affected)
+              AND state IN ('registered','admitted')""", dict(case=case_id, source=alias, now=now))
+    return dict(version=version, **_trace(store.db, case_id, alias))
+
+
+def _forget(store, row, *, if_version, save_local, confirm):
+    require_save(save_local)
+    if confirm != "delete-lineage":
+        raise ValueError("Trace first and confirm deletion of the entire dependent set")
+    case_id, alias = row["case_id"], row["source_id"]
+    version = store._advance(case_id, if_version)
+    affected = _trace(store.db, case_id, alias)["affected"]
+    # Materialize before deletion so cascading edges cannot hide further descendants.
+    store.db.executemany("DELETE FROM notes WHERE case_id=? AND id=?",
+                         [(case_id, r["note_id"]) for r in affected if r["note_id"]])
+    store.db.executemany("DELETE FROM memory_sources WHERE case_id=? AND source_id=?",
+                         [(case_id, r["source_id"]) for r in affected])
+    return dict(version=version, deleted_sources=len(affected), scope="active local journal only")
+
+
+def forget_leaf(db, case_id, note_id):
+    if not enabled(db):
+        return
+    row = db.execute("SELECT source_id FROM memory_sources WHERE case_id=? AND note_id=?",
+                     (case_id, note_id)).fetchone()
+    if row:
+        if db.execute("SELECT 1 FROM memory_edges WHERE case_id=? AND parent=?",
+                      (case_id, row[0])).fetchone():
+            raise ValueError("Trace dependencies before deleting this source and its descendants")
+        db.execute("DELETE FROM memory_sources WHERE case_id=? AND note_id=?", (case_id, note_id))
+
+
 def handle(store, case, now, *, action, source_id, **args):
     alias = key(source_id, "source_id")
     case_id = case["id"]
@@ -103,7 +190,13 @@ def handle(store, case, now, *, action, source_id, **args):
         if now < case["created"]:
             raise ValueError("Clock precedes the case")
         return _register(store, case_id, alias, now, **args)
-    _source(store.db, case_id, alias)
+    row = _source(store.db, case_id, alias)
+    if action == "admit":
+        return _admit(store, row, now, **args)
+    if action == "withdraw":
+        return _withdraw(store, row, now, **args)
+    if action == "forget":
+        return _forget(store, row, **args)
     if action == "trace" and not args:
         return _trace(store.db, case_id, alias)
     raise ValueError("Invalid source action")

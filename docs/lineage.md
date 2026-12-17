@@ -23,3 +23,26 @@ Register an independent real interview with a new alias, origin `observed` and a
 ```
 
 The roots are the distinct original aliases behind the selected source. The affected list contains the source and all its descendants once, even when multiple paths reach them. Aliases alone do not prove independent observations. A person can still omit provenance or retype a quote with an unrelated alias. Existing untracked notes retain their earlier behavior.
+
+## Admit one reviewed note
+
+Registration never saves a note body. The operator must explicitly admit each eligible source. The example assumes a newly registered observed alias named `interview-2` and case version 4. Use the actual version in the journal.
+
+```json
+{"op":"lineage","action":"admit","case_id":"CASE_ID","if_version":4,"save_local":true,"confirm":"admit-local","source_id":"interview-2","kind":"observation","mechanism":"price","body":"The buyer confirmed the quoted amount."}
+```
+
+- Observed sources can supply an observation, outcome, dissent or counterexample. Derived sources can supply a belief, dissent, recommendation or provisional lesson.
+- Every parent must already have an eligible note. A derived note cannot remain valid or shared longer than any parent. Use `valid_until` and `share_until` with explicit time zones. Omit sharing to keep a note local to its case.
+- A lesson requires an immediate observation or outcome parent identified by its alias in `basis`, a countercondition in `exception` and a future `valid_until`. A lesson stays provisional.
+- Tracked notes are immutable. Use a new alias and fresh consent for corrected evidence. The ordinary record and revise operations reject existing tracked aliases in the case and cannot rewrite tracked notes or use them as a lesson basis.
+
+## Withdraw or erase
+
+Inspect the affected set first. The following action permanently excludes the selected source and all dependent notes from active and historical views, ranked recall and new brief preparation. It retains local records for audit. Withdrawal cannot retract previous exports or prompts.
+
+```json
+{"op":"lineage","action":"withdraw","case_id":"CASE_ID","if_version":5,"save_local":true,"confirm":"withdraw-source","source_id":"interview-2"}
+```
+
+For permanent local deletion, use the same fields with the latest version, action `forget` and confirmation `delete-lineage`. This removes the source, all its descendants and their notes, including mixed-origin conclusions. Unrelated parents remain. Ordinary note deletion works on a tracked leaf. Whole-case deletion includes every source in that case. Erasure removes the alias reservation too. Keep aliases unique when entering later evidence. Backups and prior copies require separate handling.

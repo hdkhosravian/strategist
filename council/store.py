@@ -297,14 +297,19 @@ class Ledger:
         if mechanisms is not None and not isinstance(mechanisms, list):
             raise ValueError("mechanisms must be a list of tags")
         tags = {normalize(v) for v in (mechanisms or [])}
+        # Permanent withdrawal takes priority over historical replay.
+        visibility = ""
+        if lineage.enabled(self.db):
+            visibility = """AND NOT EXISTS (SELECT 1 FROM memory_sources s
+                            WHERE s.note_id=n.id AND s.state!='admitted')"""
         # Pick the last revision known at the cutoff before filtering validity.
         # An expired replacement must never resurrect the superseded value.
         # Sharing across cases requires permission on that exact latest revision today.
-        rows = self.db.execute("""
+        rows = self.db.execute(f"""
             SELECT n.case_id, n.kind, n.mechanism, n.basis_id, r.*
               FROM cases c JOIN notes n ON n.case_id=c.id
               JOIN revisions r ON r.note_id=n.id
-             WHERE c.scope=:scope AND c.purpose=:purpose
+             WHERE c.scope=:scope AND c.purpose=:purpose {visibility}
                AND r.version=(SELECT max(x.version) FROM revisions x
                               WHERE x.note_id=n.id AND x.recorded<=:cutoff AND x.valid_from<=:effective)
                AND (r.valid_until IS NULL OR r.valid_until>:effective)
@@ -348,6 +353,7 @@ class Ledger:
         # Never turn a missing note identifier into an unintended whole-case deletion.
         version = self._advance(case_id, if_version)
         if note_id is not None and confirm == "delete-note":
+            lineage.forget_leaf(self.db, case_id, key(note_id, "note_id"))
             result = self.db.execute("DELETE FROM notes WHERE id=? AND case_id=?",
                                      (key(note_id, "note_id"), case_id))
             if not result.rowcount:

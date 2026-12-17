@@ -80,3 +80,106 @@ class SourceTests(unittest.TestCase):
                   source="old", body="historical", kind="observation", mechanism="price")
         with self.assertRaises(ValueError):
             self.register("old", "synthetic")
+
+    def admit(self, alias, **args):
+        defaults = dict(kind="observation", mechanism="price", body="قیمت بررسی شد",
+                        confirm="admit-local")
+        return self.request("admit", alias, **{**defaults, **args})
+
+    def after(self, days):
+        return (self.now + timedelta(days=days)).isoformat()
+
+    def recall(self):
+        return self.call(op="recall", case_id=self.other, mechanisms=["price"], query="قیمت")["notes"]
+
+    def preview(self, note):
+        with ledger(self.home, clock=lambda: self.now) as store:
+            return brief.prepare(store, case_id=self.other, question="How much?", mechanisms=["price"],
+                                 provider="fixture", model="demo", expires_at=self.after(1),
+                                 note_ids=[note])
+
+    def test_quarantine_reaches_fts_handoff_and_replacement_needs_new_consent(self):
+        self.register("sim", "synthetic")
+        self.register("copy", "derived", ["sim"])
+        for alias, kind in (("sim", "observation"), ("copy", "belief")):
+            with self.assertRaises(ValueError):
+                self.admit(alias, kind=kind, body="fabricated", share_until=self.after(5))
+        with ledger(self.home) as store:
+            self.assertNotIn("fabricated", "".join(store.db.iterdump()))
+        self.assertEqual(self.recall(), [])
+        self.register("real")
+        for change in (dict(confirm=True), dict(save_local=False), dict(kind="lesson")):
+            with self.assertRaises(ValueError):
+                self.admit("real", **change)
+        ref = self.admit("real", share_until=self.after(3))["note_id"]
+        self.assertEqual([n["note_id"] for n in self.recall()], [ref])
+        self.assertIn("قیمت", self.preview(ref)["prompt"])
+        with self.assertRaises(ValueError):
+            self.admit("real")
+
+    def test_parent_bounds_and_no_manual_relabelling(self):
+        self.register("interview")
+        self.register("copy", "derived", ["interview"])
+        with self.assertRaises(ValueError):
+            self.admit("copy", kind="belief")
+        ref = self.admit("interview", share_until=self.after(2), valid_until=self.after(3))
+        for args in (dict(kind="observation"), dict(kind="belief", valid_until=self.after(4)),
+                     dict(kind="belief", share_until=self.after(3)), dict(kind="belief")):
+            with self.assertRaises(ValueError):
+                self.admit("copy", **args)
+        for op, args in (("revise", dict(note_id=ref["note_id"], kind="observation")),
+                         ("record", dict(kind="lesson", basis_id=ref["note_id"],
+                                         exception="samples", valid_until=self.after(2)))):
+            with self.assertRaises(ValueError):
+                self.call(op=op, case_id=self.case, if_version=ref["version"], save_local=True,
+                          source="other", body="changed", mechanism="price", **args)
+        self.admit("copy", kind="belief", valid_until=self.after(3), share_until=self.after(2))
+        self.assertEqual(len(self.recall()), 2)
+        self.now += timedelta(days=2)
+        self.assertFalse(self.recall())
+
+    def test_withdrawal_blocks_older_cutoffs_and_leaves_other_parent_intact(self):
+        for alias in ("A", "B"):
+            self.register(alias)
+            self.admit(alias, share_until=self.after(3))
+        self.register("joint", "derived", ["A", "B"])
+        joint = self.admit("joint", kind="belief", share_until=self.after(3))
+        self.register("next", "derived", ["joint"])
+        last = self.admit("next", kind="dissent", share_until=self.after(3))
+        self.preview(last["note_id"])
+        before = self.after(0)
+        self.now += timedelta(hours=1)
+        self.request("withdraw", "A", confirm="withdraw-source")
+        self.assertEqual([r["source"] for r in self.recall()], ["B"])
+        old = self.call(op="view", case_id=self.case, known_at=before)
+        self.assertEqual([n["source"] for n in old["notes"]], ["B"])
+        self.assertEqual({r["state"] for r in self.request("trace", "A")["affected"]},
+                         {"withdrawn"})
+        for note in (joint, last):
+            with self.assertRaises(brief.UnavailableSelection):
+                self.preview(note["note_id"])
+        self.assertEqual(self.register("later", "derived", ["next"])["state"], "quarantined")
+
+    def test_forget_requires_explicit_subtree_and_removes_only_dependents(self):
+        self.register("root")
+        root = self.admit("root")
+        self.register("other")
+        self.admit("other")
+        self.register("child", "derived", ["root", "other"])
+        self.admit("child", kind="belief", body="private conclusion")
+        with self.assertRaises(ValueError):
+            self.call(op="forget", case_id=self.case, note_id=root["note_id"],
+                      if_version=7, confirm="delete-note")
+        with self.assertRaises(ValueError):
+            self.request("forget", "root", confirm="delete-note")
+        deleted = self.request("forget", "root", confirm="delete-lineage")
+        self.assertEqual(deleted["deleted_sources"], 2)
+        with self.assertRaises(ValueError):
+            self.request("trace", "child")
+        self.assertEqual(len(self.request("trace", "other")["affected"]), 1)
+        with ledger(self.home) as store:
+            self.assertNotIn("private conclusion", "".join(store.db.iterdump()))
+            self.assertFalse(store.db.execute("PRAGMA foreign_key_check").fetchall())
+        self.call(op="forget", case_id=self.case, if_version=8, confirm="delete-case")
+        with ledger(self.home) as store:
+            self.assertNotIn(self.case, "".join(store.db.iterdump()))
