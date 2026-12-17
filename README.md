@@ -18,6 +18,8 @@ Run `python3 -B examples/board_review.py` to see a [sealed local review](docs/re
 
 The [paired revision experiment](docs/revision-trial.md) compares a private second look with neutral and confident peer feedback on identical drafts.
 
+Run `python3 -B examples/forecast_review.py` to see why [conditional forecasts](docs/outcomes.md) can have different scoring eligibility even when both customers renew.
+
 Use `python3 -B review/benchmark.py` to verify the 100-case archive, or add `--brief S071` to see one opening without its solution.
 
 ## Run Hermes locally

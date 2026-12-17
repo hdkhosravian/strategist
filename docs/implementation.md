@@ -107,7 +107,13 @@ After [weekly constraints](https://github.com/hdkhosravian/strategist/commit/111
 
 The evaluator measures harmful changes and corrections on matched drafts. The operator must pin the digest and isolate presentations. Actual behavior under peer pressure, independence, general claim handling and live source review remain unverified.
 
-**Next offline acceptance check.** PR 08, S024–S025. Link a frozen forecast to the actual observed action. Exclude an unchosen condition, pending outcomes and incomparable baselines. Reproduce the 0.09 Brier loss for a matched 70% renewal and report coverage as late results mature. Keep this independent of live-agent certification. Require explicit permission, a known ceiling and authoritative reconciliation before live dispatch. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
+### PR 08 · Conditional outcomes
+
+The [revision evaluator fix](https://github.com/hdkhosravian/strategist/commit/f639d42b7b6913dd47720e960ca440d1022175c7) passed 184 tests with pinned Hermes. It rejects invisible labels while preserving Persian word joiners. Work on `feature/forecast-outcomes` started there under [ADR 0005](adr/0005-conditional-outcomes.md).
+
+[Forecast registration](https://github.com/hdkhosravian/strategist/commit/fae4dc7bdc8d6a3adf3aa41782a6ff2680fa50c7) freezes event membership and comparable baselines before action. The [resolution checkpoint](https://github.com/hdkhosravian/strategist/commit/54814cc6c42301cb7678c0610b042b57a8c02d92) passed 191 tests with pinned Hermes. S024 distinguishes changed support from an eligible renewal. The [forecast guide](outcomes.md) covers corrections, cutoffs and local-only storage. Real action and source verification remain external.
+
+**Next offline acceptance check.** S025 needs a matched cohort report with delayed outcomes, missing baselines and fixed coverage denominators. Require explicit permission, a known ceiling and authoritative reconciliation before live dispatch. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
 
 ## Start with the smallest comparison
 
