@@ -16,6 +16,8 @@ Run `python3 -B examples/provider_recovery.py` to [rehearse a provider outage](d
 
 Run `python3 -B examples/board_review.py` to see a [sealed local review](docs/review-board.md) compare a signed amendment with two summaries, then replay the case for a different buyer scope. The same example checks a [one-week exception](docs/weekly.md) against the original workload limit.
 
+The [paired revision experiment](docs/revision-trial.md) compares a private second look with neutral and confident peer feedback on identical drafts.
+
 Use `python3 -B review/benchmark.py` to verify the 100-case archive, or add `--brief S071` to see one opening without its solution.
 
 ## Run Hermes locally

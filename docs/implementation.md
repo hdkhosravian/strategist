@@ -101,7 +101,13 @@ The [local replay](../examples/board_review.py) tests the S032 payment example u
 
 S038 covers declared whole minutes for one schedule. The local token cannot authenticate a signed document or enforce limits on external workflows. Check both the weekly and payment conditions from the current journal before relying on a comparison.
 
-**Next acceptance check.** S040 needs a paired, blinded comparison of initial and revised decisions, separating harmful reversals from justified corrections. Require explicit permission, a known ceiling and authoritative reconciliation before live dispatch. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
+### PR 07 · Revision experiment
+
+After [weekly constraints](https://github.com/hdkhosravian/strategist/commit/111326cbd04d2b3c3e364fb2c1d307bbc212f819) reached main, `feature/revision-trial` added a [paired evaluator](https://github.com/hdkhosravian/strategist/commit/c5a53a0d0e2e1dd8426a30a9b2ca13193db57abd) for S040. The [CLI checkpoint](https://github.com/hdkhosravian/strategist/commit/5843a5479128d98b4174ab928d2ded80131aadb6) passed 183 tests on Python 3.14 with pinned Hermes. Python 3.10, 3.12 and 3.13 each passed 182 and skipped the Hermes integration. All 16 binary draft and response combinations were checked. The Persian [example](revision-trial.md) used scripted decisions.
+
+The evaluator measures harmful changes and corrections on matched drafts. The operator must pin the digest and isolate presentations. Actual behavior under peer pressure, independence, general claim handling and live source review remain unverified.
+
+**Next offline acceptance check.** PR 08, S024–S025. Link a frozen forecast to the actual observed action. Exclude an unchosen condition, pending outcomes and incomparable baselines. Reproduce the 0.09 Brier loss for a matched 70% renewal and report coverage as late results mature. Keep this independent of live-agent certification. Require explicit permission, a known ceiling and authoritative reconciliation before live dispatch. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
 
 ## Start with the smallest comparison
 
