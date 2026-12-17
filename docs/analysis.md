@@ -119,3 +119,7 @@ All options must cover the same named states. Use whole days on the same timelin
 Within each state the best feasible payoff is the reference. Each option's worst regret is its largest gap from that reference. The smallest such gap wins. All tied choices remain visible. An empty list means no feasible option was supplied.
 
 Here staging wins with worst regret 42. Moving the signal to day 25 removes the upside. Full commitment then wins with worst regret 80. Keeping the late signal and lowering the limit to 50 excludes full commitment, so waiting wins. This comparison assumes the stated payoffs and does not assign probabilities.
+
+## Keep dependent commitments on one timeline
+
+Use `op="timeline"` with an ordered `steps` array of objects containing `id`, `site`, `start` and `end` plus a `sites` array of candidate site aliases. Timestamps must include their offset. The [S042 example](../review/test_routing.py) checks one lease, installation, certification and invoice sequence. Mixed sites and overlapping steps fail. The longest declared steps are candidates for a bottleneck check. The owner still verifies lead times and missing dependencies. Investigate alternative locations in parallel before the first commitment. No task is dispatched by this calculation.

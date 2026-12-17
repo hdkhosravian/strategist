@@ -1,5 +1,7 @@
 """Capacity and time vetoes for a single resource."""
-from .policy import timestamp
+from datetime import datetime
+
+from .policy import key, timestamp
 
 
 def capacity(request):
@@ -54,3 +56,32 @@ def calendar(request):
                  for j, (left, right) in enumerate(protected)
                  if start < right and left < end]
     return dict(clear=not conflicts, conflicts=conflicts)
+
+
+def timeline(request):
+    """One ordered commitment chain. Research alternatives before committing."""
+    if request.keys() != {"op", "steps", "sites"} or not isinstance(request["sites"], list):
+        raise ValueError("Supply the chain and the sites under consideration")
+    sites = [key(s, "site") for s in request["sites"]]
+    if not sites or len(sites) != len(set(sites)):
+        raise ValueError("Supply distinct site aliases")
+    steps = request["steps"]
+    if not isinstance(steps, list) or not steps:
+        raise ValueError("Require one dated plan")
+    path = []
+    seen = set()
+    for step in steps:
+        if not isinstance(step, dict) or step.keys() != {"id", "site", "start", "end"}:
+            raise ValueError("Require a site and interval per commitment")
+        name, site = key(step["id"], "step"), key(step["site"], "site")
+        start, end = timestamp(step["start"]), timestamp(step["end"])
+        if (site not in sites or name in seen or end <= start
+                or path and (site != path[0]["site"] or start < path[-1]["end"])):
+            raise ValueError("One site, unique steps and ordered intervals required")
+        seen.add(name)
+        path.append(dict(id=name, site=site, start=start, end=end))
+    durations = [datetime.fromisoformat(s["end"]) - datetime.fromisoformat(s["start"]) for s in path]
+    longest = max(durations)
+    return dict(chain=path, planners=1, parallel_site_checks=sites if len(sites) > 1 else [],
+                before=path[0]["start"], verify_longest=[step["id"] for step, length in
+                    zip(path, durations) if length == longest])

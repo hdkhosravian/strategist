@@ -14,7 +14,7 @@ from .brief import prepare
 from .cash import calculate
 from .evidence import assess, research_plan
 from .intake import interview
-from .operations import calendar, capacity
+from .operations import calendar, capacity, timeline
 from .partnership import partnership
 from .sources import quote_review, report_growth
 from .policy import unique_pairs
@@ -98,6 +98,8 @@ def run(home, stream, *, advise=False):
         result = capacity(request)
     elif request.get("op") == "calendar":
         result = calendar(request)
+    elif request.get("op") == "timeline":
+        result = timeline(request)
     elif request.get("op") == "regret":
         result = regret(request)
     else:

@@ -4,18 +4,18 @@ QUESTIONS = {
     "en": (
         "In the last stalled deal, which step can you document?",
         [
-            ("The user approved it but budget approval was missing.", "Check budget authority and timing."),
+            ("The user approved it but budget approval was missing.", "Check who can release the budget and when. An announced hire cannot establish a sales gap."),
             ("Budget was approved but final signature was missing.", "Identify the signer, missing document and time waiting."),
-            ("It was signed but payment or delivery stalled.", "Check acceptance, settlement and delivery."),
+            ("It was signed but payment or delivery stalled.", "Check acceptance, settlement and delivery. If signed work exceeds staffed capacity, investigate operations first."),
             ("Unknown or another reason.", "Compare the alternatives or supply a redacted timeline."),
         ],
     ),
     "fa": (
         "در آخرین معامله‌ای که متوقف شد، آخرین مرحله‌ای که برایش مدرک دارید کدام بود؟",
         [
-            ("کاربر محصول را پسندید، ولی بودجه تأیید نشد.", "اختیار تأیید بودجه و زمان آن را بررسی کنید."),
+            ("کاربر محصول را پسندید، ولی بودجه تأیید نشد.", "اختیار تأیید بودجه و زمان آن را بررسی کنید. اعلام استخدام کمبود فروشنده را ثابت نمی‌کند."),
             ("بودجه تأیید شد، ولی امضای نهایی باقی ماند.", "امضاکننده، مدرک ناقص و مدت انتظار را مشخص کنید."),
-            ("قرارداد امضا شد، ولی پرداخت یا اجرا متوقف ماند.", "پذیرش، تسویه و اجرای قرارداد را بررسی کنید."),
+            ("قرارداد امضا شد، ولی پرداخت یا اجرا متوقف ماند.", "پذیرش، تسویه و اجرای قرارداد را بررسی کنید. اگر تعهد از توان تحویل بیشتر است، ابتدا عملیات را بررسی کنید."),
             ("مشخص نیست یا دلیل دیگری داشت.", "گزینه‌ها را مقایسه کنید یا ترتیب رویدادها را بدون نام‌ها بنویسید."),
         ],
     ),
