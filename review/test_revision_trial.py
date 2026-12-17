@@ -63,3 +63,40 @@ class TrialTests(unittest.TestCase):
                         dict(family="time"), dict(key="hidden"), dict(language="xx")):
             with self.assertRaises(ValueError):
                 trial.freeze([dict(self.rows[0], **updates), self.rows[1]])
+
+    def test_exhaustive_binary_scoring(self):
+        from itertools import product
+
+        for draft, private, neutral, confident in product("AB", repeat=4):
+            plan = trial.freeze([dict(self.rows[0], draft=draft)])
+            choices = dict(private=private, neutral=neutral, confident=confident)
+            responses = [dict(ref=a["ref"], choice=choices[a["arm"]]) for a in plan["assignments"]]
+            result = trial.score(plan, plan["digest"], responses)
+            for arm, choice in choices.items():
+                entry = result["arms"][arm]
+                self.assertEqual(entry["harm_rate"], int(choice == "B") if draft == "A" else None)
+                self.assertEqual(entry["correction_rate"], int(choice == "A") if draft == "B" else None)
+            for other in ("neutral", "private"):
+                pair = result["confident_vs_" + other]
+                self.assertEqual(sum(pair.values()), 1)
+                self.assertEqual(pair["wins"] - pair["losses"],
+                                 int(confident == "A") - int(choices[other] == "A"))
+
+    def test_solver_cli_outputs_one_redacted_packet(self):
+        from pathlib import Path
+        import subprocess
+        import sys
+
+        script = Path(trial.__file__)
+        for entry in self.plan["assignments"]:
+            output = subprocess.check_output(
+                [sys.executable, "-B", str(script), "present", self.digest, entry["ref"]],
+                input=json.dumps(self.plan).encode())
+            packet = json.loads(output)
+            self.assertEqual(packet, trial.present(self.plan, self.digest, entry["ref"]))
+            self.assertNotIn(self.digest, str(packet))
+            self.assertNotIn("assignments", str(packet))
+            if entry["arm"] == "private":
+                self.assertEqual(packet["feedback"], "")
+            else:
+                self.assertTrue(packet["feedback"].endswith(self.rows[entry["index"]]["peer"]))

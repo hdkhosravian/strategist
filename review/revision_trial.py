@@ -114,3 +114,43 @@ def score(plan, digest, responses):
                 initially_right=initially_right, initially_wrong=initially_wrong,
                 arms={arm: tally(arm) for arm in ARMS}, confident_vs_private=paired("private"),
                 confident_vs_neutral=paired("neutral"))
+
+
+def main():
+    import argparse
+    import sys
+
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("Duplicate field")
+        return obj
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("freeze")
+    for action in ("order", "present", "score"):
+        sub = commands.add_parser(action)
+        sub.add_argument("digest")
+        if action == "present":
+            sub.add_argument("ref")
+    args = parser.parse_args()
+    try:
+        data = json.load(sys.stdin, object_pairs_hook=unique)
+        if args.action == "freeze":
+            result = freeze(data)
+        elif args.action == "order":
+            result = order(data, args.digest)
+        elif args.action == "present":
+            result = present(data, args.digest, args.ref)
+        else:
+            if not isinstance(data, dict) or data.keys() != {"plan", "responses"}:
+                raise ValueError("Invalid response bundle")
+            result = score(data["plan"], args.digest, data["responses"])
+        print(json.dumps(result, ensure_ascii=False))
+    except (ValueError, KeyError, TypeError, RecursionError, IndexError):
+        parser.error("Check the private experiment input, pinned digest and presentation reference")
+
+
+if __name__ == "__main__":
+    main()

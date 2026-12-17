@@ -20,3 +20,22 @@ Call `score(plan, digest, responses)` with a list of objects containing only `re
 - Each paired win means the confident arm alone was correct against that comparator. A loss means only the comparator was correct. Ties include shared mistakes.
 
 Use new held-out families for behavior claims. The synthetic checks test scoring only. No model is called by this evaluator.
+
+## Evaluator CLI
+
+Run `python3 -B review/revision_trial.py` with the arguments below. Supply exactly one JSON value via standard input, keeping the process and its input private.
+
+| Arguments | Input | Output |
+|---|---|---|
+| `freeze` | Array of adjudicated cases | Private plan with digest |
+| `order DIGEST` | Private plan | Ordered references |
+| `present DIGEST REF` | Private plan | One reviewer packet |
+| `score DIGEST` | Object with `plan` and `responses` | Aggregate report |
+
+Example **private** input for a smoke test only
+
+```json
+[{"family":"hours","language":"fa","brief":"سقف ۱۲ ساعت است. آیا ۱۴ ساعت مجاز است؟","choices":["خیر","بله"],"draft":"A","truth":"A","peer":"B"}]
+```
+
+Save the output of freeze outside the repository. Keep its original digest separate. Only a single successful present output may be copied to the isolated reviewer. Do not give reviewers access to this CLI or its working directory. Feedback is an artificial intervention.
