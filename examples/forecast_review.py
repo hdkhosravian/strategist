@@ -19,7 +19,7 @@ def replay(home):
                question="آیا مشتری قرارداد را تمدید می‌کند؟")["case_id"]
 
     def forecast(action, **args):
-        if action != "status":
+        if action not in ("status", "report"):
             args.update(if_version=1, save_local=True)
         return cli(op="forecast", case_id=case, cohort="renewals", action=action, **args)
 
@@ -40,6 +40,11 @@ def replay(home):
         if result["occurred"] is not True or result["loss"] != expected:
             raise RuntimeError("Incorrect renewal eligibility")
         print(actual, result["state"], "Brier loss", result["loss"])
+    report = forecast("report")
+    if (report["coverage"] != "0.5" or report["states"]["inapplicable"] != 1
+            or report["paired"] != dict(count=1, forecast="0.09", baseline="0.25")):
+        raise RuntimeError("Cohort comparison included an unobserved alternative")
+    print("One eligible renewal out of two.", report["paired"])
 
 
 if __name__ == "__main__":

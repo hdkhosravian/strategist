@@ -242,3 +242,53 @@ class Outcomes(unittest.TestCase):
         self.assertEqual(result["origin"], "synthetic")
         with self.assertRaises(ValueError):
             self.forecast("report", case_id=self.create())
+
+    def test_exact_losses_against_integer_basis_points(self):
+        from fractions import Fraction
+        from itertools import product
+
+        samples = list(product((0, 1, 1250, 3333, 5000, 7000, 9999, 10000), (False, True)))
+        rows = []
+        for i, (points, _) in enumerate(samples):
+            row = self.event(str(i), due=2)
+            row["probability"] = f"{points // 10000}.{points % 10000:04d}"
+            if i % 3 == 0:
+                del row["baseline"]
+            rows.append(row)
+        self.freeze(events=rows)
+        self.now += timedelta(days=1)
+        for i in range(len(rows)):
+            self.act(event=str(i))
+        self.now += timedelta(days=1)
+        for i, (_, outcome) in enumerate(samples):
+            self.resolve(event=str(i), occurred=outcome)
+        report = self.forecast("report")
+        expected = [(p - 10000 * y) ** 2 for p, y in samples]
+        matched = [x for i, x in enumerate(expected) if i % 3 != 0]
+        self.assertEqual(Fraction(report["mean_loss"]), Fraction(sum(expected), 10**8 * len(rows)))
+        self.assertEqual(Fraction(report["paired"]["forecast"]), Fraction(sum(matched), 10**8 * len(matched)))
+        self.assertEqual(report["paired"]["baseline"], "0.25")
+        self.assertFalse(report["delay_bias_possible"])
+        self.assertEqual(report["coverage"], "1")
+        for entry in report["events"]:
+            self.assertEqual(Fraction(entry["loss"]), Fraction(expected[int(entry["event"])], 10**8))
+
+    def test_partial_record_and_fresh_case_version_never_rebind_old_question(self):
+        self.freeze()
+        self.now += timedelta(days=1)
+        self.act()
+        self.call(op="record", case_id=self.case, if_version=1, save_local=True,
+                  kind="constraint", mechanism="service", body="قانون جدید", source="owner")
+        with self.assertRaises(ValueError):
+            self.resolve()
+        self.resolve(if_version=2)
+        report = self.forecast("report")
+        self.assertEqual(report["header"]["version"], 1)
+        self.assertEqual(report["mean_loss"], "0.09")
+        self.now += timedelta(days=1)
+        self.forecast("withdraw", if_version=2, event="buyer", if_revision=2, reason="bad-source")
+        updated = self.forecast("report")
+        self.assertEqual(updated["total"], 1)
+        self.assertEqual(updated["coverage"], "0")
+        self.assertIsNone(updated["paired"]["forecast"])
+        self.assertEqual(self.forecast("report", known_at=report["known_at"]), report)
