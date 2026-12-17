@@ -97,7 +97,11 @@ The refreshed [provider checkpoint](https://github.com/hdkhosravian/strategist/c
 
 The [local replay](../examples/board_review.py) tests the S032 payment example under [ADR 0004](adr/0004-local-review.md). It exercises assignment tokens and claim-specific replies. One operator supplies every input. S032 still requires actual independent reviewers, authenticated messages, isolated contexts and original document checks. See [the guide](review-board.md).
 
-**Next acceptance check.** S038 requires a versioned weekly veto and selective replay after a one-week exception. Require explicit permission, a known ceiling and authoritative reconciliation before live dispatch. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
+[Sealed review](https://github.com/hdkhosravian/strategist/commit/1d775929e957d6e9f3e3014e5d17bd2bd6add96d) reached main before work on `feature/weekly-constraints`. The [weekly schedule](weekly.md) records rejected revisions and checks complete horizons. [Single-week amendments](https://github.com/hdkhosravian/strategist/commit/9c767dba514a01253f88581431821410b85e007b) reuse unaffected checks. The [combined replay](https://github.com/hdkhosravian/strategist/commit/f3aa909306d108b58204b60ec601199180bd211d) passed 178 tests with Hermes installed and 177 with one integration skip on each of Python 3.10, 3.12 and 3.13. Disposable launcher upgrades from schema 6 through 7 to 8 retained a reader expiry, one sealed claim and a 40-credit simulation hold through settlement.
+
+S038 covers declared whole minutes for one schedule. The local token cannot authenticate a signed document or enforce limits on external workflows. Check both the weekly and payment conditions from the current journal before relying on a comparison.
+
+**Next acceptance check.** S040 needs a paired, blinded comparison of initial and revised decisions, separating harmful reversals from justified corrections. Require explicit permission, a known ceiling and authoritative reconciliation before live dispatch. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
 
 ## Start with the smallest comparison
 
