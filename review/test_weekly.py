@@ -83,3 +83,44 @@ class WeeklyTests(unittest.TestCase):
         for version in (1, 2):
             with self.assertRaises(ValueError):
                 self.week("status", if_version=version)
+
+    def test_owner_exception_replays_one_week_and_preserves_audit(self):
+        from unittest.mock import patch
+        from council import decision
+        token = self.start()["owner_token"]
+        before = self.week("propose", if_revision=1, minutes={FIRST: 840, SECOND: 720})
+        amendment = dict(if_revision=2, owner_token=token, authority="exception-1",
+                         confirm="amend-one-week", week=FIRST, limit_minutes=900)
+        for change in (dict(owner_token="invalid"), dict(week="2026-12-21"),
+                       dict(limit_minutes=True), dict(confirm="yes"), dict(if_revision=True),
+                       dict(minutes={FIRST: 0}), dict(authority="signed-1")):
+            with self.assertRaises(ValueError):
+                self.week("amend", **{**amendment, **change})
+        with patch.object(decision, "_check", wraps=decision._check) as check:
+            after = self.week("amend", **amendment)
+            self.assertEqual(check.call_count, 1)
+        self.assertEqual(after["state"], "within_limit")
+        self.assertEqual(after["weeks"][FIRST]["limit_revision"], 3)
+        self.assertEqual(after["weeks"][FIRST]["authority"], "exception-1")
+        self.assertEqual(after["weeks"][SECOND], before["weeks"][SECOND])
+        newer = self.week("propose", if_revision=3, minutes={FIRST: 900, SECOND: 721})
+        self.assertEqual(newer["violations"], [SECOND])
+        self.assertEqual(newer["weeks"][SECOND]["over_minutes"], 1)
+        history = self.week("history")["revisions"]
+        self.assertEqual(history[1:], [before, after, newer])
+        self.assertNotIn(token, str(history))
+        with ledger(self.home) as store:
+            self.assertNotIn(token, "".join(store.db.iterdump()))
+
+    def test_owner_token_scope_and_delete(self):
+        token = self.start()["owner_token"]
+        other = self.create()
+        self.start(case_id=other)
+        with self.assertRaises(ValueError):
+            self.week("amend", case_id=other, if_revision=1, owner_token=token, authority="changed",
+                      confirm="amend-one-week", week=FIRST, limit_minutes=900)
+        self.call(op="forget", case_id=self.case, if_version=1, confirm="delete-case")
+        with ledger(self.home) as store:
+            self.assertEqual(store.db.execute("SELECT COUNT(*) FROM weekly_checks").fetchone()[0], 1)
+            self.assertNotIn(self.case, "".join(store.db.iterdump()))
+            self.assertFalse(store.db.execute("PRAGMA foreign_key_check").fetchall())

@@ -2,7 +2,7 @@
 from datetime import date
 from hashlib import sha256
 import json
-from secrets import token_hex
+from secrets import compare_digest, token_hex
 
 from .policy import key, require_save, unique_pairs
 
@@ -90,6 +90,17 @@ def _propose(weeks, revision, *, minutes):
                                  old["limit_revision"], revision)
 
 
+def _amend(db, scope, weeks, revision, *, owner_token, confirm, authority, week, limit_minutes):
+    expected = db.execute("""SELECT owner_digest FROM weekly_limits
+                             WHERE case_id=? AND version=?""", scope).fetchone()[0]
+    if confirm != "amend-one-week" or not compare_digest(expected, _digest(owner_token)):
+        raise ValueError("Confirm this one-week amendment with the owner token")
+    if week not in weeks or key(authority, "authority") == weeks[week]["authority"]:
+        raise ValueError("Supply a scheduled week and a changed authority reference")
+    weeks[week] = _check(weeks[week]["minutes"], _minutes(limit_minutes),
+                         authority, revision, revision)
+
+
 def handle(db, case, now, *, action, if_version, **args):
     if type(if_version) is not int or case["version"] != if_version:
         raise ValueError("Review the current case")
@@ -105,6 +116,10 @@ def handle(db, case, now, *, action, if_version, **args):
         return dict(_result(latest()), **extra)
     if current is None or now < current["recorded"]:
         raise ValueError("No current schedule at this time")
+    if action == "history" and not args:
+        rows = db.execute("""SELECT * FROM weekly_checks WHERE case_id=? AND version=?
+                             ORDER BY revision""", scope)
+        return dict(revisions=[_result(row) for row in rows])
     previous = _result(current)
     if action == "status" and not args:
         return previous
@@ -115,6 +130,8 @@ def handle(db, case, now, *, action, if_version, **args):
     weeks = previous["weeks"]
     if action == "propose":
         _propose(weeks, revision, **args)
+    elif action == "amend":
+        _amend(db, scope, weeks, revision, **args)
     else:
         raise ValueError("Invalid schedule operation")
     _append(db, scope, revision, now, action, weeks)

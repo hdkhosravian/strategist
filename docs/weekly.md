@@ -15,3 +15,13 @@ Record the returned owner token privately. Only its hash is stored. The journal 
 ```
 
 The proposed 14 hours exceed the first week's 12-hour limit by 120 minutes. This records a rejected revision. Review the latest proposal using `status` with case ID and case version. Include the latest schedule revision on each change. Proposals cannot substitute a different limit or omit a week. Even a result within the limit establishes only this scheduling check. It cannot authorize action or override other constraints.
+
+## Replay a temporary exception
+
+For a declared change from 12 to 15 hours in the first week, provide the new authority reference and the token received at opening. Keep this token out of Git and other reviewers' inputs.
+
+```json
+{"op":"weekly","action":"amend","case_id":"CASE_ID","if_version":1,"if_revision":2,"week":"2026-12-07","limit_minutes":900,"authority":"exception-1","confirm":"amend-one-week","owner_token":"OWNER_TOKEN"}
+```
+
+The check replays the latest proposed minutes for that week alone. The following week retains its 720-minute cap. Each snapshot includes the limit revision and the revision when each week was last checked. Use `history` with case ID and case version to inspect earlier rejections. An exception can also tighten a limit. No amendment changes the proposed workload. The token is a local capability within a trusted owner's journal. It does not prove a real owner signed the change.
