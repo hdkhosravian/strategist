@@ -16,11 +16,11 @@ Resume work in [hdkhosravian/strategist](https://github.com/hdkhosravian/strateg
 
 Read the following files from the current revision. Follow newer decision records and investigation notes. If a file moved, locate its replacement through Git history.
 
-- **Direction and scope** — README.md, docs/plan/Strategist-Plan.md, docs/implementation.md, docs/phase-0.md, docs/phase-1.md, docs/phase-2.md and docs/phase-3.md. Review the current decisions in docs/adr/ and follow their linked stories, scope and rollback notes. The formatted plan is docs/plan/Strategist-Plan.pdf. Distinguish the plan’s historical baseline from current capabilities.
+- **Direction and scope** — README.md, docs/plan/Strategist-Plan.md, docs/implementation.md, docs/phase-0.md, docs/phase-1.md, docs/phase-2.md, docs/phase-3.md and docs/phase-4.md. Review the current decisions in docs/adr/ and follow their linked stories, scope and rollback notes. The formatted plan is docs/plan/Strategist-Plan.pdf. Distinguish the plan’s historical baseline from current capabilities.
 - **Evidence and assumptions** — docs/design-research.md, docs/research.md, docs/review.md, docs/opportunities.md and docs/case.md. Identify uncertainty, opposing findings and the conditions that would change the design. Verify changing technical assumptions against primary sources and the pinned dependency code.
 - **Operational boundaries** — docs/hermes.md, docs/local-journal.md, docs/evidence.md, docs/source-review.md, docs/cash.md, docs/analysis.md, docs/reader.md, docs/jobs.md, docs/provider-simulation.md, docs/review-board.md, docs/weekly.md, docs/outcomes.md, docs/lineage.md, docs/lessons.md, companion/, strategist.py, council/, hermes/config.yaml and hermes/SOUL.md. Inspect real commands, storage, permissions, model routes and the installed profile. Initialization is a snapshot. Avoid overwriting owner modifications.
 - **Advisory behavior** — skills/strategy-council/SKILL.md and its references under skills/strategy-council/references/. Review discovery.md, evidence.md, deliberation.md, bargaining.md, portfolio.md, continuity.md and lenses.md as relevant.
-- **Acceptance evidence** — review/, review/eval/manifest.json, review/exercises.md, docs/revision-trial.md, examples/ and docs/plan/Strategist-Evaluation.zip. Read any newer tests, release notes, design decisions and handoff records. Protect the original evaluation archive and keep answers away from solver contexts.
+- **Acceptance evidence** — review/, review/eval/manifest.json, review/exercises.md, docs/revision-trial.md, docs/experience-trial.md, review/transfer_trial.py, review/phase4.py, examples/ and docs/plan/Strategist-Evaluation.zip. Read any newer tests, release notes, design decisions and handoff records. Protect the original evaluation archive and keep answers away from solver contexts.
 
 Reconcile requirements against code, tests and actual outcomes. Distinguish verified, partial, proposed, blocked and untested behavior. For discrepancies, keep the latest explicit owner requirements, explain material differences and correct stale implementation notes. Do not quietly reinterpret a historical benchmark or make its expected answer easier.
 
@@ -34,8 +34,10 @@ git log -8 --oneline --decorate
 git diff --check
 python3 -B -m unittest discover -s review
 python3 -B review/benchmark.py
+python3 -B review/benchmark.py --groups
 python3 -B -m review.phase2
 python3 -B -m review.phase3
+python3 -B -m review.phase4
 python3 -B examples/local_case.py
 python3 -B examples/worker_recovery.py
 python3 -B examples/provider_recovery.py
@@ -43,6 +45,8 @@ python3 -B examples/board_review.py
 python3 -B examples/forecast_review.py
 python3 -B examples/lineage_review.py
 ```
+
+The Phase 4 replay requires a1570d1 in the trusted checkout. It kills a disposable migration process, reopens the journal and runs two synthetic six-month decisions. Read [ADR 0009](adr/0009-experience.md) before any migration. Keep the two [phase decisions](phase-4.md) separate. Run the pinned interpreter's review.phase0 and current suite, then the companion and controlled Chromium checks. Never infer live experience or external authorization from those runs.
 
 The Phase 3 upgrade check runs the historical Phase 2 launcher from a pinned Git object in a temporary directory. Inspect the [Phase 3 acceptance register](phase-3.md) before treating an offline panel, process receipt, child fixture or simulated credit as live evidence. Never send an evaluator packet to a solver. Keep a compatible launcher and the current protection file across upgrades and restores.
 

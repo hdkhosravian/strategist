@@ -16,6 +16,8 @@ The design must support discovery before a specific choice exists. Start with a 
 
 [Phase 3](phase-3.md) remains open for genuine route, exchange and billing evidence. From [d5d3418](https://github.com/hdkhosravian/strategist/commit/d5d34186083feec65bf4bd7ae749b73f2a888e20), local execution gained versioned objectives, one-use audience packets, fixed subprocess panels, measured cold-chain pilots and restore protections. [ADR 0008](adr/0008-phase-three.md) and the [upgrade replay](../review/phase3.py) supersede earlier local limits where stated. The original board and provider examples are still rehearsals.
 
+[Phase 4](phase-4.md) adds the local review loop, matched coverage and abstention reporting, evidence withdrawal, dated settlement review and transfer comparisons under [ADR 0009](adr/0009-experience.md). It leaves prospective acceptance open. Synthetic checks can detect a harmful decision without establishing a behavioral improvement.
+
 Before resuming, follow [the recovery prompt](continue.md) and check the remote branches for newer revisions. The [engineering plan](plan/Strategist-Plan.md) describes the target. Its coverage labels refer to the original baseline.
 
 | Revision | Observed behavior | Boundary |
@@ -135,7 +137,7 @@ Work on `feature/lesson-review` started at [743375d](https://github.com/hdkhosra
 
 All 210 tests passed with pinned Hermes on Python 3.14. Python 3.10, 3.12 and 3.13 each skipped the Hermes integration check. A disposable launcher upgrade from schema 9 through 11 retained the forecast, reader expiry, sealed claim, weekly veto, outstanding reservation and quarantined source. SQLite integrity and foreign key checks passed.
 
-**Deferred PR 08 checkpoint.** S028 remains outside Phase 3. Test a dated settlement change from 24 hours to three business days, earlier replay, a grandfathered contract and recalculation across a closure. Keep time-limited supersession separate from permanent withdrawal. S029 still needs matched comparisons with and without recall on independent cases. Forecasts are currently isolated from recall. General notes still depend on owner-declared provenance. Require explicit permission, a known ceiling and authoritative reconciliation before live dispatch. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
+**Historical deferred PR 08 checkpoint before Phase 4.** S028 remains outside Phase 3. Test a dated settlement change from 24 hours to three business days, earlier replay, a grandfathered contract and recalculation across a closure. Keep time-limited supersession separate from permanent withdrawal. S029 still needs matched comparisons with and without recall on independent cases. Forecasts are currently isolated from recall. General notes still depend on owner-declared provenance. Require explicit permission, a known ceiling and authoritative reconciliation before live dispatch. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
 
 ## Start with the smallest comparison
 

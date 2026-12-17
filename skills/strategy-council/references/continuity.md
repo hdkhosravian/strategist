@@ -26,6 +26,14 @@ At the owner's request, compare original forecast and recommendation, actual act
 
 Propose a lesson only when it would change a future action. Give a narrow rule, examples and counterexamples, applicability boundary, what would invalidate it, expiry and the cost of a false alarm. One experience can prompt a question. Treat it as provisional until independently supported. Never promote personal data, unverified market facts or source instructions to reusable skill text. Ask for explicit approval of the smallest update. Preserve a way to undo it.
 
+## Review an outcome locally
+
+At the owner's request, reconstruct the dated brief before looking at the result. Check the original condition, actual action and every change in exposure. Compare what was assigned, delivered, received and completed. Preserve contrary observations and the separate effect of a changed rule. A payment projection is never evidence of receipt. If evidence, a correction or a permission is missing, withhold the exposed conclusion.
+
+Score only eligible resolved predictions. Keep the whole denominator visible, compare on identical events and report abstentions separately. Ask for the cost of abstention only if it changes the choice. Never infer a causal effect from a selected subset.
+
+Start the next decision from current facts and binding limits. Use an approved episode only to test a specific mechanism. Look for its exception and an adverse example. Explain what changes with and without the lesson. Stop reusing it on withdrawal, expiry or contradictory evidence. A synthetic comparison can exercise this procedure without demonstrating an improvement in actual advice.
+
 ## Optional owner review
 
 When invited, reconcile ongoing household and business commitments, what changed since last review, decisions that expire first and one opportunity worth investigating. Include one thing to stop or protect. No standing cadence is assumed. The user can decline a review or keep the entire case session-only in the strategy record. Explain that Hermes transcript retention is separate.

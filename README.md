@@ -16,6 +16,8 @@ The [supervised local reader](docs/reader.md) lets you review one selected brows
 
 Run `python3 -B -m review.phase3` to migrate a disposable Phase 2 journal and check a payment challenge while another task holds a slot. The [Phase 3 register](docs/phase-3.md) covers the 18 stories, evidence and open live gate. Local [panels](docs/review-board.md) run deterministic subprocesses. No independent analyst or live provider is implied. Read [ADR 0008](docs/adr/0008-phase-three.md) before using schema 13–15 or restoring a journal.
 
+Run `python3 -B -m review.phase4` to rehearse an interrupted upgrade from the Phase 3 checkpoint and replay six months of synthetic Persian and English decisions in fresh processes. The [Experience register](docs/phase-4.md) distinguishes local results from open prospective evidence. See [forecast calibration](docs/outcomes.md), [settlement notices](docs/cash.md#dated-settlement-review--s028) and [experience review](docs/lessons.md#local-experience-review). Before opening an existing journal, read [ADR 0009](docs/adr/0009-experience.md) and retain the current protection file. Schema 16 is opt-in. The local review commands do not call a model or promote a skill.
+
 Run `python3 -B examples/worker_recovery.py` to interrupt and resume 27 synthetic tender checks. The [job guide](docs/jobs.md) explains the shared worker limit, receipts and optional journal upgrade.
 
 Run `python3 -B examples/provider_recovery.py` to [rehearse a provider outage](docs/provider-simulation.md) across two cases. It uses fictional credits, makes no model calls and demonstrates why a missing reply must keep its reservation.

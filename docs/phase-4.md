@@ -15,11 +15,11 @@ Each ID refers to the same entry in the [plan](plan/Strategist-Plan.md) and [fro
 | S025 | B | Do not impute pending decisions. | [Cohort tests](../review/test_outcomes.py), B. Six of ten resolved, 0.09 versus 0.25. Two mature negatives yield eight of ten, 0.19 versus 0.3475. Two overdue remain unscored. | Locally verified. Delay bias remains possible. |
 | S026 | P | Separate design failure from exposure. | [Execution tests](../review/test_experience.py), D. Five deliveries among ten trigger audit. Conflicting accounts withhold execution. Corrected full deployment with a regional stall prompts a dependency check. | Locally verified with limits. No per-user causal estimate. |
 | S027 | B | Preserve a regression without the private PDF. | [Extraction](lessons.md), [source tests](../review/test_sources.py), [redaction checks](../review/test_experience.py), D. Reported +20% becomes −10% after exclusions. Missing qualification blocks growth. A complete unadjusted HTML control gives +20%. | Locally verified with limits. Transcribed evidence and sign reversal only. No parser or automatic rollout. |
-| S028 | B | Replace obsolete settlement timing without rewriting history. | [Settlement](../council/settlement.py), [tests](../review/test_settlement.py), C. A late notice, closure and cutoff move Dec 4 to Dec 10, exposing 80 rials. A grandfathered contract keeps 24 hours. Conflict holds until corrected. Reopen, erase and restore checked. | Locally verified with limits. Registered UTC plans and operator-approved calendars only. |
+| S028 | B | Replace obsolete settlement timing without rewriting history. | [Settlement](../council/settlement.py), [tests](../review/test_settlement.py), C/H. A late notice, closure and cutoff move Dec 4 to Dec 10, exposing 80 rials. A grandfathered contract keeps 24 hours. Conflict holds until corrected. Reopen, erase and restore checked. | Locally verified with limits. Registered UTC plans and operator-approved calendars only. |
 | S029 | B | Count harmful transfer instead of retrieval frequency. | [Transfer](../council/transfer.py), [paired tests](../review/test_transfer.py), E/F. Changing copying cost from 9 to 7 against benefit 8 flips applicability. Check unrelated mechanism, corrected limit, expiry, withdrawal and missing arm. | Partial. Matched synthetic arithmetic verified. Independent behavioral benefit unknown. |
 | S030 | B | Prevent simulated repetition becoming field evidence. | [Source graph](lineage.md), [tests](../review/test_lineage.py), A/D/F. Five repetitions and mixed ancestry stay quarantined. Fresh consent and identity required. Reject task handles. Withhold summaries of obsolete advice and lost corrections. | Locally verified with limits. No detection of undisclosed manual copying. |
 | S095 | B | Avoid ranking selective coverage by raw accuracy. | [Calibration](../council/calibration.py), [tests](../review/test_outcomes.py), B. Half versus full coverage, one matched result, declared abstention loss 0.4. Equal coverage required on the next two. Absent costs remain unknown. | Locally verified with limits. No future ranking on sparse bins. |
-| S100 | B | Reconstruct the choice without crediting rejected advice. | [Two CLI replays](../review/phase4.py), B/D/E/F. January dissent and stay recommendation, February switch, July failure, revoked evidence, denied handoff, adverse second case and fresh independent alias. | Locally verified with limits. Simulated dates and declared origins only. |
+| S100 | B | Reconstruct the choice without crediting rejected advice. | [Two CLI replays](../review/phase4.py), B/D/E/F/G. January dissent and stay recommendation, February switch, July failure, revoked evidence, denied handoff, adverse second case and fresh independent alias. | Locally verified with limits. Simulated dates and declared origins only. |
 
 ## Tested revisions on main
 
@@ -29,6 +29,9 @@ Each ID refers to the same entry in the [plan](plan/Strategist-Plan.md) and [fro
 - D · [97f693f](https://github.com/hdkhosravian/strategist/commit/97f693f7afba19b8da88d653db3db9aa44a3be98) adds execution, recurrence and failure review.
 - E · [4a1ec54](https://github.com/hdkhosravian/strategist/commit/4a1ec54b6dc5bc6746db6f00007b624a7ddec6cc) compares permitted transfer.
 - F · [8784271](https://github.com/hdkhosravian/strategist/commit/8784271942fc36344ba7e567efe32e1d866004e1) blocks contradicted questions and stale corrections.
+
+- G · [c8f9ae9](https://github.com/hdkhosravian/strategist/commit/c8f9ae9f4c198f6785c58c58156f59f3d32200a3) adds the upgrade and bilingual six-month replay.
+- H · [90a03c3](https://github.com/hdkhosravian/strategist/commit/90a03c3e6365bcd9abdcd645170164579e0386bd) withholds revoked contract identifiers even on historical reports.
 
 ## Evidence at the four gates
 
@@ -44,3 +47,11 @@ Run the [continuation checks](continue.md) and `python3 -B -m review.phase4` fro
 Keep the current protection file and compatible launcher. Follow [recovery instructions](phase-1.md#recovery-and-compatibility) before any real migration. Do not run older clients on newer protection markers. Rolling both files back together is undetectable. Deletion receipts cover the active ledger only. New workflows grant no authority to send, install, schedule or spend.
 
 **Next acceptance** · Use the [registered protocol](experience-trial.md) with genuinely new families, independent judges and authorization for exactly the permitted evidence. Validate unseen warranty exceptions and adverse price transfers. Check corrected cases in both languages and obtain real action and horizon evidence before any prospective claim. Remain at Phase 4.
+
+## Verification record
+
+At [c8f9ae9](https://github.com/hdkhosravian/strategist/commit/c8f9ae9f4c198f6785c58c58156f59f3d32200a3), tree `d7d3c7957e493016b294943a418b33968e87d21f`, the pinned Hermes v1.0.4 checkout at `3158e0779add50282a6fa69e16e4eb2a26a9a623` passed 302 of 302 on Python 3.14.10. Python 3.10.22, 3.11.18, 3.12.14 and 3.13.18 each passed 300 and skipped only the two Hermes integrations. The Phase 0 reproduction matched 20 historical tests, seven reference hashes, 32 replay branches and 100 unrun ratings. K 10, P 26, T 12, B 52. The archive SHA-256 remained `d7ce88c950f5c97944fdbe6f6032a43c5721103c1f3fc6734af7a91b308a60a8`. No ratings were assigned.
+
+Ten numerical rehearsals, the d5d3418 upgrade through schema 15, all six examples, six Node tests, the synthetic Chromium replay and the separate Phase 4 rehearsal passed. The browser fixture simulates extension APIs. No real device, account, provider, original document or live analyst was used. The production profile was untouched.
+
+The final adverse report check found that an unavailable plan retained its contract alias. [90a03c3](https://github.com/hdkhosravian/strategist/commit/90a03c3e6365bcd9abdcd645170164579e0386bd), tree `ee15656512b89918f23c302f4a18f2bae031b157`, removed that disclosure. All 303 tests passed with pinned Hermes and the Phase 4 replay produced identical results. Read the register and verify the fetched head before resuming.
