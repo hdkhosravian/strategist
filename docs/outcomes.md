@@ -34,3 +34,24 @@ To inspect the original question's version, frozen probability and recorded acti
 ```json
 {"op":"forecast","action":"history","case_id":"CASE_ID","cohort":"renewals","event":"buyer-1"}
 ```
+
+## Record evidence and check eligibility
+
+```json
+{"op":"forecast","action":"resolve","case_id":"CASE_ID","if_version":1,"save_local":true,
+ "cohort":"renewals","event":"buyer-1","if_revision":1,"occurred":true,
+ "at":"2030-01-15T12:00Z","source":"register"}
+```
+
+For a positive observation, supply the occurrence time between action and deadline, inclusive. For a negative observation, use `false` and the time through which the named source established nonoccurrence, at or after the deadline. The journal clock must have reached that time. A late report can supply an earlier occurrence. A late occurrence cannot satisfy an earlier deadline.
+
+```json
+{"op":"forecast","action":"status","case_id":"CASE_ID","cohort":"renewals","event":"buyer-1"}
+```
+
+In this example the renewal is retained, but doubled support makes the unchanged-support forecast inapplicable. If actual support had remained unchanged, a renewal by the deadline would score (0.70 − 1)² = 0.09 against 0.25 for the baseline. Smaller loss is better.
+
+- For an entry error, resubmit `act` or `resolve` with the latest event revision and a `correction` reference. This appends a linked replacement. Never use corrections to relabel an unchosen alternative.
+- To mark observation impossible, send `censor` with a `reason` alias in place of outcome fields. Supply a correction reference if replacing an observation. Recovered evidence can replace censoring with an explicit correction.
+- To permanently exclude an invalid forecast, use `withdraw` with a reason alias. Keep the case ID, event, cohort, save flag and version fields on all writes.
+- Supply an optional `known_at` timestamp to status to reconstruct eligibility using only records entered through that time. History shows all revisions. A journal clock behind a recorded update blocks use until corrected.

@@ -35,7 +35,7 @@ class Outcomes(unittest.TestCase):
     def forecast(self, action, **args):
         args.setdefault("case_id", self.case)
         args.setdefault("cohort", "pilot")
-        if action not in ("history", "report"):
+        if action not in ("history", "report", "status"):
             args.setdefault("save_local", True)
             args.setdefault("if_version", 1)
         return self.call(op="forecast", action=action, **args)
@@ -102,3 +102,87 @@ class Outcomes(unittest.TestCase):
         with ledger(self.home) as store:
             self.assertNotIn(self.case, "".join(store.db.iterdump()))
             self.assertFalse(store.db.execute("PRAGMA foreign_key_check").fetchall())
+
+    def resolve(self, **args):
+        defaults = dict(event="buyer", if_revision=1, occurred=True, at=self.at(), source="register")
+        return self.forecast("resolve", **{**defaults, **args})
+
+    def status(self, **args):
+        return self.forecast("status", event="buyer", **args)
+
+    def test_s024_actual_action_and_correction_as_known_then(self):
+        self.freeze()
+        self.now += timedelta(days=1)
+        acted = self.at()
+        self.act(actual="doubled")
+        self.now += timedelta(days=2)
+        self.resolve()
+        before = self.at()
+        wrong = self.status()
+        self.assertEqual(wrong["state"], "inapplicable")
+        self.assertTrue(wrong["occurred"])
+        self.assertIsNone(wrong["loss"])
+        self.now += timedelta(days=1)
+        with self.assertRaises(ValueError):
+            self.act(at=acted, if_revision=2)
+        self.act(at=acted, if_revision=2, correction="audit-1")
+        self.assertEqual(self.status()["loss"], "0.09")
+        self.assertEqual(self.status()["baseline_loss"], "0.25")
+        self.assertEqual(self.status(known_at=before), wrong)
+        self.assertEqual(self.status(known_at=acted)["state"], "inapplicable")
+        self.assertIsNone(self.status(known_at=acted)["occurred"])
+        with self.assertRaises(ValueError):
+            self.act(at=self.at(), if_revision=3, correction="after-outcome")
+        self.assertEqual(len(self.forecast("history", event="buyer")["records"]), 3)
+
+    def test_resolution_window_negative_evidence_and_withdrawal(self):
+        self.freeze()
+        self.now += timedelta(days=2)
+        with self.assertRaises(ValueError):
+            self.resolve(if_revision=0)
+        self.act(chosen="other")
+        for options in (dict(at=self.at(-1)), dict(at=self.at(1)), dict(occurred=False),
+                        dict(occurred=1), dict(source="summary"), dict(if_revision=True)):
+            with self.assertRaises(ValueError):
+                self.resolve(**options)
+        self.now += timedelta(days=9)
+        self.assertEqual(self.status()["state"], "overdue")
+        with self.assertRaises(ValueError):
+            self.resolve()
+        self.resolve(occurred=False)
+        self.assertEqual(self.status()["loss"], "0.49")
+        self.resolve(if_revision=2, occurred=True, at=self.at(-1), correction="late-proof")
+        self.assertEqual(self.status()["loss"], "0.09")
+        self.forecast("withdraw", event="buyer", if_revision=3, reason="unreliable")
+        self.assertEqual(self.status()["state"], "withdrawn")
+        self.assertIsNone(self.status()["loss"])
+        with self.assertRaises(ValueError):
+            self.resolve(if_revision=4, at=self.at(-2), correction="revive")
+
+    def test_censoring_and_late_record_exclusion(self):
+        self.freeze()
+        self.now += timedelta(days=1)
+        self.act()
+        self.forecast("censor", event="buyer", if_revision=1, reason="lost-contact")
+        self.assertEqual(self.status()["state"], "censored")
+        self.now += timedelta(days=4)
+        earlier = self.at(-1)
+        self.resolve(at=self.at(-2), if_revision=2, correction="recovered")
+        self.assertEqual(self.status(known_at=earlier)["state"], "censored")
+        self.assertEqual(self.status()["state"], "resolved")
+        for invalid in (self.at(1), self.at(-10)):
+            with self.assertRaises(ValueError):
+                self.status(known_at=invalid)
+
+    def test_clock_rollback_cannot_restore_a_withdrawn_score(self):
+        self.freeze()
+        self.now += timedelta(days=1)
+        self.act()
+        self.resolve()
+        earlier = self.at()
+        self.now += timedelta(days=2)
+        self.forecast("withdraw", event="buyer", if_revision=2, reason="bad-source")
+        self.assertEqual(self.status(known_at=earlier)["loss"], "0.09")
+        self.now -= timedelta(days=1)
+        with self.assertRaises(ValueError):
+            self.status()

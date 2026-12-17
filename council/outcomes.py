@@ -93,16 +93,92 @@ def _act(header, forecast, now, *, chosen, actual, at, source):
                 at=at, source=key(source, "action source"))
 
 
+def _observation(forecast, act, now, *, occurred, at, source):
+    at = timestamp(at)
+    if type(occurred) is not bool or source != forecast["source"] or not act:
+        raise ValueError("Require the actual action, a binary outcome and the frozen source")
+    if not act["at"] <= at <= now:
+        raise ValueError("Evidence must follow action and be available now")
+    if (occurred and at > forecast["due_at"]) or (not occurred and at < forecast["due_at"]):
+        raise ValueError("Require an occurrence by the deadline or nonoccurrence through it")
+    return dict(kind="resolve", occurred=occurred, at=at, source=source)
+
+
+def _latest(records, *kinds):
+    return next((r for r in reversed(records) if r["kind"] in kinds), None)
+
+
+def _cutoff(header, now, known_at):
+    cutoff = now if known_at is None else timestamp(known_at)
+    if not header["frozen"] <= cutoff <= now:
+        raise ValueError("Use a cutoff between freeze and now")
+    return cutoff
+
+
+def _evaluate(history, cutoff):
+    forecast = history["forecast"]
+    records = [r for r in history["records"] if r["recorded"] <= cutoff]
+    act = _latest(records, "act")
+    outcome = _latest(records, "resolve", "censor")
+    result = dict(event=forecast["event"], revision=len(records), due_at=forecast["due_at"],
+                  chosen=act and act["chosen"], actual=act and act["actual"],
+                  condition=forecast["condition"], occurred=outcome and outcome.get("occurred"),
+                  loss=None, baseline_loss=None)
+    if _latest(records, "withdraw"):
+        state = "withdrawn"
+    elif act and act["actual"] != forecast["condition"]:
+        state = "inapplicable"
+    elif not outcome:
+        state = "pending" if cutoff < forecast["due_at"] else "overdue"
+    elif outcome["kind"] == "censor":
+        state = "censored"
+    else:
+        state = "resolved"
+        y = int(outcome["occurred"])
+        result["loss"] = _exact((_number(forecast["probability"]) - y) ** 2)
+        if "baseline" in forecast:
+            result["baseline_loss"] = _exact((_number(forecast["baseline"]["probability"]) - y) ** 2)
+    return dict(result, state=state)
+
+
+def _status(db, scope, header, now, *, event, known_at=None):
+    cutoff = _cutoff(header, now, known_at)
+    return dict(_evaluate(_history(db, scope, event), cutoff), known_at=cutoff,
+                origin=header["origin"], frozen_version=header["version"])
+
+
+def _record(action, history, header, now, *, correction=None, **args):
+    records, forecast = history["records"], history["forecast"]
+    if _latest(records, "withdraw"):
+        raise ValueError("A withdrawn forecast cannot be reused")
+    act = _latest(records, "act")
+    outcome = _latest(records, "resolve", "censor")
+    if action == "act":
+        record = _act(header, forecast, now, **args)
+        if outcome and outcome["kind"] == "resolve" and record["at"] > outcome["at"]:
+            raise ValueError("Correction would place the action after the observation")
+        replaces = act
+    elif action == "resolve":
+        record = _observation(forecast, act, now, **args)
+        replaces = outcome
+    elif action in ("censor", "withdraw") and args.keys() == {"reason"}:
+        record = dict(kind=action, reason=key(args["reason"], "reason"))
+        replaces = outcome if action == "censor" else None
+    else:
+        raise ValueError("Invalid forecast operation")
+    if replaces:
+        record.update(correction=key(correction, "correction"), replaces=replaces["revision"])
+    elif correction is not None:
+        raise ValueError("No previous record to correct")
+    return record
+
+
 def _write(db, scope, header, now, action, *, event, if_revision, **args):
     history = _history(db, scope, event)
     records = history["records"]
     if type(if_revision) is not int or if_revision != len(records):
         raise ValueError("Read the current event revision")
-    if records and now < records[-1]["recorded"]:
-        raise ValueError("Clock precedes latest event record")
-    if action != "act" or records:
-        raise ValueError("Expected one actual action")
-    record = _act(header, history["forecast"], now, **args)
+    record = _record(action, history, header, now, **args)
     db.execute("""INSERT INTO forecast_records(case_id,event,revision,recorded,record)
                   VALUES(?,?,?,?,?)""", (scope[0], event, if_revision + 1, now, json.dumps(record)))
     return dict(event=event, revision=if_revision + 1, recorded=now)
@@ -110,7 +186,7 @@ def _write(db, scope, header, now, action, *, event, if_revision, **args):
 
 def handle(db, case, now, *, action, cohort, **args):
     scope = case["id"], key(cohort, "cohort")
-    if action not in ("history", "report"):
+    if action not in ("history", "status"):
         require_save(args.pop("save_local", None))
         version = args.pop("if_version", None)
         if type(version) is not int or version != case["version"] or now < case["created"]:
@@ -120,6 +196,13 @@ def handle(db, case, now, *, action, cohort, **args):
     header = db.execute("SELECT * FROM forecast_cohorts WHERE case_id=? AND cohort=?", scope).fetchone()
     if not header or header["frozen"] > now:
         raise ValueError("Unknown cohort at this time")
+    if db.execute("""SELECT 1 FROM forecast_records r JOIN forecasts f
+                     ON f.case_id=r.case_id AND f.event=r.event
+                     WHERE f.case_id=? AND f.cohort=? AND r.recorded>? LIMIT 1""",
+                  (*scope, now)).fetchone():
+        raise ValueError("Clock precedes latest cohort record")
+    if action == "status":
+        return _status(db, scope, header, now, **args)
     if action == "history":
         return dict(header=dict(header), **_history(db, scope, **args))
     return _write(db, scope, header, now, action, **args)
