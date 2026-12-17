@@ -4,7 +4,7 @@ Run `python3 -B examples/worker_recovery.py` from the checkout. The example crea
 
 ## Scope and upgrade
 
-The controller runs two local calculations. It cannot start a Hermes agent, call a provider, use the browser, authorize a payment or schedule unattended work. Ordinary Hermes chat and the separate `advise` command are outside this controller. For a live provider, an absent receipt in this journal says nothing about whether an external call was billed.
+The controller runs fixed calculations and structured panel checks. It cannot start a Hermes agent, call a provider, use the browser, authorize a payment or schedule unattended work. Ordinary Hermes chat and the separate `advise` command are outside this controller. For a live provider, an absent receipt in this journal says nothing about whether an external call was billed.
 
 Use an initialized, private [journal](local-journal.md). The first successful enqueue upgrades schema 3 to 4 in the same transaction. Earlier launchers reject schema 4. Test with a protected copy before upgrading. Keep copies private and never replay recovered work from a stale backup. The journal stores case and task identifiers, a digest, timing, worker and lease metadata, events, and narrow results including units. These may be sensitive. The full calculation input stays with the caller. Use opaque aliases and avoid identifying data in units. Deleting a case removes its local jobs, events and receipts. Other copies require separate handling.
 

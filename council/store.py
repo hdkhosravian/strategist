@@ -8,7 +8,7 @@ import stat
 from uuid import uuid4
 
 from . import decision, hermes_adapter, jobs, lessons, lineage, outcomes, provider_sim, reader, review_board
-from . import continuity, mandate, revocations, specialists, wave
+from . import continuity, mandate, panel, revocations, specialists, wave
 from .recall import focus
 from .policy import key, mechanism as normalize, require_save, text, timestamp
 
@@ -134,9 +134,9 @@ class Ledger:
             raise ValueError("Expected one JSON request")
         args = request.copy()
         op = args.pop("op", None)
-        if op == "wave":
+        if op in ("wave", "panel"):
             try:
-                return wave.run(self, **args)
+                return (wave if op == "wave" else panel).run(self, **args)
             except TypeError as exc:
                 raise ValueError("Invalid wave fields") from exc
         commands = {"create": self._create, "record": self._record, "revise": self._record,

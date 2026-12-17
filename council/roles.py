@@ -4,13 +4,17 @@ from hashlib import sha256
 import json
 
 ROUTE = "local-v1"
-OPERATIONS = {"decision": "information", "treasurer": "cash"}
+OPERATIONS = {"decision": "information", "treasurer": "cash", "examiner": "assessment"}
 
 
 def digest(role, payload):
     if (role not in OPERATIONS or not isinstance(payload, dict)
             or payload.get("op") != OPERATIONS[role]):
         raise ValueError("Expected the calculation assigned to this local role")
+    if role == "examiner":
+        from .challenge import compute
+        # Reject malformed stage envelopes before enqueue or any worker launch.
+        compute(payload)
     data = json.dumps(payload, sort_keys=True, allow_nan=False, separators=(",", ":"))
     return sha256(data.encode("ascii")).hexdigest()
 
@@ -19,6 +23,9 @@ def calculate(role, payload):
     """Retain a decision summary only, never the underlying schedule or payoffs."""
     from . import analysis, cash
 
+    if role == "examiner":
+        from .challenge import compute
+        return validate(role, compute(payload))
     if role == "treasurer":
         result = cash.calculate(payload)
         fields = ("unit", "floor_status", "shortfall", "closing")
@@ -35,6 +42,18 @@ def validate(role, result):
     import re
 
     if isinstance(result, dict):
+        if role == "examiner":
+            from .policy import key
+            key(result.get("source"), "source")
+            if result.keys() == {"source", "value"} and type(result["value"]) is int:
+                return result
+            key(result.get("target"), "target")
+            if (result.keys() == {"source", "target", "check", "observed", "challenged"}
+                    and type(result["observed"]) is int and type(result["challenged"]) is int):
+                return result
+            if (result.keys() == {"source", "target", "contrary", "reconstruction", "decision"}
+                    and result["reconstruction"] is True and isinstance(result["decision"], dict)):
+                return result
         if (role == "treasurer" and result.keys() == {"unit", "floor_status", "shortfall", "closing"}
                 and result["unit"] == "rial" and type(result["closing"]) is int
                 # The floor is nonnegative and the minimum includes closing cash.
