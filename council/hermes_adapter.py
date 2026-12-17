@@ -99,3 +99,29 @@ def lookup(db, task, now, *, settled=False):
             or (receipt["calls"], receipt["credits"]) != _usage(task, attempt["scenario"])):
         raise ValueError("Unverified simulated receipt. Reservation retained")
     return receipt
+
+
+def child_fixture(entry, route):
+    """Normalize one pinned Hermes child entry for an offline comparison only.
+
+    Never convert model output into a billing record, status lookup or authorization.
+    The actual child builder can mark an invalid or truncated summary completed.
+    """
+    required = {"task_index", "model", "route", "status", "exit_reason", "truncated",
+                "schema_valid", "api_calls", "summary", "tool_trace"}
+    optional = {"tokens", "duration_seconds", "cost_usd", "cost_status",
+                "_child_role", "_child_cost_usd", "schema_retries"}
+    if (not isinstance(entry, dict) or not required <= entry.keys() <= required | optional
+            or type(entry["task_index"]) is not int or entry["task_index"] != 0
+            or entry["tool_trace"] != [] or entry["model"] != "fixture-v1"
+            or entry["route"] != dict(backend="fixture", label=route, provider="simulated",
+                                      model="fixture-v1", reasoning_effort=None, service_tier="normal")
+            or type(entry.get("schema_retries", 0)) is not int
+            or entry.get("schema_retries", 0) not in (0, 1)
+            or type(entry["api_calls"]) is not int
+            or entry["api_calls"] <= entry.get("schema_retries", 0)):
+        return {}
+    result = {k: entry[k] for k in ("status", "exit_reason", "truncated", "schema_valid",
+                                    "api_calls", "summary")}
+    result["route"] = dict(label=route, provider="simulated", model="fixture-v1")
+    return result

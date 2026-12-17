@@ -254,8 +254,12 @@ def pending(db, case_id):
     return {"simulation": True, "pending": items}
 
 
-def _inspect(db, run_id, now, *, case_id, task_id, cash, reply):
+def _inspect(db, run_id, now, *, case_id, task_id, cash, reply, envelope="reduced"):
     row = _task(db, run_id, case_id=case_id, task_id=task_id)
+    if envelope == "hermes-v1.0.4":
+        reply = adapter.child_fixture(reply, row["route"])
+    elif envelope != "reduced":
+        raise ValueError("Unknown reply envelope")
     return replies.inspect(db, row, now, cash=cash, reply=reply)
 
 

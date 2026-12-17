@@ -517,3 +517,61 @@ class ReplyChecks(SimulationCase):
             self.assertEqual(check["status"], "quarantined")
             self.assertEqual(check["local"]["floor_status"], expected)
             self.assertEqual(check["local"]["shortfall"], 0)
+
+    def test_pinned_child_builder_preserves_urgent_warnings_without_trusting_route(self):
+        import importlib.util
+        import os
+        import subprocess
+        import sys
+        if not importlib.util.find_spec("hermes_cli"):
+            self.skipTest("Optional Hermes v1.0.4 child result integration")
+        self.settle()
+        script = """
+import json, sys
+from types import SimpleNamespace
+from agent.subagents.child_run import _build_result_entry, _SchemaOutcome
+child = SimpleNamespace(provider="simulated", model="fixture-v1",
+                        _delegate_route=dict(backend="fixture", label="sim-single"))
+summary = sys.stdin.read()
+for valid, done in [(True, True), (False, True), (True, False)]:
+    result = dict(final_response=summary, api_calls=1, completed=done)
+    print(json.dumps(_build_result_entry(child, result, 0, 1.0, _SchemaOutcome({}, valid, [], 0))))
+"""
+        with tempfile.TemporaryDirectory() as home:
+            output = subprocess.check_output([sys.executable, "-IB", "-c", script],
+                input=self.reply["summary"], text=True, cwd=home,
+                env=dict(HOME=home, HERMES_HOME=home, LANG="C.UTF-8", PATH=os.defpath))
+        valid, broken, exhausted = [json.loads(line) for line in output.splitlines()]
+        self.assertEqual([broken["status"], exhausted["status"]], ["completed"] * 2)
+        def inspect(entry):
+            return self.sim("check_reply", **self.ids, cash=self.cash, reply=entry,
+                            envelope="hermes-v1.0.4")["check"]
+        self.assertEqual(inspect(valid)["status"], "consistent_fixture")
+        for entry in (broken, exhausted, dict(valid, route=None), dict(valid, task_index=True),
+                      dict(valid, tool_trace=["other"]), dict(valid, missed_steer="ignored"),
+                      dict(valid, route=dict(valid["route"], fallback_activated=True)),
+                      dict(valid, schema_retries=1), dict(valid, summary_truncated=True)):
+            check = inspect(entry)
+            self.assertEqual(check["status"], "quarantined")
+            self.assertEqual(check["local"]["shortfall"], 50)
+
+
+class ResourcePressure(SimulationCase):
+    def test_s045_three_teams_cannot_multiply_caps(self):
+        self.start(call_limit=4, credit_limit=100)
+        cases = [self.case, self.create(), self.create()]
+        def request(n):
+            return self.reserve(task=f"request-{n}", case_id=cases[n % 3],
+                                route="sim-single" if n % 2 else "sim-retry")
+        with ThreadPoolExecutor(5) as pool:
+            rows = list(pool.map(request, range(15)))
+        active = [r for r in rows if r["state"] == "reserved"]
+        self.assertLessEqual(len(active), 3)
+        self.assertGreaterEqual(len(active), 2)
+        self.assertLessEqual(sum(r["max_calls"] for r in active), 4)
+        self.assertLessEqual(sum(r["max_credits"] for r in active), 100)
+        self.assertTrue(all(r["state"] in ("queued", "reserved") for r in rows))
+        for change in (dict(parent=active[0]["id"]), dict(route="hidden-usage"),
+                       dict(max_calls=0), dict(tools=["spawn"])):
+            with self.assertRaises(ValueError):
+                self.reserve(**change)
