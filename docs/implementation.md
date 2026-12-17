@@ -91,7 +91,13 @@ At `21fff0f`, 134 tests passed with the Hermes interpreter. A disposable upgrade
 
 **Verification on this branch.** The reply-check revision passed 159 tests on Python 3.14 with pinned Hermes. Python 3.10, 3.12 and 3.13 each passed 158 and skipped only the optional Hermes integration. A disposable journal from `3206f3d` upgraded from 4 through 5 to 6 with its Persian question, active reader expiry and unreconciled local receipt intact. Five Node tests and a synthetic Chromium replay passed with simulated extension APIs. All three examples ran offline. The original 100-case archive still records zero live runs.
 
-**Next acceptance check.** Verify controller-assigned reviewer identities and claim targets across sealed first passes. Retain a supported minority objection and reject a revised plan that drops a hard limit (PR 07, S032 and S038). The existing synthetic treasury check cannot establish authorship, handle general dissent or substitute for live independent advice. Require explicit permission, a known ceiling and authoritative reconciliation before live dispatch. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
+### PR 07 · Local review and constraints
+
+The refreshed [provider checkpoint](https://github.com/hdkhosravian/strategist/commit/2f289f45f51b88a7b760ca32d0e5af3222898213) passed 163 tests with pinned Hermes. On `feature/sealed-review`, [board storage](https://github.com/hdkhosravian/strategist/commit/95f71ea2100acb6f34350ff07c72f1fd57013955) keeps first passes hidden until all three arrive. [Targeted replies](https://github.com/hdkhosravian/strategist/commit/ddd0c35a7514b7e2232bc8d1ab3e2c46dd8dc959) passed 172 tests with pinned Hermes, including preservation of unresolved simulation costs across the schema 7 upgrade.
+
+The [local replay](../examples/board_review.py) tests the S032 payment example under [ADR 0004](adr/0004-local-review.md). It exercises assignment tokens and claim-specific replies. One operator supplies every input. S032 still requires actual independent reviewers, authenticated messages, isolated contexts and original document checks. See [the guide](review-board.md).
+
+**Next acceptance check.** S038 requires a versioned weekly veto and selective replay after a one-week exception. Require explicit permission, a known ceiling and authoritative reconciliation before live dispatch. Keep evaluation keys out of adviser inputs. Earlier gaps include semantic retrieval across differently worded constraints, proof of deletion across restored copies and live route evaluation.
 
 ## Start with the smallest comparison
 
