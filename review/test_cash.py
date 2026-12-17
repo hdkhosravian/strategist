@@ -92,6 +92,17 @@ class CashTests(unittest.TestCase):
         self.assertEqual(len(result["ignored"]), 4)
         self.assertEqual(len(result["timeline"]), 3)
 
+    def test_s066_deadline_extension_does_not_clear_a_cheque(self):
+        data = plan()
+        sale, _, expense = data["obligations"]
+        sale["events"] = [movement("cheque", 1, 100, "acceptance")]
+        for day in (16, 17, 18):
+            expense["events"] = [movement("due", day, -30)]
+            result = calculate(data)
+            self.assertEqual(result["settled_balance"], 4600)
+            self.assertEqual(result["unallocated"], {"sale": 1000})
+            self.assertEqual(result["shortfall"], 50)
+
     def test_invoice_only_leaves_the_obligation_unallocated(self):
         data = plan()
         data["obligations"][0]["events"][0]["stage"] = "invoice"

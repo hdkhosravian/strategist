@@ -43,6 +43,23 @@ Only confirmed checkout terms or signed quotes can qualify. Classify other sourc
 
 If no offer qualifies, request fresh terms. Expired but otherwise matching prices remain separate reference points for sensitivity analysis. No result confirms that checkout will succeed, reserves a price or demonstrates settlement.
 
+### Compare selections with local receipts
+
+Use `reader` with `action` set to `quotes` and one previously accepted selection per offer. Replace each placeholder with the original capture object including browser IDs and an offer object in the format above. Use distinct offer aliases. Keep both objects private.
+
+```json
+{
+  "op":"reader","action":"quotes","case_id":"CASE_ID",
+  "scope":"order","quantity":10,"unit":"rial","purchase_at":"2030-04-03T10:00Z",
+  "selections":[
+    {"reader_id":"PUBLIC_ID","capture":"ORIGINAL_PUBLIC_CAPTURE","offer":"PUBLIC_OFFER"},
+    {"reader_id":"MEMBER_ID","capture":"ORIGINAL_MEMBER_CAPTURE","offer":"MEMBER_OFFER"}
+  ]
+}
+```
+
+The journal uses its own clock for the decision time. An observation after capture or an access label differing from the offer cohort fails the request. Each original must still match its unexpired, unrevoked acceptance in this case version. Read `cohorts.public` and `cohorts.member` independently. An absent cohort needs fresh terms. The receipt binds the capture only. Check the transcribed costs and dates against the original and declare any checkout withdrawal before relying on a number. The result remains unverified.
+
 ## Paginated Persian tables · S089
 
 Use a separate [reader approval](reader.md) for each highlighted page in a dynamic table. Keep the same case version, URL, browser tab, document, issuer, title and access context. Each selection must contain all header lines followed by tab-separated data rows. Do not select subtotal rows, repeated totals or a footer. The last header line determines the column count. Use a stable row key across all pages.

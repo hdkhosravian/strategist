@@ -15,6 +15,7 @@ class OfflineGuidesTests(unittest.TestCase):
     def test_examples_are_local_and_do_not_create_journal(self):
         expected = {
             "cash": ("floor_status", "breach"),
+            "research_plan": ("manual_only", True),
             "evidence": ("status", "unknown"),
             "report_growth": ("growth_percent", "-10"),
             "quote_review": ("eligible", {"vendor": 835}),

@@ -8,8 +8,18 @@ export function selectedPassage(expectedUrl, deadline) {
   const parent = root.nodeType === Node.ELEMENT_NODE ? root : root.parentElement;
   const excluded = 'input,textarea,select,button,form,[contenteditable],[hidden],[aria-hidden="true"],script,style';
   if (!parent || parent.closest(excluded) || document.activeElement?.closest(excluded)) return null;
-  for (const element of parent.querySelectorAll(excluded)) {
-    if (range.intersectsNode(element)) return null;
+  // Selection.toString() can include text rendered at zero opacity.
+  // Inspect ancestors too, as opacity isn't inherited in computed styles.
+  function concealed(element) {
+    const style = getComputedStyle(element);
+    return style.display === 'none' || style.visibility !== 'visible' ||
+           style.opacity === '0' || style.contentVisibility === 'hidden';
+  }
+  for (let element = parent; element; element = element.parentElement) {
+    if (concealed(element)) return null;
+  }
+  for (const element of parent.querySelectorAll('*')) {
+    if (range.intersectsNode(element) && (element.matches(excluded) || concealed(element))) return null;
   }
   const excerpt = selection.toString();
   if (!excerpt.trim() || excerpt.length > 8000 || !document.title.trim() || document.title.length > 300) return null;
@@ -25,9 +35,13 @@ export function parsePermit(raw) {
       !/^[a-f0-9]{32}$/.test(permit.reader_id) || !/^[a-f0-9]{32}$/.test(permit.case_id)) {
     throw new Error('Invalid request');
   }
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(permit.purpose) ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}(?:\d{3})?(?:Z|\+00:00)$/.test(permit.expires_at)) {
+    throw new Error('Invalid purpose or deadline');
+  }
   const url = new URL(permit.url);
   if (url.protocol !== 'https:' || url.href !== permit.url || url.username || url.password ||
-      url.port || url.hostname.split('.').includes('google') || !url.hostname.includes('.') ||
+      url.port || url.hostname.split('.').includes('google') || !/^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(url.hostname) ||
       !/^https:\/\/[a-z0-9.-]+\/[a-zA-Z0-9._~/-]*$/.test(permit.url) || url.pathname.includes('//')) {
     throw new Error('Unsupported address');
   }

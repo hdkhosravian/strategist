@@ -8,6 +8,8 @@ Read the [Phase 1 recovery instructions](docs/phase-1.md#recovery-and-compatibil
 
 Run `python3 -B examples/local_case.py` for a disposable Persian and English demonstration. It records an outcome, recalls a provisional lesson for a related case and withdraws it when the evidence changes. No provider or account is required. See the [local journal guide](docs/local-journal.md) for storage, permissions, commands and limitations. The journal stays local by default. The separate [reviewed handoff](docs/local-journal.md#send-a-reviewed-brief-to-hermes) can send a selected brief to a named Hermes provider.
 
+Run `python3 -B -m review.phase2` to reproduce ten decision calculations and their changed assumptions. The [Phase 2 register](docs/phase-2.md) covers all 34 stories, controlled browser checks and outstanding live evidence.
+
 Inspect original excerpts, source families and contradictory claims with the [offline evidence check](docs/evidence.md). Test payment timing and protected balances with the [dated cash calculation](docs/cash.md). Compare acting now with buying information in the [decision analysis guide](docs/analysis.md).
 
 The [supervised local reader](docs/reader.md) lets you review one selected browser passage without sending it to Hermes. Read the journal upgrade notes before use. The [source review guide](docs/source-review.md) covers report exclusions, time-limited quotes and multipage Persian tables.

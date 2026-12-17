@@ -118,3 +118,30 @@ def quote_review(request):
     return dict(unit=request["unit"], cohort=request["cohort"], purchase_at=purchase,
                 eligible=eligible, excluded=excluded, expired_reference_only=expired,
                 request_fresh_terms=not eligible, origin="declared", verified=False)
+
+
+def selected_quotes(require_receipt, *, now, purchase_at, scope, quantity, unit, selections):
+    """Apply the same pricing checks to separately authorized public and member terms."""
+    if not isinstance(selections, list) or not selections:
+        raise ValueError("Supply the approved selections and transcribed offers")
+    cohorts = {"public": [], "member": []}
+    seen, aliases = set(), set()
+    for entry in selections:
+        _fields(entry, {"reader_id", "capture", "offer"})
+        ref, capture, offer = entry["reader_id"], entry["capture"], entry["offer"]
+        require_receipt(ref, capture)
+        if ref in seen or not isinstance(offer, dict) or offer.get("cohort") != capture["access"]:
+            raise ValueError("Use one receipt per offer with the same access context")
+        alias = key(offer.get("id"), "offer")
+        if alias in aliases:
+            raise ValueError("Duplicate offer alias")
+        if offer.get("observed") and timestamp(offer["observed"]) > timestamp(capture["captured_at"]):
+            raise ValueError("The selection predates the observation")
+        seen.add(ref)
+        aliases.add(alias)
+        cohorts[capture["access"]].append(offer)
+    results = {cohort: quote_review(dict(op="quote_review", as_of=now, purchase_at=purchase_at,
+                                        scope=scope, quantity=quantity, unit=unit,
+                                        cohort=cohort, offers=offers))
+               for cohort, offers in cohorts.items()}
+    return dict(cohorts=results, origin="local_receipts", terms="declared", verified=False)

@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import shutil
 import sqlite3
 import tempfile
 from threading import Barrier
@@ -29,7 +30,7 @@ class ReaderTests(unittest.TestCase):
 
     def reader(self, action, **fields):
         args = dict(op="reader", action=action, case_id=self.case)
-        if action != "request":
+        if action not in ("request", "quotes"):
             args["reader_id"] = self.ref
         return self.execute(**dict(args, **fields))
 
@@ -162,6 +163,109 @@ class ReaderTests(unittest.TestCase):
                        captured_at=self.now.isoformat(), access="public", coverage="selection",
                        tab_id=17, document_id="doc-01")
         return dict(capture, **changes)
+
+    def test_restore_after_case_edit_without_an_intervening_status_check(self):
+        journal = self.home / "private" / "council.sqlite3"
+        backup = shutil.copy2(journal, self.home / "backup")
+        self.execute(op="record", case_id=self.case, if_version=1, save_local=True,
+                     kind="observation", body="New terms", mechanism="price", source="fixture")
+        shutil.copy2(backup, journal)
+        self.assertEqual(self.reader("status")["state"], "revoked")
+
+    def test_restore_cannot_reopen_permissions_or_superseded_previews(self):
+        journal = self.home / "private" / "council.sqlite3"
+        backup = self.home / "backup"
+        unrelated = self.ref
+        for action in ("revoke", "pause", "denied", "session_expired", "preview", "accept"):
+            with self.subTest(action=action):
+                self.ref = self.reader("request", **self.fields)["reader_id"]
+                capture = self.selection()
+                pending = self.reader("preview", capture=capture)
+                shutil.copy2(journal, backup)
+                if action == "preview":
+                    self.reader(action, capture=self.selection(excerpt="replacement"))
+                elif action == "accept":
+                    self.reader(action, confirm="accept-local", digest=pending["digest"], capture=capture)
+                else:
+                    self.reader(action)
+                shutil.copy2(backup, journal)
+                restored = self.reader("status")
+                self.assertEqual(restored["state"], "revoked")
+                self.assertIsNone(restored["digest"])
+                with self.assertRaises(ValueError):
+                    self.reader("accept", confirm="accept-local", digest=pending["digest"], capture=capture)
+                self.assertEqual(self.reader("status", reader_id=unrelated)["state"], "active")
+
+    def test_s087_receipt_bound_quotes_and_restored_revocation(self):
+        from review.test_sources import quote
+
+        selections = []
+        for access, price in (("public", 80), ("member", 60)):
+            self.ref = self.reader("request", **self.fields)["reader_id"]
+            capture = self.selection(access=access, excerpt=f"price {price}")
+            pending = self.reader("preview", capture=capture)
+            self.reader("accept", confirm="accept-local", digest=pending["digest"], capture=capture)
+            offer = quote(access, cohort=access, unit_price=price, observed=self.now.isoformat())
+            selections.append(dict(reader_id=self.ref, capture=capture, offer=offer))
+
+        def compare(entries):
+            return self.reader("quotes", scope="order", unit="rial", quantity=10,
+                               purchase_at="2026-04-03T10:00Z", selections=entries)
+
+        result = compare(selections)
+        self.assertFalse(result["verified"])
+        self.assertNotIn("price 60", str(result))
+        self.assertEqual(result["cohorts"]["public"]["eligible"], {"public": 835})
+        self.assertEqual(result["cohorts"]["member"]["eligible"], {"member": 635})
+        self.assertTrue(compare(selections[:1])["cohorts"]["member"]["request_fresh_terms"])
+        for bad in (dict(offer=dict(offer, cohort="public")),
+                    dict(offer=dict(offer, observed="2026-04-01T08:01Z")),
+                    dict(capture=dict(capture, excerpt="changed"))):
+            with self.assertRaises(ValueError):
+                compare([dict(selections[1], **bad)])
+        with self.assertRaises(ValueError):
+            compare(selections * 2)
+        offer["terms"] = "withdrawn"
+        self.assertFalse(compare(selections)["cohorts"]["member"]["eligible"])
+
+        journal = self.home / "private" / "council.sqlite3"
+        backup = shutil.copy2(journal, self.home / "backup")
+        self.reader("revoke")
+        shutil.copy2(backup, journal)
+        with self.assertRaises(ValueError):
+            compare(selections)
+        status = self.reader("status")
+        self.assertEqual(status["digest"], pending["digest"])
+        self.assertEqual(status["refused"]["last_action"], "quotes")
+        self.assertEqual(status["journal_transmissions"], 0)
+        self.now += timedelta(minutes=10)
+        with self.assertRaises(ValueError):
+            compare(selections[:1])
+
+    def test_citation_must_match_every_accepted_field_and_current_permission(self):
+        capture = self.selection()
+        pending = self.reader("preview", capture=capture)
+        citation = pending["selection"]
+
+        def check(**changes):
+            return self.reader("citation", capture=capture, citation=dict(citation, **changes))
+
+        with self.assertRaises(ValueError):
+            check()
+        self.reader("accept", confirm="accept-local", digest=pending["digest"], capture=capture)
+        self.assertTrue(check()["matches_receipt"])
+        self.assertFalse(check()["verified"])
+        for field in citation:
+            changed = check(**{field: "fabricated"})
+            self.assertFalse(changed["matches_receipt"])
+            self.assertEqual(changed["mismatched_fields"], [field])
+            self.assertNotIn("fabricated", str(changed))
+        with self.assertRaises(ValueError):
+            check(extra="unknown")
+        self.reader("revoke")
+        with self.assertRaises(ValueError):
+            check()
+        self.assertEqual(self.reader("status")["refused"]["last_action"], "citation")
 
     def test_s082_receipt_is_local_single_use_and_excludes_private_tab_metadata(self):
         capture = self.selection()

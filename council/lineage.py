@@ -75,7 +75,7 @@ def _register(store, case_id, alias, now, *, origin, parents, if_version, save_l
     blocked = origin == "synthetic" or any(
         p["state"] in ("quarantined", "withdrawn") for p in inputs)
     state = "quarantined" if blocked else "registered"
-    version = store._advance(case_id, if_version)
+    version = store._advance(case_id, if_version, now)
     db.execute("""INSERT INTO memory_sources(case_id,source_id,origin,state,registered)
                   VALUES(?,?,?,?,?)""", (case_id, alias, origin, state, now))
     db.executemany("INSERT INTO memory_edges(case_id,child,parent) VALUES(?,?,?)",
@@ -170,7 +170,7 @@ def _withdraw(store, row, now, *, if_version, save_local, confirm):
     if confirm != "withdraw-source" or row["state"] not in ("registered", "admitted"):
         raise ValueError("Confirm withdrawal of a current source")
     case_id, alias = row["case_id"], row["source_id"]
-    version = store._advance(case_id, if_version)
+    version = store._advance(case_id, if_version, now)
     withdraw_tree(store.db, case_id, alias, now)
     return dict(version=version, **_trace(store.db, case_id, alias))
 
@@ -182,12 +182,12 @@ def withdraw_tree(db, case_id, alias, now):
               AND state IN ('registered','admitted')""", dict(case=case_id, source=alias, now=now))
 
 
-def _forget(store, row, *, if_version, save_local, confirm):
+def _forget(store, row, now, *, if_version, save_local, confirm):
     require_save(save_local)
     if confirm != "delete-lineage":
         raise ValueError("Trace first and confirm deletion of the entire dependent set")
     case_id, alias = row["case_id"], row["source_id"]
-    version = store._advance(case_id, if_version)
+    version = store._advance(case_id, if_version, now)
     removed = erase_tree(store.db, case_id, alias)
     return dict(version=version, deleted_sources=removed, scope="active local journal only")
 
@@ -227,7 +227,7 @@ def handle(store, case, now, *, action, source_id, **args):
     if action == "withdraw":
         return _withdraw(store, row, now, **args)
     if action == "forget":
-        return _forget(store, row, **args)
+        return _forget(store, row, now, **args)
     if action == "trace" and not args:
         return _trace(store.db, case_id, alias)
     raise ValueError("Invalid source action")

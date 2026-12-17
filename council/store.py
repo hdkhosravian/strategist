@@ -260,9 +260,10 @@ class Ledger:
             raise ValueError("Unknown case")
         return row
 
-    def _advance(self, case_id, if_version):
+    def _advance(self, case_id, if_version, now):
         if type(if_version) is not int or self._case(case_id)["version"] != if_version:
             raise ValueError("Stale or invalid version. Read the case and reconcile before retrying.")
+        reader.invalidate(self.db, case_id, if_version, now)
         self.db.execute("UPDATE cases SET version=version+1 WHERE id=?", (case_id,))
         return if_version + 1
 
@@ -292,7 +293,7 @@ class Ledger:
             raise ValueError("valid_until must be after valid_from")
         if share and share <= now:
             raise ValueError("Cross-case sharing must expire in the future")
-        version = self._advance(case_id, if_version)
+        version = self._advance(case_id, if_version, now)
         if op == "record":
             note_id = uuid4().hex
             self.db.execute("INSERT INTO notes VALUES(?,?,?,?,?)",
@@ -395,7 +396,7 @@ class Ledger:
 
     def _forget(self, op, now, *, case_id, if_version, confirm, note_id=None):
         # Never turn a missing note identifier into an unintended whole-case deletion.
-        version = self._advance(case_id, if_version)
+        version = self._advance(case_id, if_version, now)
         before = revocations.counts(self.db, case_id)
         if note_id is not None and confirm == "delete-note":
             lineage.forget_leaf(self.db, case_id, key(note_id, "note_id"))

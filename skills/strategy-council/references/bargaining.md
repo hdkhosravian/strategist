@@ -6,6 +6,12 @@ For sequential choices work backward from credible responses. For simultaneous c
 
 Write a minimum two-step sequence for each finalist. Show what becomes observable, who pays or can delay, and what happens after an irreversible investment. Model at least two plausible counterpart types when motives are uncertain. Compare their incentives to give the same answer. Calculate the owner’s outcome under the other side’s best response as well as under promised behavior. Check both willingness to sign and willingness to perform after signing. If those conflict, vary a contingent payment, control right or verification rule while holding the success price fixed. Recheck both tests and who could form a coalition or bypass another player. Value the relationship's continuation when repetition matters. A simulated response is a scenario. It does not update beliefs about a real person without evidence.
 
+## Check who bears the change
+
+For a price move, compute contribution at unchanged terms, after the move with no response, and after a credible rival match. Check when a match is feasible and when any protection ends. For a channel change subtract displaced contribution and lost referrals. Check for overlap in those losses. Recompute for a genuinely additional order.
+
+For a shared handoff, identify which team controls each step. Reward collected contribution and supported onboarding with a quality threshold. Check for rejected difficult customers, hidden service work and early cancellations. Measure controllable steps separately when one team cannot influence payment.
+
 ## Build offers that reveal information
 
 Separate a walk-away alternative from an aspiration and from a negotiating position. Distinguish the signatory from the people who approve, implement, pay and renew. Write each side's reservation terms as ranges when uncertain. First ask whether the arrangement creates enough total value after both outside options, costs and risks. A payment between the parties cannot close a negative joint surplus unless it also alters behavior or costs.

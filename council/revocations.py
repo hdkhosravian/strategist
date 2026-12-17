@@ -58,6 +58,11 @@ def _apply(db, event):
     case, target, action = event["case_id"], event["target"], event["action"]
     if not db.execute("SELECT 1 FROM cases WHERE id=?", (case,)).fetchone():
         return
+    if action == "close-reader":
+        db.execute("""UPDATE reader_requests SET state='revoked',
+                      digest=CASE WHEN accepted_at IS NOT NULL THEN digest END
+                      WHERE case_id=? AND id=?""", (case, target))
+        return
     if action == "delete-case":
         if db.execute("PRAGMA user_version").fetchone()[0] >= 6:
             provider_sim.forget(db, case)

@@ -12,6 +12,8 @@ The design must support discovery before a specific choice exists. Start with a 
 
 [Phase 1](phase-1.md) covers the local case and recall gate and the 16 assigned stories. It adds narrow destination-specific checks, deletion recovery, conflict review and supplier-term receipts. The owner supplies structured facts and permissions. External delivery and deletion remain unverified.
 
+[Phase 2](phase-2.md) reproduces the ten calculations and records both controlled browser demonstrations. Reader receipts now support separate public and member terms. Permission changes survive a protected restore. Actual source and installed-extension checks remain open.
+
 Before resuming, follow [the recovery prompt](continue.md) and check the remote branches for newer revisions. The [engineering plan](plan/Strategist-Plan.md) describes the target. Its coverage labels refer to the original baseline.
 
 | Revision | Observed behavior | Boundary |

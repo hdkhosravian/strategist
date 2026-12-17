@@ -21,8 +21,24 @@ def run(browser, home):
 
     case = send(op="create", language="fa", scope="demo", purpose="pricing",
                 question="شرایط چیست؟", save_local=True)
-    permit = send(op="reader", action="request", case_id=case["case_id"], if_version=1,
-                  url=PAGE, save_local=True)
+    def issue():
+        return send(op="reader", action="request", case_id=case["case_id"], if_version=1,
+                    url=PAGE, save_local=True)
+
+    def update(request, action, **args):
+        return send(op="reader", action=action, case_id=case["case_id"],
+                    reader_id=request["reader_id"], **args)
+
+    plan = send(op="research_plan", subject_fa="ناشر", subject_en="issuer",
+                topic="settlement", period="2026-04")
+    assert plan["manual_only"] and not plan["snippets_are_evidence"]
+    assert update(issue(), "denied")["next_step"] == "request_authorized_export"
+    stopped = issue()
+    assert update(stopped, "pause")["state"] == "paused"
+    assert update(stopped, "session_expired")["state"] == "partial"
+    permit = issue()
+    assert update(permit, "pause")["state"] == "paused"
+    assert update(permit, "resume", confirm="owner-returned")["expires_at"] == permit["expires_at"]
     context = browser.new_context()
     unexpected = []
 
@@ -78,12 +94,19 @@ def run(browser, home):
         popup.select_option("#access", "public")
         popup.check("#approved")
 
+    popup.fill("#permit", json.dumps(dict(permit, url="https://www.google.com/search")))
+    select("#public")
+    popup.click("#review")
+    popup.get_by_text("Check the request", exact=False).wait_for()
+    assert popup.is_hidden("#details")
+    popup.fill("#permit", json.dumps(permit))
     select("#private")
     popup.click("#review")
     popup.get_by_text("Check the request", exact=False).wait_for()
     assert popup.is_hidden("#details")
     preview()
     select("#other")
+    assert update(permit, "blocked_action")["blocked_actions"] == 1
     popup.click("#prepare")
     popup.get_by_text("Selection changed", exact=False).wait_for()
     assert not popup.input_value("#output")
@@ -97,6 +120,7 @@ def run(browser, home):
     request.update(action="accept", digest=result["digest"], confirm="accept-local")
     accepted = send(**request)
     assert accepted["state"] == "accepted" and accepted["verified"] is False
+    assert accepted["blocked_actions"] == 1
     assert accepted["selection"]["excerpt"] == PASSAGE and not unexpected
     popup.click("#clear")
     assert not popup.input_value("#output")
@@ -107,8 +131,7 @@ def run(browser, home):
 
     pages = []
     for number, row, amount in [(1, "۱", "۱٬۲۰۰"), (2, "۲", "۲۳"), (4, "۴", "−۵"), (3, "۳", "۱۰۰")]:
-        permit = send(op="reader", action="request", case_id=case["case_id"], if_version=1,
-                      url=PAGE, save_local=True)
+        permit = issue()
         popup.fill("#permit", json.dumps(permit))
         source.locator("#row").evaluate("(el, val) => el.textContent = val", row)
         source.locator("#amount").evaluate("(el, val) => el.textContent = val", amount)
@@ -128,10 +151,12 @@ def run(browser, home):
     assert complete["total"] == 1318 and complete["cells"][0]["original"] == "۱٬۲۰۰"
     assert not unexpected
     context.close()
-    print("Passed Persian selection, form exclusion, changed text, acceptance and RTL pagination.")
+    print("Passed S082–S085 manual search, denial, takeover, expiry, blocked action, Persian selection, form exclusion, changed text, acceptance and RTL pagination.")
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Enable assertions for this check")
     from playwright.sync_api import sync_playwright
     with tempfile.TemporaryDirectory() as folder, sync_playwright() as playwright:
         chromium = playwright.chromium.launch(executable_path=sys.argv[1] if len(sys.argv) > 1 else None)

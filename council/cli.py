@@ -12,7 +12,7 @@ import sys
 from .analysis import compare_rates, information, regret
 from .brief import prepare
 from .cash import calculate
-from .evidence import assess
+from .evidence import assess, research_plan
 from .intake import interview
 from .operations import calendar, capacity
 from .partnership import partnership
@@ -78,6 +78,8 @@ def run(home, stream, *, advise=False):
         if request.keys() - {"op", "language", "choice", "topic"}:
             raise ValueError("Unexpected interview fields")
         result = interview(request.get("language"), request.get("choice"), request.get("topic", "sales"))
+    elif request.get("op") == "research_plan":
+        result = research_plan(request)
     elif request.get("op") == "evidence":
         result = assess(request)
     elif request.get("op") == "report_growth":

@@ -2,7 +2,7 @@
 import unicodedata
 from urllib.parse import urlsplit
 
-from .policy import key, text, timestamp
+from .policy import key, mechanism, text, timestamp
 
 
 _MATCH = {"scope", "jurisdiction", "period", "stage", "unit"}
@@ -41,8 +41,14 @@ def _exclusions(source, request, cutoff):
     if max(dates.values()) > dates["retrieved"]:
         raise ValueError("Observation and publication must precede or coincide with retrieval")
     reasons.extend(field for field, value in dates.items() if value > cutoff)
+    start = timestamp(source["effective_from"]) if "effective_from" in source else None
+    if start and start > cutoff:
+        reasons.append("effective_from")
     if "expires" in source:
-        if timestamp(source["expires"]) <= cutoff:
+        expiry = timestamp(source["expires"])
+        if start and expiry <= start:
+            raise ValueError("Empty evidence validity interval")
+        if expiry <= cutoff:
             reasons.append("expires")
     elif source["stage"] == "quote":
         reasons.append("expires")
@@ -56,10 +62,11 @@ def assess(request):
     cutoff = timestamp(request["as_of"])
     if not isinstance(request["sources"], list):
         raise ValueError("Expected a list of sources")
-    ids, stances = set(), set()
+    ids = set()
+    support, dissent = set(), set()
     documents, families, excluded = {}, {}, {}
     for source in request["sources"]:
-        _validate(source, _SOURCE, ("expires",))
+        _validate(source, _SOURCE, ("expires", "effective_from"))
         ref = key(source["id"], "id")
         family = key(source["family"], "family")
         if ref in ids:
@@ -79,11 +86,49 @@ def assess(request):
             excluded[ref] = reasons
             continue
         families.setdefault(family, []).append(ref)
-        stances.add(source["stance"])
+        (support if source["stance"] == "supports" else dissent).add(family)
 
-    status = "unknown"
-    if len(stances) == 2:
-        status = "disputed"
-    elif stances:
-        status = "supported" if "supports" in stances else "contradicted"
-    return {**request, "status": status, "verified": False, "families": families, "excluded": excluded}
+    def status(omit=None):
+        # Each origin may contain both stances. Drop all its copies together.
+        positive = len(support) > (omit in support)
+        negative = len(dissent) > (omit in dissent)
+        if positive and negative:
+            return "disputed"
+        if positive:
+            return "supported"
+        return "contradicted" if negative else "unknown"
+
+    overall = status()
+    without = {family: status(family) for family in families}
+    return {**request, "status": overall, "verified": False, "families": families, "excluded": excluded,
+            "without_family": without, "sensitive_to": sorted(k for k, v in without.items() if v != overall)}
+
+
+# Each pair contains an original-source query and a contrary or limiting query.
+_TERMS = {
+    "settlement": (("شرایط تسویه", "تأخیر در واریز"), ("settlement terms", "transfer delay")),
+    "service": (("تعرفه پشتیبانی", "استثناهای خدمات"), ("support tiers", "service exclusions")),
+    "trading": (("اطلاعیه بازگشایی نماد", "توقف معاملات"), ("reopening notice", "trading halt")),
+    "filing": (("صورت مالی تلفیقی", "اصلاحیه درآمد عملیاتی"), ("consolidated filing", "revenue restatement")),
+    "band": (("دامنه نوسان", "استثنای صندوق"), ("price band", "fund exemption")),
+    "identity": (("شناسه ملی", "شماره ثبت شعبه"), ("legal identifier", "branch registration")),
+}
+
+
+def research_plan(request):
+    """Offer search text locally. No URL, automation, storage or implicit approval."""
+    if request.keys() != {"op", "subject_fa", "subject_en", "topic", "period"}:
+        raise ValueError("Supply both public aliases, one topic and a date window")
+    topic = request["topic"]
+    if not isinstance(topic, str) or topic not in _TERMS:
+        raise ValueError("Unknown research topic")
+    for field in ("subject_fa", "subject_en", "period"):
+        value = text(request[field], field)
+        if len(value) > 160 or value.splitlines() != [value]:
+            raise ValueError("Use a short public label on one line")
+    queries = {}
+    for lang, terms in zip(("fa", "en"), _TERMS[topic]):
+        queries[lang] = [f'{request["subject_" + lang]} {term} {request["period"]}' for term in terms]
+    lookup = {lang: mechanism(request["subject_" + lang]) for lang in queries}
+    return dict(queries=queries, lookup_keys=lookup, manual_only=True, verified=False,
+                next_step="review_original_with_permission", snippets_are_evidence=False)

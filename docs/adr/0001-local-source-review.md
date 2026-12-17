@@ -1,6 +1,6 @@
 # ADR 0001 · Review source coverage before using a number
 
-**Status** · Implementation decision for the offline research pilot. Device validation is pending.
+**Status** · Implementation decision for the offline research pilot. The [controlled device demonstration](../phase-2.md) passed. Real-source validation remains open.
 
 ## Context
 

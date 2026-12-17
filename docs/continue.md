@@ -16,7 +16,7 @@ Resume work in [hdkhosravian/strategist](https://github.com/hdkhosravian/strateg
 
 Read the following files from the current revision. Follow newer decision records and investigation notes. If a file moved, locate its replacement through Git history.
 
-- **Direction and scope** — README.md, docs/plan/Strategist-Plan.md, docs/implementation.md, docs/phase-0.md and docs/phase-1.md. Review the current decisions in docs/adr/ and follow their linked stories, scope and rollback notes. The formatted plan is docs/plan/Strategist-Plan.pdf. Distinguish the plan’s historical baseline from current capabilities.
+- **Direction and scope** — README.md, docs/plan/Strategist-Plan.md, docs/implementation.md, docs/phase-0.md, docs/phase-1.md and docs/phase-2.md. Review the current decisions in docs/adr/ and follow their linked stories, scope and rollback notes. The formatted plan is docs/plan/Strategist-Plan.pdf. Distinguish the plan’s historical baseline from current capabilities.
 - **Evidence and assumptions** — docs/design-research.md, docs/research.md, docs/review.md, docs/opportunities.md and docs/case.md. Identify uncertainty, opposing findings and the conditions that would change the design. Verify changing technical assumptions against primary sources and the pinned dependency code.
 - **Operational boundaries** — docs/hermes.md, docs/local-journal.md, docs/evidence.md, docs/source-review.md, docs/cash.md, docs/analysis.md, docs/reader.md, docs/jobs.md, docs/provider-simulation.md, docs/review-board.md, docs/weekly.md, docs/outcomes.md, docs/lineage.md, docs/lessons.md, companion/, strategist.py, council/, hermes/config.yaml and hermes/SOUL.md. Inspect real commands, storage, permissions, model routes and the installed profile. Initialization is a snapshot. Avoid overwriting owner modifications.
 - **Advisory behavior** — skills/strategy-council/SKILL.md and its references under skills/strategy-council/references/. Review discovery.md, evidence.md, deliberation.md, bargaining.md, portfolio.md, continuity.md and lenses.md as relevant.
@@ -34,6 +34,7 @@ git log -8 --oneline --decorate
 git diff --check
 python3 -B -m unittest discover -s review
 python3 -B review/benchmark.py
+python3 -B -m review.phase2
 python3 -B examples/local_case.py
 python3 -B examples/worker_recovery.py
 python3 -B examples/provider_recovery.py

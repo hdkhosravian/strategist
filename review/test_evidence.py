@@ -32,6 +32,54 @@ def check(*sources, **changes):
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_challenge_removes_all_translations_and_preserves_counterevidence(self):
+        copies = [source(), source("b", document="translation")]
+        self.assertEqual(check(*copies)["without_family"], {"bank": "unknown"})
+        independent = source("c", document="account", family="owner")
+        self.assertEqual(check(*copies, independent)["sensitive_to"], [])
+        contrary = dict(independent, stance="contradicts")
+        self.assertEqual(check(*copies, contrary)["without_family"],
+                         {"bank": "contradicted", "owner": "supported"})
+        self.assertEqual(check(*copies, contrary)["sensitive_to"], ["bank", "owner"])
+        self.assertEqual(check(source(), source("b", stance="contradicts"))["without_family"],
+                         {"bank": "unknown"})
+
+    def test_s062_s069_notice_window_venue_and_exemptions(self):
+        notice = source(stage="observation", scope="venue-A.stock", effective_from="2026-04-03T10:00Z",
+                        expires="2026-04-04T10:00Z", excerpt="دامنه نوسان")
+        claim = dict(scope=notice["scope"], stage="observation", claim="rule in effect")
+        self.assertIn("effective_from", check(notice, **claim)["excluded"]["a"])
+        claim["as_of"] = notice["effective_from"]
+        self.assertEqual(check(notice, **claim)["status"], "supported")
+        for change in (dict(stage="settlement"), dict(scope="venue-A.exempt-fund"),
+                       dict(scope="venue-B.stock"), dict(as_of=notice["expires"])):
+            self.assertEqual(check(notice, **dict(claim, **change))["status"], "unknown")
+        with self.assertRaises(ValueError):
+            check(dict(notice, expires=notice["effective_from"]), **claim)
+
+    def test_s081_s083_bilingual_queries_do_not_establish_identity(self):
+        from council.evidence import research_plan
+        data = dict(op="research_plan", period="۱۴۰۵", subject_fa="شرکت نمونه",
+                    subject_en="Example", topic="identity")
+        for topic in ("identity", "settlement", "service", "trading", "filing", "band"):
+            result = research_plan(dict(data, topic=topic))
+            self.assertTrue(result["manual_only"])
+            self.assertFalse(result["snippets_are_evidence"])
+            for language in ("fa", "en"):
+                original, contrary = result["queries"][language]
+                self.assertNotEqual(original, contrary)
+                self.assertIn(data["subject_" + language], original)
+                self.assertIn(data["period"], contrary)
+        original = "شركت\u200cيك ۱۲"
+        plan = research_plan(dict(data, subject_fa=original))
+        self.assertIn(original, plan["queries"]["fa"][0])
+        self.assertEqual(plan["lookup_keys"]["fa"], "شرکت یک 12")
+        for change in (dict(subject_fa=" "), dict(subject_en="a\nb"), dict(topic="other"),
+                       dict(period="year\n"), dict(url="private")):
+            with self.assertRaises(ValueError):
+                research_plan(dict(data, **change))
+        self.assertEqual(check(source(scope="registry-2"), scope="registry-1")["status"], "unknown")
+
     def test_invisible_provenance_cannot_support_a_claim(self):
         for field in ("issuer", "document", "locator", "excerpt", "limitations", "period"):
             for value in (" \u200c\u200f", "\u200b", "\ufeff", "\ud800"):

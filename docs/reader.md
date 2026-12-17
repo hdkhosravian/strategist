@@ -1,8 +1,10 @@
 # Supervised local reading
 
-Use a dedicated [local journal](local-journal.md). Opening a journal with this version upgrades schema 1 or 2 to version 3 in a transaction. The reader tables hold request, receipt and refusal metadata. Older launchers reject version 3. Saving a [worker job](jobs.md) separately upgrades the journal to version 4, which keeps the reader tables. Test upgrades on a private copy first. Forgetting the whole case also deletes its reader rows. Exported material and backups have separate lifecycles.
+Read [recovery and compatibility](phase-1.md#recovery-and-compatibility) first. Use a dedicated [local journal](local-journal.md). Opening a journal with this version upgrades schema 1 or 2 to version 3 in a transaction. The reader tables hold request, receipt and refusal metadata. Older launchers reject version 3. Saving a [worker job](jobs.md) separately upgrades the journal to version 4, which keeps the reader tables. Test upgrades on a private copy first. Forgetting the whole case also deletes its reader rows. Exported material and backups have separate lifecycles.
 
 ## Issue a request
+
+For manual search prompts see [prepare a manual search](evidence.md#prepare-a-manual-search).
 
 Use the current version from a case view. Feed one JSON object per invocation to `python3 -B strategist.py case` on standard input.
 
@@ -27,9 +29,13 @@ Use the same fields with one of these actions.
 
 ## Audit a stopped request · S090
 
-After revoking, read `status` for the same case and reader ID. The journal keeps an earlier acceptance time and digest if one exists. A refused late preview, acceptance or table submission increments `refused.count` and records its latest action, time and state. A table stops at the first unavailable receipt. The disposition `not_admitted` means the journal did not accept the submitted text. It cannot certify deletion from an external file, clipboard or browser. A wrong case or unknown request cannot change someone else's counters.
+After revoking, read `status` for the same case and reader ID. The journal keeps an earlier acceptance time and digest if one exists. A refused late preview, acceptance, citation, quote or table submission increments `refused.count` and records its latest action, time and state. A calculation stops at the first unavailable receipt. The disposition `not_admitted` means the journal did not accept the submitted text. It cannot certify deletion from an external file, clipboard or browser. A wrong case or unknown request cannot change someone else's counters.
 
 This reader has no cloud sender or queued background jobs. Revocation prevents journal acceptance and future receipt-backed calculations. It cannot immediately close a disconnected popup. The owner must close it locally. A previously accepted capture cannot authorize new calculations after the original window expires or after a case edit. Historical receipt metadata remains available until case deletion.
+
+The status field `journal_transmissions` is zero because the reader has no sender. It cannot measure independent browser traffic or copies made by the owner. `next_step` indicates the local recovery action for a paused or closed request.
+
+The journal records opaque reader IDs in the [revocation file](phase-1.md#recovery-and-compatibility) on preview, acceptance, permission changes and case edits. Restoring an older main database with the current protection file closes affected requests, including superseded previews. Earlier acceptance metadata survives only if present in that snapshot. Request fresh permission. This protection starts with changes made by this version. Old clients cannot enforce it.
 
 ## Review and accept a selection
 
@@ -40,6 +46,16 @@ A local companion supplies a JSON request for `action` equal to `preview`. It in
 3. The accepted result is a single local excerpt with receipt metadata. It always says `verified: false`. Browser identifiers are bound to the digest and omitted from the excerpt. The journal stores the digest, request metadata and acceptance time. Protect the original input and stdout separately. An accepted request cannot be reused.
 
 A local digest detects changes between review and acceptance. It cannot authenticate a browser, establish page authenticity or prevent a person from inventing a capture. The owner is the trusted operator. There is no remote transfer or automatic memory import. Never promote a selected paragraph to complete document coverage. Check the original source, publication date, scope, limitations and related pages independently.
+
+## Check a proposed citation
+
+Use a separate protected copy of the original capture. Put the **proposed** quotation and metadata in the same eight-field format as the accepted `selection` object. Replace both placeholders below with objects.
+
+```json
+{"op":"reader","action":"citation","case_id":"CASE_ID","reader_id":"READER_ID","capture":"ORIGINAL_CAPTURE_OBJECT","citation":"PROPOSED_SELECTION_OBJECT"}
+```
+
+The journal rechecks the current acceptance. `matches_receipt` must be true before relying on the citation. An altered passage, title, issuer, URL, locator, capture time, coverage or access context appears in `mismatched_fields`. Stop and recheck the original on any discrepancy. This comparison detects changes to an accepted extract. A fabricated original or an unsupported interpretation still requires independent review.
 
 ## Use the local companion
 
@@ -62,3 +78,5 @@ python3 -B review/browser_fixture.py
 ```
 
 The optional last command needs Python Playwright and its Chromium installation, or a Chromium executable path as the first argument. It serves synthetic pages inside the test, runs the selection function and popup in Chromium, simulates the extension APIs, and checks an actual local journal acceptance. This does not establish access to a real owner device or website. For device acceptance, use a permitted public page and check the exact title, selected paragraph and receipt. Confirm cancellation, changed tab, expired request and incomplete pagination separately.
+
+The [Phase 2 register](phase-2.md) describes the separate opt-in device demonstration and the remaining real-source checks.

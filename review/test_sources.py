@@ -59,6 +59,15 @@ def review(*offers, **changes):
 
 
 class QuoteTests(unittest.TestCase):
+    def test_s064_executable_route_and_expiry(self):
+        route = quote("route", quantity=1000, unit_price=70, tax=0, delivery=0, fees=1400)
+        news = dict(route, id="news", kind="listing", unit_price=60, fees=None)
+        result = review(news, route, quantity=1000)
+        self.assertEqual(result["eligible"], {"route": 71400})
+        expired = review(news, route, quantity=1000, purchase_at=route["expires"])
+        self.assertTrue(expired["request_fresh_terms"])
+        self.assertEqual(expired["expired_reference_only"], {"route": 71400})
+
     def test_s087_member_price_and_withdrawn_coupon(self):
         member = quote("coupon", kind="checkout", cohort="member", unit_price=60)
         result = review(quote(), member)

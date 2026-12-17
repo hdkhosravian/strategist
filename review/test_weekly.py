@@ -34,6 +34,16 @@ class WeeklyTests(unittest.TestCase):
                       authority="signed-1", minutes={FIRST: 600, SECOND: 720})
         return self.week("open", **{**fields, **args})
 
+    def test_s096_peak_moves_when_launches_are_staggered(self):
+        same = self.start(limit_minutes=30 * 60, minutes={FIRST: 36 * 60, SECOND: 12 * 60})
+        self.assertEqual(same["violations"], [FIRST])
+        self.assertEqual(same["weeks"][FIRST]["over_minutes"], 6 * 60)
+        staggered = self.week("propose", if_revision=1, minutes={FIRST: 18 * 60, SECOND: 24 * 60})
+        self.assertEqual(staggered["state"], "within_limit")
+        duty = self.week("propose", if_revision=2, minutes={FIRST: 18 * 60, SECOND: 34 * 60})
+        self.assertEqual(duty["violations"], [SECOND])
+        self.assertEqual(duty["weeks"][SECOND]["over_minutes"], 4 * 60)
+
     def test_limit_cannot_be_removed_by_revision(self):
         opened = self.start()
         self.assertEqual(opened["state"], "within_limit")

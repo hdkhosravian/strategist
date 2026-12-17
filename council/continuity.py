@@ -69,7 +69,7 @@ def _grant(store, case, now, *, if_version, note_id, recipient, topic, expires_a
     if (not note or note["kind"] != ("observation" if topic == "public" else "constraint")
             or now >= expiry or (note["valid_until"] and expiry > note["valid_until"])):
         raise ValueError("Require a current case-only matching note and bounded permission")
-    version = store._advance(case["id"], if_version)
+    version = store._advance(case["id"], if_version, now)
     grant = uuid4().hex
     try:
         store.db.execute("INSERT INTO projections VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -152,7 +152,7 @@ def _revoke(store, case, now, *, if_version, grant_id, confirm, save_local):
     require_save(save_local)
     if confirm != "revoke-grant":
         raise ValueError("Confirm revocation of this grant")
-    version = store._advance(case["id"], if_version)
+    version = store._advance(case["id"], if_version, now)
     removed = store.db.execute("""DELETE FROM projections WHERE id=?
         AND note_id IN (SELECT id FROM notes WHERE case_id=?)""",
         (key(grant_id, "grant_id"), case["id"]))

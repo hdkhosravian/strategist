@@ -88,3 +88,14 @@ test('reject switching tabs during a read and before a second inspection', async
   await assert.rejects(inspect(permit, api, {tab_id:1, document_id:'doc-01'}));
   assert.equal(reads, 1);
 });
+
+test('accept journal UTC microseconds and reject invalid purpose or host labels', () => {
+  const grant = request();
+  grant.expires_at = grant.expires_at.replace('Z', '000+00:00');
+  assert.deepEqual(parsePermit(JSON.stringify(grant)), grant);
+  for (const change of [{purpose: 'a query'}, {url: 'https://-bad.example/path'},
+                        {url: 'https://127.0.0.1/'}, {url: 'https://a..example/'},
+                        {expires_at: new Date(Date.now() + 60000).toUTCString()}]) {
+    assert.throws(() => parsePermit(JSON.stringify({...grant, ...change})));
+  }
+});

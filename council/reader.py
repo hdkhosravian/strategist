@@ -6,6 +6,7 @@ import json
 import re
 from uuid import uuid4
 
+from . import revocations
 from .policy import key, require_save, text, timestamp
 
 
@@ -51,6 +52,22 @@ def _issue(db, case, now, *, url, if_version, save_local):
                 purpose=case["purpose"], state="active")
 
 
+def _protect(db, row, now):
+    # A backup can contain an old active permit or superseded preview. Never
+    # reinstate it, even if its original ten-minute window has not elapsed.
+    revocations.remember(db, "close-reader", row["case_id"], row["id"], now, row["case_version"])
+
+
+def invalidate(db, case_id, version, now):
+    """Cover case edits even if no one checks reader status before restoring."""
+    rows = db.execute("""SELECT * FROM reader_requests WHERE case_id=? AND case_version=?
+                         AND state IN ('active','accepted','paused')""", (case_id, version)).fetchall()
+    for row in rows:
+        _protect(db, row, now)
+        db.execute("""UPDATE reader_requests SET state='stale',
+                      digest=CASE WHEN accepted_at IS NOT NULL THEN digest END WHERE id=?""", (row["id"],))
+
+
 def _load(db, case, now, ref):
     row = db.execute("SELECT * FROM reader_requests WHERE id=? AND case_id=?",
                      (key(ref, "reader_id"), case["id"])).fetchone()
@@ -63,6 +80,7 @@ def _load(db, case, now, ref):
         elif case["version"] != row["case_version"] or now < (row["accepted_at"] or row["valid_from"]):
             state = "stale"
     if state != row["state"]:
+        _protect(db, row, now)
         db.execute("""UPDATE reader_requests SET state=?,
                       digest=CASE WHEN accepted_at IS NOT NULL THEN digest END WHERE id=?""", (state, ref))
         return _load(db, case, now, ref)
@@ -72,7 +90,11 @@ def _load(db, case, now, ref):
 def _status(db, row, case):
     refusal = db.execute("""SELECT count,last_action,reason,last_at FROM reader_refusals
                             WHERE reader_id=?""", (row["id"],)).fetchone()
+    next_step = {"inaccessible": "request_authorized_export", "partial": "stop_and_report_gap",
+                 "paused": "owner_takeover", "revoked": "discard_pending_capture",
+                 "expired": "request_new_permission", "stale": "review_current_case"}.get(row["state"])
     return dict(reader_id=row["id"], state=row["state"], expires_at=row["expires_at"],
+                next_step=next_step, journal_transmissions=0,
                 refused=dict(refusal, disposition="not_admitted") if refusal else None,
                 blocked_actions=row["blocked_actions"], digest=row["digest"],
                 accepted_at=row["accepted_at"], purpose=case["purpose"], destination="local-only")
@@ -123,26 +145,50 @@ def _review(db, case, row, now, action, *, capture, digest=None, confirm=None):
             raise ValueError("Preview and confirm this exact selection first")
         db.execute("UPDATE reader_requests SET state='accepted', accepted_at=? WHERE id=?",
                    (now, row["id"]))
+    _protect(db, row, now)
     # Browser identifiers only bind the review. Do not copy them into the extract.
+    return _selection(capture)
+
+
+def _selection(capture):
     return {k: v for k, v in capture.items() if k not in ("tab_id", "document_id")}
 
 
-def _accepted(db, case, now, ref, capture):
+def _accepted(db, case, now, ref, capture, action):
     row = _load(db, case, now, ref)
     if row["state"] != "accepted":
-        raise _refuse(db, row, "table", now)
+        raise _refuse(db, row, action, now)
     if not hmac.compare_digest(row["digest"], _digest(case, row, now, capture)):
         raise ValueError("An exact, current and unrevoked local acceptance is required for every page")
+
+
+def _citation(require_receipt, *, reader_id, capture, citation):
+    """Compare a proposed extract with an independently retained local acceptance."""
+    require_receipt(reader_id, capture)
+    original = _selection(capture)
+    if not isinstance(citation, dict) or citation.keys() != original.keys():
+        raise ValueError("Supply the citation in the accepted selection format")
+    changed = sorted(field for field in original if original[field] != citation[field])
+    return dict(matches_receipt=not changed, mismatched_fields=changed, coverage="selection",
+                verified=False, destination="local-only")
 
 
 def handle(db, case, now, *, action, **args):
     """Called under the journal write lock, including checks against the case version."""
     if action == "request":
         return _issue(db, case, now, **args)
-    if action == "table":
-        from .tables import review_table
+    if action in ("quotes", "table", "citation"):
+        def require_receipt(ref, capture):
+            _accepted(db, case, now, ref, capture, action)
+
         try:
-            return review_table(lambda ref, capture: _accepted(db, case, now, ref, capture), **args)
+            if action == "citation":
+                return _citation(require_receipt, **args)
+            if action == "quotes":
+                from .sources import selected_quotes
+                return selected_quotes(require_receipt, now=now, **args)
+            from .tables import review_table
+            return review_table(require_receipt, **args)
         except ClosedRequest as refused:
             return refused
     ref = key(args.pop("reader_id", None), "reader_id")
@@ -177,4 +223,6 @@ def handle(db, case, now, *, action, **args):
         db.execute("UPDATE reader_requests SET state=?, digest=NULL WHERE id=?", (target, ref))
     else:
         raise ValueError("Reader action unavailable for current state")
+    if action != "blocked_action":
+        _protect(db, row, now)
     return _status(db, load(), case)
