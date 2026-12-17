@@ -8,7 +8,7 @@ import stat
 from uuid import uuid4
 
 from . import decision, hermes_adapter, jobs, lessons, lineage, outcomes, provider_sim, reader, review_board
-from . import continuity, revocations
+from . import continuity, mandate, revocations
 from .recall import focus
 from .policy import key, mechanism as normalize, require_save, text, timestamp
 
@@ -41,7 +41,7 @@ SCHEMA = (
 
 EXTENSIONS = {4: jobs.SCHEMA, 5: provider_sim.SCHEMA, 6: hermes_adapter.SCHEMA,
               7: review_board.SCHEMA, 8: decision.SCHEMA, 9: outcomes.SCHEMA, 10: lineage.SCHEMA,
-              11: lessons.SCHEMA, 12: continuity.SCHEMA}
+              11: lessons.SCHEMA, 12: continuity.SCHEMA, 13: mandate.SCHEMA}
 
 
 def _extend(db, target, create):
@@ -139,7 +139,8 @@ class Ledger:
                     "provider_sim": self._provider_sim, "board": self._board,
                     "weekly": self._weekly, "forecast": self._forecast,
                     "lineage": self._lineage, "lesson": self._lesson,
-                    "continuity": self._continuity, "budget": self._budget, "terms": self._terms}
+                    "continuity": self._continuity, "budget": self._budget, "terms": self._terms,
+                    "mandate": self._mandate}
         if not isinstance(op, str) or op not in commands:
             raise ValueError("Unknown case operation")
         if (op == "record" and "note_id" in args) or (op == "revise" and not args.get("note_id")):
@@ -164,6 +165,12 @@ class Ledger:
         if isinstance(result, (reader.ClosedRequest, jobs.RefusedJob)):
             raise result
         return result
+
+    def _mandate(self, op, now, *, case_id, action, **args):
+        case = self._case(case_id)
+        if action != "preview":
+            _extend(self.db, 13, action == "change")
+        return mandate.handle(self, case, now, action=action, **args)
 
     def _continuity(self, op, now, *, case_id, action, **args):
         case = self._case(case_id)
@@ -264,6 +271,11 @@ class Ledger:
         if type(if_version) is not int or self._case(case_id)["version"] != if_version:
             raise ValueError("Stale or invalid version. Read the case and reconcile before retrying.")
         reader.invalidate(self.db, case_id, if_version, now)
+        if (self.db.execute("PRAGMA user_version").fetchone()[0] >= 13
+                and self.db.execute("""SELECT 1 FROM mandates
+                    WHERE case_id=? AND version=? AND mode='roundtable'""",
+                                    (case_id, if_version)).fetchone()):
+            revocations.remember(self.db, "close-roundtable", case_id, None, now, if_version + 1)
         self.db.execute("UPDATE cases SET version=version+1 WHERE id=?", (case_id,))
         return if_version + 1
 
@@ -350,6 +362,10 @@ class Ledger:
         # Pick the last revision known at the cutoff before filtering validity.
         # An expired replacement must never resurrect the superseded value.
         # Sharing across cases requires permission on that exact latest revision today.
+        if op == "recall" and self.db.execute("PRAGMA user_version").fetchone()[0] >= 13:
+            # Keep past reasoning in the owner's view, out of current briefs.
+            visibility += """ AND (n.kind!='recommendation' OR NOT EXISTS (
+                SELECT 1 FROM mandates m WHERE m.case_id=n.case_id AND m.version>r.version))"""
         rows = self.db.execute(f"""
             SELECT n.case_id, n.kind, n.mechanism, n.basis_id, r.*
               FROM cases c JOIN notes n ON n.case_id=c.id

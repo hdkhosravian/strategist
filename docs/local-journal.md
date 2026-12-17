@@ -123,3 +123,11 @@ This check runs at dispatch. A previously delivered prompt cannot be recalled by
 ## Optional worker storage
 
 [Local calculations with leases](jobs.md) opt into schema 4. Starting a [provider rehearsal](provider-simulation.md) opts into schema 5. The first simulated dispatch upgrades to schema 6. Both keep the reader and note tables. Test with disposable data and keep a compatible launcher.
+
+## Objectives and local roundtables
+
+Use [ADR 0008](adr/0008-phase-three.md) with a disposable copy first. A successful mandate change opts into schema 13. Each request uses `op="mandate"`, `case_id` and the current `if_version`. Record two to four local observations under mechanism `option`. Each body is a JSON string containing only nonnegative integer `cost_rial`, `retained` and positive `cohort`. Use the same cohort and period and confirm comparability yourself. The numeric checks cannot establish identity or causation.
+
+1. Use action `change` with `objective="cost"` or `"retention"`, `confirm="set-objective"` and `save_local=true`. Default mode is private. Use the returned version for subsequent requests. Action `rank` takes ordered `note_ids`. Reverting the objective means making a new change and ranking against current observations. Reconfirm after edits. Use [weekly resume](weekly.md) where applicable.
+2. For a fresh audience, use action `preview` with objective, ordered note IDs, `expires_at`, `recipients` (2 or 3) and `identifying=false` only after review. Keep identifying figures private. Repeat these fields with action `change`, `mode="roundtable"`, the preview digest, `confirm="share-local"` and `save_local=true`.
+3. As the trusted owner, use action `release` once per returned `token` on the new version. Only its output packet is shareable. Keep tokens local. Action `history` is private and reports the approved fields, digest, slot numbers and releases. An expired release attempt closes that roundtable. Return to private with step 1. Existing independent grants and external copies require separate review.

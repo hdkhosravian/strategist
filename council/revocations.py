@@ -71,7 +71,7 @@ def _apply(db, event):
     if action == "delete-note":
         lineage.forget_leaf(db, case, target)
         db.execute("DELETE FROM notes WHERE case_id=? AND id=?", (case, target))
-    elif action == "export-local-terms":
+    elif action in ("export-local-terms", "close-roundtable"):
         # A restore lost this receipt. Advance the case so old approvals cannot be retried.
         pass
     elif action == "revoke-grant":
@@ -123,4 +123,7 @@ def counts(db, case):
         totals["grants"] = db.execute("""SELECT count(*) FROM projections p JOIN notes n
             ON p.note_id=n.id WHERE n.case_id=? OR p.recipient=?""", (case, case)).fetchone()[0]
         totals["access_log"] = count("SELECT count(*) FROM projection_access WHERE recipient=?")
+    if _exists(db, "main", "mandates"):
+        for table in ("mandates", "roundtable_items", "roundtable_slots"):
+            totals[table] = count("SELECT count(*) FROM " + table + " WHERE case_id=?")
     return totals
