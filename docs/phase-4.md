@@ -57,3 +57,19 @@ Ten numerical rehearsals, the d5d3418 upgrade through schema 15, all six example
 The final adverse report check found that an unavailable plan retained its contract alias. [90a03c3](https://github.com/hdkhosravian/strategist/commit/90a03c3e6365bcd9abdcd645170164579e0386bd), tree `ee15656512b89918f23c302f4a18f2bae031b157`, removed that disclosure. All 303 tests passed with pinned Hermes and the Phase 4 replay produced identical results. Read the register and verify the fetched head before resuming.
 
 A subsequent two-case regression exposed an incoming lesson and summary despite the recipient's active settlement notice. The [recipient test](../review/test_settlement.py) now checks both exclusions, continued visibility at the origin and restored eligibility after expiry. This is a conservative suspension of generic advice. Contract exceptions still require the dated screen.
+
+## Integrated runtime checkpoint
+
+On `main` at [9ab651c](https://github.com/hdkhosravian/strategist/commit/9ab651cf2a8328f462017b7d319dd3b0c91a8f21), tree `7e583283b2d87f6bbb9c4f503086fa52f1a728cf`, the recipient regression brought the suite to 304 tests. The [continuation commands](continue.md#verify-the-starting-point) produced the following results.
+
+| Python | Passed | Skipped | Failed |
+|---|---:|---:|---:|
+| 3.10.22 | 302 | 2 | 0 |
+| 3.11.18 | 302 | 2 | 0 |
+| 3.12.14 | 302 | 2 | 0 |
+| 3.13.18 | 302 | 2 | 0 |
+| 3.14.10 with pinned Hermes | 304 | 0 | 0 |
+
+Only the two optional Hermes integrations were skipped on the other interpreters. Phase 0 reproduced the historical counts above. The Phase 1 consent, expiry, restoration and timeline scenarios passed. The ten numerical checks, both launcher upgrade paths, six examples, six Node tests and controlled Chromium fixture passed. The Persian and English CLI replays reproduced the same results after the settlement fixes. All data was disposable. No independent ratings, live trials or billing evidence were collected.
+
+For the next test, freeze the [trial registry](experience-trial.md) independently before observing new outcomes. Keep current facts as the default. Neither phase has an exit decision permitting release.
