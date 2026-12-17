@@ -52,3 +52,9 @@ Use this short public exchange when it will help the owner follow the change.
 If every agent agrees, inspect the information shared by all of them. A common stale rate, an owner's preferred narrative or a copied report can cause correlated error. Ask one fresh analyst to start from the fallback and independent evidence if permitted. If a worker is unavailable, state which claim lacks independent review.
 
 Hermes children inherit capabilities and can see project context. A clean conversation alone does not ensure independent evidence or prevent disclosures. Never use a group-visible board for sealed first passes. An ordinary review of the recent conversation is useful for omissions but cannot serve as a blind first opinion.
+
+## Keep the evidence boundary visible
+
+For a payment dispute, cite the affected buyer, term and amendment scope before using runway. Preserve both the original observation and the challenge. A local calculation panel can compare declared records and show an explicit reconstruction. Report a reconstruction as such. Independent advice needs an actual separate assignment, verified recipient and reply. A PID, three slot reservations, a route label, billing event or operator-entered objection alone cannot prove it. Withhold synthesis while a required return is missing. Recalculate a material warning even if the submission failed its schema.
+
+After a change of objective, retire the old ranking, ask which limits still bind, recheck current evidence and retain the prior explanation privately. A new audience needs fresh recipients and a reviewed minimal brief. Never forward the earlier thread. Returning to private mode cannot erase copies already released. A volunteer specialist gets no tools by default. Require a recurring gap, disjoint comparisons, owner review and retirement criteria. Use arithmetic for a conversion error.

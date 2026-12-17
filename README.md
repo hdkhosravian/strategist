@@ -14,6 +14,8 @@ Inspect original excerpts, source families and contradictory claims with the [of
 
 The [supervised local reader](docs/reader.md) lets you review one selected browser passage without sending it to Hermes. Read the journal upgrade notes before use. The [source review guide](docs/source-review.md) covers report exclusions, time-limited quotes and multipage Persian tables.
 
+Run `python3 -B -m review.phase3` to migrate a disposable Phase 2 journal and check a payment challenge while another task holds a slot. The [Phase 3 register](docs/phase-3.md) covers the 18 stories, evidence and open live gate. Local [panels](docs/review-board.md) run deterministic subprocesses. No independent analyst or live provider is implied. Read [ADR 0008](docs/adr/0008-phase-three.md) before using schema 13–15 or restoring a journal.
+
 Run `python3 -B examples/worker_recovery.py` to interrupt and resume 27 synthetic tender checks. The [job guide](docs/jobs.md) explains the shared worker limit, receipts and optional journal upgrade.
 
 Run `python3 -B examples/provider_recovery.py` to [rehearse a provider outage](docs/provider-simulation.md) across two cases. It uses fictional credits, makes no model calls and demonstrates why a missing reply must keep its reservation.

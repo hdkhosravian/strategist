@@ -100,3 +100,7 @@ For a future, explicitly authorized deep investigation, a useful completion cont
 Use native reference loading, explicit conversations, sanitized task delegation and owner-maintained notes first. Reserve custom engineering for boundaries the product cannot enforce, a reliable shared financial timeline, evidence lineage, reversibility and usage controls. Assess the optional [dynamic workflow skill](https://github.com/NousResearch/hermes-agent/blob/2028f79137e0e48d01b1f8490028b16bcd83dba1/optional-skills/autonomous-ai-agents/dynamic-workflow/SKILL.md) only for genuinely large decomposable assignments requiring repeated waves. Its plan-in-code approach adds execution authority and is unnecessary for ordinary strategy discussions.
 
 This design does not select paid plans or activate the controller described in the longer roadmap. The user decides which local providers, private information, budget and continuity features to authorize before deployment.
+
+## Phase 3 receipt boundary
+
+The [Phase 3 review](phase-3.md) checks the pinned child builder and CLI parser without invoking a model. A default unlabelled route, fallback or unknown usage cannot prove a requested route or cost ceiling. Separate interactive Hermes chat and the explicit single-provider handoff are outside the local journal's worker reservations. Keep them disabled for offline trials. Use the [native envelope check](provider-simulation.md#test-the-pinned-child-result-format) only on synthetic data. Never copy a live transcript or credential into it.
