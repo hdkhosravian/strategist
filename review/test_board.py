@@ -171,3 +171,16 @@ class BoardTests(unittest.TestCase):
     def test_equal_days_do_not_hide_wrong_buyer(self):
         self.sources[2].update(days=60, buyer="B")
         self.assertEqual(self.reveal()["decision"]["state"], "needs_exchange")
+
+    def test_lost_objection_on_restore_cannot_reopen_a_board(self):
+        import shutil
+        self.start()
+        for i in range(3):
+            opened = self.submit(i)
+        path = self.home / "private/council.sqlite3"
+        backup = shutil.copyfile(path, self.home / "backup")
+        self.board("object", token=self.tokens[2], source="signed", target=opened["claims"][0]["id"])
+        shutil.copyfile(backup, path)
+        self.assertEqual(self.board("status")["state"], "stale")
+        with self.assertRaises(ValueError):
+            self.board("object", token=self.tokens[2], source="signed", target=opened["claims"][0]["id"])

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -130,3 +130,24 @@ class Waves(unittest.TestCase):
         shutil.copyfile(backup, path)
         self.assertEqual(self.call(**args, action="status", task_id=task)["budget"]["state"], "stopped")
         self.assertEqual([j["state"] for j in self.job("list")["jobs"]], ["quarantined"]*2)
+
+    def test_receipt_must_match_process_lifetime_and_dispatch(self):
+        item = self.prepare("one")
+        self.run_wave(item)
+        with ledger(self.home) as store:
+            store.db.execute("UPDATE process_receipts SET finished='1990-01-01'")
+        with self.assertRaises(ValueError):
+            self.job("status", job_id=item["job_id"])
+
+    def test_no_dispatch_before_enqueue_or_unscoped_first_pass(self):
+        item = self.prepare("one")
+        self.now -= timedelta(seconds=1)
+        with self.assertRaises(ValueError):
+            self.run_wave(item)
+        self.now += timedelta(seconds=1)
+        record = dict(id="x", family="sales", kind="channel", units=3, margin=4, fixed=5)
+        for panel, constraints in [("markets", dict(unit="rial", transcript="PRIVATE")),
+                                   ("service", dict(unit="months")), ("unknown", {})]:
+            with self.assertRaises(ValueError):
+                self.prepare("extra", dict(op="assessment", stage="first", source=record,
+                                          panel=panel, constraints=constraints), "examiner")

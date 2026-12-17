@@ -27,7 +27,7 @@ SCHEMA = (
 )
 
 
-def _facts(store, case, now, note_ids):
+def _facts(store, case, now, note_ids, expires=None):
     if (not isinstance(note_ids, list) or not 2 <= len(note_ids) <= 4
             or len({key(n, "note_id") for n in note_ids}) != len(note_ids)):
         raise ValueError("Select two to four distinct option observations")
@@ -38,6 +38,8 @@ def _facts(store, case, now, note_ids):
         note = next((n for n in notes if n["note_id"] == ref), None)
         if not note or note["kind"] != "observation" or note["mechanism"] != "option":
             raise ValueError("Select current local option observations")
+        if expires and note["valid_until"] and expires > note["valid_until"]:
+            raise ValueError("Packet expiry exceeds the observation window")
         data = json.loads(note["body"], object_pairs_hook=unique_pairs)
         if (not isinstance(data, dict) or data.keys() != {"cost_rial", "retained", "cohort"}
                 or any(type(v) is not int or not 0 <= v < 2**63 for v in data.values())
@@ -97,7 +99,7 @@ def _preview(store, case, now, *, objective, note_ids, expires_at, recipients, i
     if (identifying is not False or objective not in ("cost", "retention")
             or type(recipients) is not int or not 2 <= recipients <= 3 or expires <= now):
         raise ValueError("Review identification risk, audience and expiry first")
-    options, binding = _facts(store, case, now, note_ids)
+    options, binding = _facts(store, case, now, note_ids, expires)
     packet = dict(language=case["language"], objective=objective, options=options)
     data = ["local-roundtable", case["id"], case["version"], expires, recipients, binding, packet]
     return dict(packet=packet, expires_at=expires, recipients=recipients,

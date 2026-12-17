@@ -67,6 +67,10 @@ def _apply(db, event):
         return
     if not db.execute("SELECT 1 FROM cases WHERE id=?", (case,)).fetchone():
         return
+    if action == "board-fence":
+        if _exists(db, "main", "boards"):
+            db.execute("UPDATE boards SET closed='stale' WHERE id=? AND case_id=?", (target, case))
+        return
     if action == "job-fence":
         if _exists(db, "main", "jobs"):
             db.execute("""UPDATE jobs SET state='quarantined', reason='restored', lease=NULL

@@ -5,7 +5,7 @@ import json
 from uuid import uuid4
 
 from . import roles
-from .policy import key, require_save, unique_pairs
+from .policy import key, require_save, timestamp, unique_pairs
 
 SLOTS = 3
 ACTIVE = ("leased", "dispatching", "acknowledged", "unknown")
@@ -51,7 +51,7 @@ def _transition(db, job_id, now, state, reason=None):
     db.execute("UPDATE jobs SET state=?,reason=? WHERE id=?", (state, reason, job_id))
     db.execute("""INSERT INTO job_events(job_id,at,attempt,worker,state,reason)
                   SELECT id,?,attempt,worker,state,reason FROM jobs WHERE id=?""", (now, job_id))
-    if state in ("dispatching", "cancelled", "completed", "failed", "superseded", "quarantined") or reason == "cancelled":
+    if state in ("expired", "dispatching", "cancelled", "completed", "failed", "superseded", "quarantined") or reason == "cancelled":
         from .revocations import remember
         case_id = db.execute("SELECT case_id FROM jobs WHERE id=?", (job_id,)).fetchone()[0]
         remember(db, "job-fence", case_id, job_id, now, None)
@@ -124,6 +124,8 @@ def _claim(db, row, now, *, worker):
     key(worker, "worker")
     if row["state"] != "queued":
         return {}
+    if now < row["created"]:
+        raise ValueError("Clock precedes enqueue")
     if at_capacity(db):
         return {}
     token = uuid4().hex
@@ -285,9 +287,14 @@ def _apply(db, case, now, action, job_id, args):
             return _apply(db, case, now, "status", job_id, {})
         extra["result"] = verified
         if db.execute("PRAGMA user_version").fetchone()[0] >= 14:
-            process = db.execute("SELECT * FROM process_receipts WHERE job_id=?", (job_id,)).fetchone()
+            process = db.execute("SELECT * FROM process_receipts WHERE job_id=?", (row["id"],)).fetchone()
             if process:
-                if sha256(receipt["response"].encode()).hexdigest() != process["output_sha256"]:
+                dispatch = db.execute("""SELECT at FROM job_events WHERE job_id=? AND attempt=?
+                    AND state='dispatching'""", (row["id"], row["attempt"])).fetchone()
+                if (not dispatch or type(process["pid"]) is not int or process["pid"] <= 0
+                        or not row["created"] <= dispatch[0] <= timestamp(process["started"])
+                        <= process["finished"] == receipt["at"] <= now
+                        or sha256(receipt["response"].encode()).hexdigest() != process["output_sha256"]):
                     raise ValueError("Local process receipt changed")
                 extra["process"] = dict(process)
     return dict(_summary(row), events=[dict(event) for event in events], **extra)

@@ -29,7 +29,10 @@ SCHEMA = (
 
 
 def refresh(db, now):
-    db.execute("UPDATE simulation_runs SET state='expired' WHERE state='open' AND deadline<=?", (now,))
+    expired = db.execute("UPDATE simulation_runs SET state='expired' WHERE state='open' AND deadline<=?", (now,))
+    if expired.rowcount:
+        from .revocations import remember
+        remember(db, "provider-boundary", None, None, now, None)
     db.execute("""UPDATE simulation_tasks SET reason='stale',
         state=CASE WHEN state='unknown' THEN state ELSE 'quarantined' END
         WHERE state IN ('unknown','simulated') AND reason IS NULL
@@ -287,6 +290,8 @@ def handle(store, now, *, action, run_id, **args):
         elif action != "status" or args:
             task_id = _operate(store, run_id, now, action, **args)
             if isinstance(task_id, jobs.RefusedJob):
+                from .revocations import remember
+                remember(db, "provider-boundary", None, None, now, None)
                 return task_id
     if action in ("dispatch", "stop", "cancel", "reconcile"):
         from .revocations import remember

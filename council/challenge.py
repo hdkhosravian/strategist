@@ -63,6 +63,12 @@ def validate(panel, records, constraints):
     if (sorted(r["kind"] for r in records) != sorted(PANELS[panel])
             or len({r["id"] for r in records}) != len(records)):
         raise ValueError("Supply the required evidence types with distinct aliases")
+    _constraints(panel, constraints)
+
+
+def _constraints(panel, constraints):
+    if key(panel, "panel") not in PANELS or not isinstance(constraints, dict):
+        raise ValueError("Invalid panel or constraints")
     required = {"buyer", "runway"} if panel == "payment" else {"unit"}
     if constraints.keys() != required:
         raise ValueError("Check common constraints")
@@ -124,6 +130,9 @@ def compute(payload):
     value = finding(row)
     stage = payload["stage"]
     if stage == "first":
+        _constraints(payload["panel"], payload["constraints"])
+        if row["kind"] not in PANELS[payload["panel"]]:
+            raise ValueError("Evidence does not belong to this panel")
         return dict(source=row["id"], value=value)
     rows = payload["records"]
     decision = resolve(payload["panel"], rows, payload["constraints"])

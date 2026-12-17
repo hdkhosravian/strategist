@@ -4,7 +4,7 @@ import json
 from secrets import token_hex
 from uuid import uuid4
 
-from . import claims, jobs
+from . import claims, jobs, revocations
 from .policy import key, require_save
 
 SCHEMA = (
@@ -97,12 +97,15 @@ def handle(db, case, now, *, board_id, action, **args):
     result = dict(board_id=board_id, version=board["version"], deadline=board["deadline"],
                   simulation=True, independent_review=False)
     if state:
+        if not board["closed"]:
+            revocations.remember(db, "board-fence", case["id"], board_id, now, case["version"])
         db.execute("UPDATE boards SET closed=? WHERE id=?", (state, board_id))
         if action != "status" or args:
             return jobs.RefusedJob("Board closed")
         return dict(result, state=state)
     if action != "status":
         _send(db, board, now, action, **args)
+        revocations.remember(db, "board-fence", case["id"], board_id, now, case["version"])
     elif args:
         raise ValueError("Unexpected status fields")
     messages = _messages(db, board)

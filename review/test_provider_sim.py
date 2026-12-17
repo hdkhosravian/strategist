@@ -575,3 +575,20 @@ class ResourcePressure(SimulationCase):
                        dict(max_calls=0), dict(tools=["spawn"])):
             with self.assertRaises(ValueError):
                 self.reserve(**change)
+
+
+class RestoredRun(SimulationCase):
+    def test_expiry_survives_restore_and_clock_rollback(self):
+        from pathlib import Path
+        import shutil
+        self.start()
+        self.reserve()
+        path = Path(self.home) / "private/council.sqlite3"
+        backup = shutil.copyfile(path, Path(self.home) / "backup")
+        self.now += timedelta(seconds=101)
+        self.assertEqual(self.sim("status")["budget"]["state"], "expired")
+        shutil.copyfile(backup, path)
+        self.now -= timedelta(seconds=100)
+        self.assertEqual(self.sim("status")["budget"]["state"], "stopped")
+        with self.assertRaises(ValueError):
+            self.reserve()

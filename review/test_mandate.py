@@ -136,3 +136,9 @@ class Mandates(unittest.TestCase):
         shutil.copyfile(backup, path)
         self.assertEqual(len(self.call(op="view", case_id=self.ref)["notes"]), 3)
         self.assertEqual(len(self.call(op="recall", case_id=self.ref)["notes"]), 2)
+
+    def test_packet_cannot_outlive_a_selected_fact(self):
+        self.fact(50, 8, op="revise", note_id=self.ids[0],
+                  valid_until=(self.now + timedelta(minutes=5)).isoformat())
+        with self.assertRaises(ValueError):
+            self.op("preview", **self.packet)
