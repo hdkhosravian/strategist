@@ -7,7 +7,7 @@ import sqlite3
 import stat
 from uuid import uuid4
 
-from . import hermes_adapter, jobs, provider_sim, reader
+from . import hermes_adapter, jobs, provider_sim, reader, review_board
 from .recall import focus
 from .policy import key, mechanism as normalize, require_save, text, timestamp
 
@@ -76,7 +76,7 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
                     raise ValueError("Refusing to initialize an unrelated database")
                 for statement in SCHEMA:
                     db.execute(statement)
-            if version in (1, 2, 3, 4, 5, 6):
+            if version in (1, 2, 3, 4, 5, 6, 7):
                 # user_version is not an application identifier. Only migrate
                 # the original journal definitions, leaving other files alone.
                 tables = db.execute("SELECT sql FROM sqlite_master WHERE type='table'")
@@ -92,8 +92,11 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
                 if version >= 5:
                     expected.update(" ".join(sql.split()) for sql in provider_sim.SCHEMA
                                     if sql.startswith("CREATE TABLE"))
-                if version == 6:
+                if version >= 6:
                     expected.update(" ".join(sql.split()) for sql in hermes_adapter.SCHEMA
+                                    if sql.startswith("CREATE TABLE"))
+                if version >= 7:
+                    expected.update(" ".join(sql.split()) for sql in review_board.SCHEMA
                                     if sql.startswith("CREATE TABLE"))
                 if not expected.issubset(actual):
                     raise ValueError("Refusing to migrate an unrelated or modified database")
@@ -102,7 +105,7 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
             if version in (0, 1, 2):
                 db.execute(reader.REFUSALS)
                 db.execute("PRAGMA user_version=3")
-            elif version not in (3, 4, 5, 6):
+            elif version not in (3, 4, 5, 6, 7):
                 raise ValueError("Unsupported ledger schema")
         yield Ledger(db, clock)
 
@@ -120,7 +123,7 @@ class Ledger:
         commands = {"create": self._create, "record": self._record, "revise": self._record,
                     "view": self._view, "recall": self._view, "forget": self._forget,
                     "inventory": self._inventory, "reader": self._reader, "job": self._job,
-                    "provider_sim": self._provider_sim}
+                    "provider_sim": self._provider_sim, "board": self._board}
         if not isinstance(op, str) or op not in commands:
             raise ValueError("Unknown case operation")
         if (op == "record" and "note_id" in args) or (op == "revise" and not args.get("note_id")):
@@ -143,6 +146,20 @@ class Ledger:
         if isinstance(result, (reader.ClosedRequest, jobs.RefusedJob)):
             raise result
         return result
+
+    def _board(self, op, now, *, case_id, action, **args):
+        case = self._case(case_id)
+        version = self.db.execute("PRAGMA user_version").fetchone()[0]
+        if action == "open":
+            for target, schema in enumerate((jobs.SCHEMA, provider_sim.SCHEMA,
+                                             hermes_adapter.SCHEMA, review_board.SCHEMA), 4):
+                if version < target:
+                    for sql in schema:
+                        self.db.execute(sql)
+            return review_board.start(self.db, case, now, **args)
+        if version < 7:
+            raise ValueError("No boards in this journal")
+        return review_board.handle(self.db, case, now, action=action, **args)
 
     def _provider_sim(self, op, now, args):
         if args.get("action") == "pending" and args.keys() == {"action", "case_id"}:
@@ -319,7 +336,7 @@ class Ledger:
             if not result.rowcount:
                 raise ValueError("Unknown note for this case")
         elif note_id is None and confirm == "delete-case":
-            if self.db.execute("PRAGMA user_version").fetchone()[0] == 6:
+            if self.db.execute("PRAGMA user_version").fetchone()[0] >= 6:
                 provider_sim.forget(self.db, case_id)
             self.db.execute("DELETE FROM cases WHERE id=?", (case_id,))
             version = None

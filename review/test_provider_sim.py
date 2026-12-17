@@ -258,6 +258,16 @@ class ProviderRecovery(SimulationCase):
             self.step("reconcile")
         self.assertEqual(self.step("status")["budget"]["reserved_credits"], 40)
 
+    def test_board_upgrade_does_not_refund_in_flight_usage(self):
+        attempt = self.send()
+        self.call(op="board", action="open", case_id=self.case, if_version=1, save_local=True,
+                  buyer="A", runway=80, sources=[
+                      dict(id="memo", family="sales", kind="summary", buyer="A", days=60)])
+        self.assertEqual(self.sim("status")["budget"]["reserved_credits"], 40)
+        self.step("publish", attempt_id=attempt)
+        self.call(op="forget", case_id=self.case, if_version=1, confirm="delete-case")
+        self.assertEqual(self.sim("status")["budget"]["forfeited_credits"], 40)
+
     def test_erasure_removes_pending_identity_without_refunding_unknown_spend(self):
         attempt = self.send()
         self.step("publish", attempt_id=attempt)
