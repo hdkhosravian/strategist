@@ -90,3 +90,84 @@ class BoardTests(unittest.TestCase):
         with ledger(self.home) as store:
             self.assertNotIn(self.ref, "".join(store.db.iterdump()))
             self.assertFalse(store.db.execute("PRAGMA foreign_key_check").fetchall())
+
+    def reveal(self):
+        self.start()
+        self.submit(0)
+        self.submit(1)
+        return self.submit(2)
+
+    def test_scoped_minority_and_author_response(self):
+        for buyer, winner, gap in (("A", "signed", 10), ("B", "memo", 0)):
+            self.sources[2]["buyer"] = buyer
+            view = self.reveal()
+            self.assertEqual(view["decision"]["state"], "needs_exchange")
+            self.assertEqual(view["decision"]["families"], ["legal", "sales"])
+            claim = view["claims"][0]["id"]
+            raised = self.board("object", token=self.tokens[2], target=claim, source="signed")
+            self.assertEqual(raised["decision"]["state"], "awaiting_reply")
+            objection = raised["exchange"][0]["id"]
+            responded = self.board("reply", token=self.tokens[0], target=objection, source=winner)
+            self.assertEqual(responded["decision"]["gap_days"], gap)
+            self.assertEqual(responded["decision"]["state"], "hold" if gap else "within_runway")
+            self.assertEqual(responded["exchange"][0]["source"], "signed")
+            self.assertEqual(responded, self.board("status"))
+
+    def test_target_binding_and_unsupported_rejection(self):
+        self.start()
+        with self.assertRaises(ValueError):
+            self.board("object", token=self.tokens[2], source="signed", target="guess")
+        foreign = self.ref
+        for n in range(3):
+            old = self.submit(n)
+        view = self.reveal()
+        self.assertNotEqual(foreign, self.ref)
+        claim = view["claims"][0]["id"]
+        for token, target, source in ((0, claim, "signed"), (1, claim, "copy"),
+                                      (2, old["claims"][0]["id"], "signed"), (2, claim, "fake")):
+            with self.assertRaises(ValueError):
+                self.board("object", token=self.tokens[token], target=target, source=source)
+        raised = self.board("object", token=self.tokens[2], target=claim, source="signed")
+        ref = raised["exchange"][0]["id"]
+        for token, target in ((1, ref), (2, ref), (0, claim)):
+            with self.assertRaises(ValueError):
+                self.board("reply", token=self.tokens[token], target=target, source="signed")
+        view = self.board("reply", token=self.tokens[0], target=ref, source="memo")
+        self.assertEqual(view["decision"]["state"], "disputed")
+        with self.assertRaises(ValueError):
+            self.board("reply", token=self.tokens[0], target=ref, source="signed")
+
+    def test_unknown_scope_conflict_and_unnoticed_original(self):
+        self.sources[2]["buyer"] = None
+        self.assertEqual(self.reveal()["decision"]["state"], "scope_unknown")
+        self.sources[2]["buyer"] = "A"
+        self.sources.append(dict(self.sources[2], id="other", days=70))
+        self.assertEqual(self.reveal()["decision"]["state"], "conflicting_terms")
+        self.sources.pop()
+        self.start()
+        for i in range(3):
+            view = self.board("submit", token=self.tokens[i], source="memo")
+        self.assertEqual(view["decision"]["state"], "needs_exchange")
+        self.assertNotIn("gap_days", view["decision"])
+
+    def test_no_forced_dissent_and_separate_origins(self):
+        self.sources[2]["days"] = 60
+        self.start()
+        for _token in self.tokens:
+            result = self.board("submit", source="memo", token=_token)
+        self.assertEqual(result["decision"]["state"], "within_runway")
+        self.assertEqual(result["decision"]["basis"], ["signed"])
+        self.assertEqual(result["exchange"], [])
+        self.sources[2]["days"] = 90
+        self.sources[1]["family"] = "accounts"
+        view = self.reveal()
+        for i in range(2):
+            raised = self.board("object", token=self.tokens[2], target=view["claims"][i]["id"],
+                                source="signed")
+            view = self.board("reply", token=self.tokens[i], target=raised["exchange"][-1]["id"],
+                              source="signed")
+            self.assertEqual(view["decision"]["state"], "hold" if i else "needs_exchange")
+
+    def test_equal_days_do_not_hide_wrong_buyer(self):
+        self.sources[2].update(days=60, buyer="B")
+        self.assertEqual(self.reveal()["decision"]["state"], "needs_exchange")

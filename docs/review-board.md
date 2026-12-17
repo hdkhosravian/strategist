@@ -20,3 +20,19 @@ Open returns three random tokens once. Keep each with its assigned reviewer. Eac
 ```
 
 Use `status` with the same case and board IDs, omitting token and source. No claim is shown before the third submission. The operator can inspect their own database directly, so the seal only applies to this interface.
+
+## Object and reply
+
+After all submissions the response includes anonymous claims, the register, exchange and a conditional calculation. Send an objection against a specific claim and use its returned message ID for the reply.
+
+```json
+{"op":"board","action":"object","case_id":"CASE_ID","board_id":"BOARD_ID","token":"CHALLENGER_TOKEN","target":"CLAIM_ID","source":"signed"}
+```
+
+```json
+{"op":"board","action":"reply","case_id":"CASE_ID","board_id":"BOARD_ID","token":"CLAIM_AUTHOR_TOKEN","target":"OBJECTION_ID","source":"signed"}
+```
+
+Only a different slot can challenge a claim. Only the original slot can answer. A reply cites the terms it supports. A claim stays in the record even after its author changes position. One exchange can cover copies with identical family, buyer, record kind and days. Distinct contrary premises need separate checks. No objection is required for agreement on applicable terms.
+
+This narrow fixture assumes one contract, cutoff and payment trigger. An amendment means a declared signed change. A different buyer excludes it, while a null buyer blocks resolution. Conflicting applicable amendments also block resolution. Applicable summaries serve as a provisional fallback when no amendment applies. The calculation checks the whole register, including overlooked amendments. With the example inputs, a 90-day term exceeds 80 days of runway by ten days. Repeat on a fresh board with buyer B on the amendment to see the exclusion. A within-runway result is only a comparison of days.

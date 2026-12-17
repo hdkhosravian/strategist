@@ -4,7 +4,7 @@ import json
 from secrets import token_hex
 from uuid import uuid4
 
-from . import jobs
+from . import claims, jobs
 from .policy import key, require_save
 
 SCHEMA = (
@@ -72,18 +72,16 @@ def _messages(db, board):
         FROM board_messages WHERE board=? ORDER BY rowid""", (board["id"],))]
 
 
-def _send(db, board, now, action, *, token, source):
+def _send(db, board, now, action, *, token, source, target=""):
     author = db.execute("SELECT slot FROM reviewers WHERE board=? AND digest=?",
                         (board["id"], _digest(token))).fetchone()
     if not author or key(source, "source") not in json.loads(board["sources"]):
         raise ValueError("Invalid reviewer or evidence")
-    if action != "submit":
-        raise ValueError("Unknown board action")
-    if any(m["sender"] == author[0] for m in _messages(db, board)):
-        raise ValueError("First pass already sealed")
+    claims.check_target(_messages(db, board), json.loads(board["sources"]),
+                        author[0], action, target, source)
     db.execute("""INSERT INTO board_messages(id,board,sender,kind,target,source,at)
                   VALUES(?,?,?,?,?,?,?)""",
-               (uuid4().hex, board["id"], author[0], action, "", source, now))
+               (uuid4().hex, board["id"], author[0], action, target, source, now))
 
 
 def handle(db, case, now, *, board_id, action, **args):
@@ -110,4 +108,7 @@ def handle(db, case, now, *, board_id, action, **args):
     messages = _messages(db, board)
     if len(messages) < 3:
         return dict(result, state="sealed")
-    return dict(result, state="revealed", claims=messages)
+    register = json.loads(board["sources"])
+    return dict(result, state="revealed", claims=messages[:3], exchange=messages[3:],
+                sources=register, buyer=board["buyer"],
+                decision=claims.resolve(register, board["buyer"], board["runway"], messages))
