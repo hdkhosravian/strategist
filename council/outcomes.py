@@ -249,6 +249,7 @@ def _bind(db, case, record, now):
         if "source" not in item:
             continue
         lineage.guard_origin(db, item["source"])
+        lineage.guard_retired(db, case, item["source"])
         if not lineage.enabled(db):
             continue
         row = db.execute("""SELECT s.*,r.recorded,r.valid_until FROM memory_sources s

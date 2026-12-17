@@ -41,18 +41,27 @@ def guard_origin(db, alias):
             raise ValueError("A task or message handle cannot authenticate field evidence")
 
 
+def guard_retired(db, case_id, alias):
+    from .revocations import source_key
+    if db.execute("""SELECT 1 FROM protection.revocations WHERE case_id=?
+                     AND action IN ('delete-lineage','withdraw-source') AND target=? LIMIT 1""",
+                  (case_id, source_key(case_id, alias))).fetchone():
+        raise ValueError("Use a fresh source identifier")
+
+
 def guard_manual(db, args):
     """Ordinary journal writes cannot replace a tracked source or its support."""
     source = args.get("source")
     if args.get("kind") in ("observation", "outcome") and isinstance(source, str):
         guard_origin(db, source.strip())
-    if not enabled(db):
-        return
     if not isinstance(source, str):
         raise ValueError("Expected a text source")
     for field in ("case_id", "note_id", "basis_id"):
         if args.get(field) is not None:
             key(args[field], field)
+    guard_retired(db, args.get("case_id"), source.strip())
+    if not enabled(db):
+        return
     if db.execute("""SELECT 1 FROM memory_sources WHERE case_id=? AND
                      (source_id=? OR note_id=? OR note_id=?) LIMIT 1""",
                   (args.get("case_id"), source.strip(), args.get("note_id"),
@@ -74,6 +83,7 @@ def _register(store, case_id, alias, now, *, origin, parents, if_version, save_l
             or bool(parents) != (origin == "derived")):
         raise ValueError("Only a derivation requires one or more parents")
     db = store.db
+    guard_retired(db, case_id, alias)
     if origin == "observed":
         guard_origin(db, alias)
     if db.execute("SELECT 1 FROM memory_sources WHERE case_id=? AND source_id=?",
@@ -226,6 +236,7 @@ def forget_leaf(db, case_id, note_id):
                       (case_id, row[0])).fetchone():
             raise ValueError("Trace dependencies before deleting this source and its descendants")
         db.execute("DELETE FROM memory_sources WHERE case_id=? AND note_id=?", (case_id, note_id))
+        return row[0]
 
 
 def handle(store, case, now, *, action, source_id, **args):

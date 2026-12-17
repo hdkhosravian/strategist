@@ -224,10 +224,15 @@ class Ledger:
         _extend(self.db, 10, action == "register")
         if action == "forget":
             before = revocations.counts(self.db, case_id)
+            affected = lineage._metadata(self.db, case_id, key(args.get("source_id"), "source_id"))
         result = lineage.handle(self, case, now, action=action, **args)
         if action in ("forget", "withdraw"):
-            target = revocations.source_key(case_id, args["source_id"])
-            revocations.remember(self.db, args["confirm"], case_id, target, now, result["version"])
+            # A restored journal can predate the entire source graph.
+            if action == "withdraw":
+                affected = result["affected"]
+            for item in affected:
+                target = revocations.source_key(case_id, item["source_id"])
+                revocations.remember(self.db, args["confirm"], case_id, target, now, result["version"])
             if action == "forget":
                 result["inventory"] = revocations.receipt(self.db, case_id, before)
         return result
@@ -459,7 +464,10 @@ class Ledger:
         version = self._advance(case_id, if_version, now)
         before = revocations.counts(self.db, case_id)
         if note_id is not None and confirm == "delete-note":
-            lineage.forget_leaf(self.db, case_id, key(note_id, "note_id"))
+            erased = lineage.forget_leaf(self.db, case_id, key(note_id, "note_id"))
+            if erased:
+                revocations.remember(self.db, "delete-lineage", case_id,
+                                     revocations.source_key(case_id, erased), now, version)
             result = self.db.execute("DELETE FROM notes WHERE id=? AND case_id=?",
                                      (key(note_id, "note_id"), case_id))
             if not result.rowcount:

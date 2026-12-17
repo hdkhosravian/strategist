@@ -222,3 +222,45 @@ class SourceTests(unittest.TestCase):
         self.call(op="forget", case_id=self.case, if_version=6, note_id=lesson["note_id"],
                   confirm="delete-note")
         self.assertEqual(len(self.request("trace", "invoice")["affected"]), 1)
+
+    def test_leaf_erase_survives_pre_admission_restore(self):
+        from pathlib import Path
+        import shutil
+        self.register("leaf")
+        path = Path(self.home)/"private/council.sqlite3"
+        backup = shutil.copyfile(path, Path(self.home)/"backup")
+        leaf = self.admit("leaf")
+        self.call(op="forget", case_id=self.case, if_version=3, note_id=leaf["note_id"],
+                  confirm="delete-note")
+        shutil.copyfile(backup, path)
+        with self.assertRaises(ValueError):
+            self.request("trace", "leaf")
+        with self.assertRaises(ValueError):
+            self.register("leaf")
+
+    def test_erased_simulated_aliases_cannot_be_relabelled(self):
+        self.register("sim", "synthetic")
+        self.register("echo", "derived", ["sim"])
+        self.request("forget", "sim", confirm="delete-lineage")
+        for alias in ("sim", "echo"):
+            with self.assertRaises(ValueError):
+                self.register(alias)
+            with self.assertRaises(ValueError):
+                self.call(op="record", case_id=self.case, if_version=4, save_local=True,
+                          source=alias, kind="observation", body="PRIVATE", mechanism="sales")
+        self.register("echo", case_id=self.other)
+        self.register("fresh")
+
+    def test_withdrawal_survives_restore_before_registration(self):
+        from pathlib import Path
+        import shutil
+        path = Path(self.home)/"private/council.sqlite3"
+        backup = shutil.copyfile(path, Path(self.home)/"backup")
+        self.register("prior")
+        self.register("copy", "derived", ["prior"])
+        self.request("withdraw", "prior", confirm="withdraw-source")
+        shutil.copyfile(backup, path)
+        for alias in ("prior", "copy"):
+            with self.assertRaises(ValueError):
+                self.register(alias)
+        self.register("replacement")

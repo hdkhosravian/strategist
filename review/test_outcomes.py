@@ -359,3 +359,10 @@ class Outcomes(unittest.TestCase):
                              ("status", dict(event="buyer"))]:
             with self.assertRaises(ValueError):
                 self.forecast(action, **args)
+
+    def test_erased_alias_cannot_become_untracked_forecast_evidence(self):
+        scope = dict(op="lineage", case_id=self.case, source_id="register", save_local=True)
+        self.call(**scope, action="register", if_version=1, origin="synthetic", parents=[])
+        self.call(**scope, action="forget", if_version=2, confirm="delete-lineage")
+        with self.assertRaises(ValueError):
+            self.freeze(if_version=3, origin="observed")

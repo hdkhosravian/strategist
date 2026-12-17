@@ -13,3 +13,9 @@ A global overwrite would lose the basis of past decisions. Save append-only cont
 ## Transfer and review
 
 Use operator-confirmed mechanism tags, an observed episode, a contrary example and a bounded question. Apply the same current constraints to each comparison and withhold a missing arm. Rebuild on every request under the writer lock. No retained answer cache or embedding store can bypass a withdrawal. The synthetic episode arm deliberately overgeneralizes to expose harm. It never authorizes action. Investigations in [design research](../design-research.md) and [review](../review.md) motivate testing obsolete evidence, conformity and independent judgments. Only prospective paired evidence could justify changing the default.
+
+## S030 · Preserve source identity after erasure
+
+A deleted simulated alias could become a new observed root or an ordinary forecast citation. Restoring a snapshot before admission also recovered the registration of an erased leaf. Extend ADR 0006 by retaining one existing type of protection marker per affected alias, including for tracked leaf deletion. Use the existing case-scoped digest. Do not retain deleted source text or rely on operators remembering retired aliases. Apply the check before registration, manual recording and forecast binding even when the restored journal predates the graph.
+
+No schema change. Existing root markers participate. Earlier erasures without a corresponding alias marker cannot be reconstructed. Older clients do not enforce retirement on new inputs. Keep the current protection file and compatible reader across rollback. Use opaque unpredictable aliases because a digest cannot hide a guessable label from someone with file access.
