@@ -125,3 +125,25 @@ class Settlement(unittest.TestCase):
             self.assertNotIn("confidential", str(report))
             self.assertEqual(report["withheld_plans"], 1)
             self.assertEqual(report["plans"]["public"]["state"], "within_floor")
+
+    def test_recipient_notice_suspends_incoming_rule_and_summary_only_here(self):
+        window = dict(valid_until="2027-09-01T00:00Z", share_until="2027-09-01T00:00Z")
+        self.source("prior", **window)
+        lesson = self.source("rule", ["prior"], "lesson", basis="prior", exception="change", **window)
+        summary = self.source("summary", ["rule"], "belief", **window)
+        original = self.case
+        self.case = self.call(op="create", language="en", scope="demo", purpose="sale",
+                              question="Payment", save_local=True)["case_id"]
+        self.version = 1
+
+        def recalled(ref):
+            return {n["note_id"] for n in self.call(op="recall", case_id=ref,
+                                                   mechanisms=["settlement"])["notes"]}
+
+        self.assertTrue({lesson, summary} <= recalled(self.case))
+        self.now += timedelta(days=2)
+        self.notice("updated")
+        self.assertFalse({lesson, summary} & recalled(self.case))
+        self.assertTrue({lesson, summary} <= recalled(original))
+        self.now += timedelta(days=40)
+        self.assertTrue({lesson, summary} <= recalled(self.case))

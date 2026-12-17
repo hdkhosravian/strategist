@@ -428,7 +428,7 @@ class Ledger:
         """, {"scope": case["scope"], "purpose": case["purpose"], "cutoff": cutoff,
               "effective": effective, "case_id": case_id, "now": now, "recall": op == "recall"})
         missing = revocations.missing_revisions(self.db, case_id)
-        blocked = (settlement.suspended(self.db, now, case["scope"], case["purpose"])
+        blocked = (settlement.suspended(self.db, now, case["scope"], case["purpose"], case_id)
                    if op == "recall" else set())
         if op == "recall" and lineage.enabled(self.db):
             blocked.update(lineage.excluded_descendants(self.db, case["scope"], case["purpose"]))

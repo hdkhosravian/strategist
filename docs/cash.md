@@ -48,3 +48,5 @@ Read with `{"op":"settlement","action":"review","case_id":"CASE"}`. Add `known_a
 These are isolated projections from each declared opening balance, never proof of settlement or a pooled liquidity assessment. Each plan compares one receipt and payment. Generic settlement lessons and derived recommendations are suspended during the notice or a pending affected payment. The owner can inspect historical notes. Withdrawal still takes precedence. Erasing a dependency removes its structured payload and blocks the incomplete register. Rebuild independently in a new case or recover the current authorized journal for lost writes.
 
 An unavailable contract contributes to `withheld_plans` and sets `review_required`. Even a historical report omits its alias and amounts. Unrelated approved contracts remain visible. Missing notice permission holds the applicable screen.
+
+A receiving case with a current notice also suppresses imported generic settlement lessons and their tracked summaries before selection. This changes neither the originating case's history nor other recipients' terms. Recheck permissions and validity on every read, including after the notice expires.

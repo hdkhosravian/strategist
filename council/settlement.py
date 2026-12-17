@@ -167,9 +167,9 @@ def handle(store, case, now, *, action, **args):
     return dict(version=version, review_required=True)
 
 
-def suspended(db, now, scope, purpose):
+def suspended(db, now, scope, purpose, recipient):
     """Conservatively suspend generic lessons and descendants before ranking."""
-    blocked = set()
+    affected = set()
     for (case,) in db.execute("""SELECT DISTINCT case_id FROM protection.revocations
             JOIN cases ON cases.id=case_id WHERE action='settlement-check'
             AND cases.scope=? AND cases.purpose=?""", (scope, purpose)):
@@ -186,6 +186,14 @@ def suspended(db, now, scope, purpose):
                 continue
         except ValueError:
             pass
+        affected.add(case)
+    # A recipient's terms also govern imported advice. Never apply private
+    # recipient notices to the originating case or other recipients.
+    if recipient in affected:
+        affected = {r[0] for r in db.execute(
+            "SELECT id FROM cases WHERE scope=? AND purpose=?", (scope, purpose))}
+    blocked = set()
+    for case in affected:
         if db.execute("PRAGMA user_version").fetchone()[0] < 10:
             blocked.update(r[0] for r in db.execute("""SELECT id FROM notes WHERE case_id=?
                 AND mechanism='settlement' AND kind IN ('lesson','recommendation','belief')""", (case,)))
