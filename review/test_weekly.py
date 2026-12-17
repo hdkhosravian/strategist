@@ -124,3 +124,36 @@ class WeeklyTests(unittest.TestCase):
             self.assertEqual(store.db.execute("SELECT COUNT(*) FROM weekly_checks").fetchone()[0], 1)
             self.assertNotIn(self.case, "".join(store.db.iterdump()))
             self.assertFalse(store.db.execute("PRAGMA foreign_key_check").fetchall())
+
+    def test_combined_screen_preserves_both_vetoes_and_requires_current_revision(self):
+        token = self.start()["owner_token"]
+
+        def panel(days):
+            opened = self.call(op="board", action="open", case_id=self.case, if_version=1,
+                               save_local=True, buyer="A", runway=80, sources=[
+                                   dict(id="term", family="sales", kind="amendment",
+                                        buyer="A", days=days)])
+            ref = opened["board_id"]
+            pending = self.week("screen", board_id=ref, if_revision=1)
+            self.assertEqual(pending["blockers"], ["payment"])
+            for reviewer in opened["tokens"]:
+                self.call(op="board", action="submit", case_id=self.case, board_id=ref,
+                          source="term", token=reviewer)
+            return ref
+
+        covered, late = panel(60), panel(90)
+        self.week("propose", if_revision=1, minutes={FIRST: 840, SECOND: 720})
+        with self.assertRaises(ValueError):
+            self.week("screen", if_revision=1, board_id=covered)
+        with self.assertRaises(ValueError):
+            self.week("screen", if_revision=2, board_id=covered, state="within_limit")
+        self.assertEqual(self.week("screen", if_revision=2, board_id=covered)["blockers"], ["weekly"])
+        self.assertEqual(self.week("screen", if_revision=2, board_id=late)["blockers"],
+                         ["weekly", "payment"])
+        self.week("amend", if_revision=2, week=FIRST, limit_minutes=900, owner_token=token,
+                  authority="approved", confirm="amend-one-week")
+        self.assertEqual(self.week("screen", if_revision=3, board_id=late)["blockers"], ["payment"])
+        ready = self.week("screen", if_revision=3, board_id=covered)
+        self.assertEqual(ready["blockers"], [])
+        self.assertFalse(ready["independent_review"])
+        self.assertNotIn(token, str(ready))

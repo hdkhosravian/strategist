@@ -21,6 +21,7 @@ def replay(home):
 
     case = cli(op="create", language="fa", scope="demo", purpose="sale", save_local=True,
                question="آیا نقدینگی تا روز پرداخت کافی است؟")["case_id"]
+    panels = []
     for buyer, citation, gap in (("A", "signed", 10), ("B", "memo", 0)):
         opened = cli(op="board", action="open", case_id=case, if_version=1, save_local=True,
                      buyer="A", runway=80, sources=[
@@ -43,7 +44,25 @@ def replay(home):
         current = board("status")
         check(current["decision"]["gap_days"] == gap and len(current["exchange"]) == 2)
         check(not current["independent_review"])
+        panels.append(opened["board_id"])
         print("Simulated amendment buyer", buyer, current["decision"])
+
+    def weekly(action, **args):
+        return cli(op="weekly", action=action, case_id=case, if_version=1, **args)
+
+    first, second = "2026-12-07", "2026-12-14"
+    baseline = weekly("open", minutes={first: 600, second: 720}, save_local=True,
+                      limit_minutes=720, authority="signed-1", confirm="set-weekly-limit")
+    rejected = weekly("propose", if_revision=1, minutes={first: 840, second: 720})
+    check(rejected["weeks"][first]["over_minutes"] == 120)
+    check(weekly("screen", if_revision=2, board_id=panels[1])["blockers"] == ["weekly"])
+    amended = weekly("amend", if_revision=2, week=first, limit_minutes=900, authority="exception",
+                     confirm="amend-one-week", owner_token=baseline["owner_token"])
+    check(amended["weeks"][second] == baseline["weeks"][second])
+    check(weekly("screen", if_revision=3, board_id=panels[0])["blockers"] == ["payment"])
+    check(weekly("screen", if_revision=3, board_id=panels[1])["blockers"] == [])
+    check(weekly("history")["revisions"][1] == rejected)
+    print("14 hours rejected. One-week exception preserved the other cap and the payment veto.")
 
 
 if __name__ == "__main__":

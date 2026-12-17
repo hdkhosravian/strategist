@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 from secrets import compare_digest, token_hex
 
+from . import review_board
 from .policy import key, require_save, unique_pairs
 
 SCHEMA = (
@@ -101,6 +102,20 @@ def _amend(db, scope, weeks, revision, *, owner_token, confirm, authority, week,
                          authority, revision, revision)
 
 
+def _screen(db, case, now, schedule, *, board_id):
+    # Read both checks under one journal lock. Never trust a pasted verdict.
+    board = review_board.handle(db, case, now, board_id=board_id, action="status")
+    payment = board.get("decision", {"state": board["state"]})
+    blockers = []
+    if schedule["violations"]:
+        blockers.append("weekly")
+    if payment["state"] != "within_runway":
+        blockers.append("payment")
+    return dict(simulation=True, independent_review=False, board_id=board_id,
+                board_version=board["version"], payment=payment, schedule=schedule,
+                blockers=blockers, checked_at=now)
+
+
 def handle(db, case, now, *, action, if_version, **args):
     if type(if_version) is not int or case["version"] != if_version:
         raise ValueError("Review the current case")
@@ -126,6 +141,8 @@ def handle(db, case, now, *, action, if_version, **args):
     expected = args.pop("if_revision", None)
     if type(expected) is not int or expected != current["revision"]:
         raise ValueError("Read the latest schedule revision")
+    if action == "screen":
+        return _screen(db, case, now, previous, **args)
     revision = expected + 1
     weeks = previous["weeks"]
     if action == "propose":

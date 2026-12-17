@@ -25,3 +25,11 @@ For a declared change from 12 to 15 hours in the first week, provide the new aut
 ```
 
 The check replays the latest proposed minutes for that week alone. The following week retains its 720-minute cap. Each snapshot includes the limit revision and the revision when each week was last checked. Use `history` with case ID and case version to inspect earlier rejections. An exception can also tighten a limit. No amendment changes the proposed workload. The token is a local capability within a trusted owner's journal. It does not prove a real owner signed the change.
+
+## Check both conditions together
+
+```json
+{"op":"weekly","action":"screen","case_id":"CASE_ID","if_version":1,"if_revision":3,"board_id":"BOARD_ID"}
+```
+
+The screen rereads one [payment review](review-board.md) and the latest weekly schedule under one lock. A stale revision is refused. Pending, expired, disputed or unfavorable payment checks block a clear result. The response keeps both blockers when both apply. Only the selected board and declared schedule are covered. Run `python3 -B examples/board_review.py` for the combined replay.
