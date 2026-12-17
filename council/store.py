@@ -7,7 +7,7 @@ import sqlite3
 import stat
 from uuid import uuid4
 
-from . import decision, hermes_adapter, jobs, provider_sim, reader, review_board
+from . import decision, hermes_adapter, jobs, outcomes, provider_sim, reader, review_board
 from .recall import focus
 from .policy import key, mechanism as normalize, require_save, text, timestamp
 
@@ -39,7 +39,7 @@ SCHEMA = (
 
 
 EXTENSIONS = {4: jobs.SCHEMA, 5: provider_sim.SCHEMA, 6: hermes_adapter.SCHEMA,
-              7: review_board.SCHEMA, 8: decision.SCHEMA}
+              7: review_board.SCHEMA, 8: decision.SCHEMA, 9: outcomes.SCHEMA}
 
 
 def _extend(db, target, create):
@@ -129,7 +129,7 @@ class Ledger:
                     "view": self._view, "recall": self._view, "forget": self._forget,
                     "inventory": self._inventory, "reader": self._reader, "job": self._job,
                     "provider_sim": self._provider_sim, "board": self._board,
-                    "weekly": self._weekly}
+                    "weekly": self._weekly, "forecast": self._forecast}
         if not isinstance(op, str) or op not in commands:
             raise ValueError("Unknown case operation")
         if (op == "record" and "note_id" in args) or (op == "revise" and not args.get("note_id")):
@@ -152,6 +152,11 @@ class Ledger:
         if isinstance(result, (reader.ClosedRequest, jobs.RefusedJob)):
             raise result
         return result
+
+    def _forecast(self, op, now, *, case_id, action, **args):
+        case = self._case(case_id)
+        _extend(self.db, 9, action == "freeze")
+        return outcomes.handle(self.db, case, now, action=action, **args)
 
     def _weekly(self, op, now, *, case_id, action, **args):
         case = self._case(case_id)
