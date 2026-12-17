@@ -155,6 +155,34 @@ class ProviderRecovery(SimulationCase):
         self.assertEqual(result["independent_review"], "missing")
         return result["attempt"]["id"]
 
+    def test_rollback_after_ack_retains_unknown_reservation(self):
+        attempt = self.send()
+        self.now += timedelta(seconds=10)
+        self.step("ack", attempt_id=attempt)
+        self.now -= timedelta(seconds=5)
+        with self.assertRaises(ValueError):
+            self.step("publish", attempt_id=attempt)
+        self.assertEqual(self.step("status")["budget"]["reserved_credits"], 40)
+        self.now += timedelta(seconds=6)
+        self.step("publish", attempt_id=attempt)
+        self.assertEqual(self.step("reconcile")["budget"]["spent_credits"], 20)
+
+    def test_delayed_ack_cannot_backdate_settlement(self):
+        attempt = self.send()
+        self.now += timedelta(seconds=5)
+        self.step("publish", attempt_id=attempt)
+        self.now -= timedelta(seconds=1)
+        with self.assertRaises(ValueError):
+            self.step("ack", attempt_id=attempt)
+        self.now += timedelta(seconds=4)
+        self.step("ack", attempt_id=attempt)
+        self.now -= timedelta(seconds=1)
+        with self.assertRaises(ValueError):
+            self.step("reconcile")
+        self.now += timedelta(seconds=1)
+        for _ in range(2):
+            self.assertEqual(self.step("reconcile")["budget"]["spent_credits"], 20)
+
     def test_silence_and_ack_cannot_release_an_unknown_attempt(self):
         attempt = self.send(scenario="retried")
         self.step("ack", attempt_id=attempt)

@@ -71,8 +71,11 @@ def observe(db, task, now, *, attempt_id, acknowledgement=False):
     """Advance the test double, even after cancellation. No new dispatch or task data."""
     attempt = latest(db, task)
     if (not attempt or attempt["id"] != key(attempt_id, "attempt_id")
-            or now < attempt["sent"] or task["state"] != "unknown"):
+            or now < (attempt["acknowledged"] or attempt["sent"]) or task["state"] != "unknown"):
         raise ValueError("Inactive simulated attempt")
+    if db.execute("SELECT 1 FROM simulation_receipts WHERE attempt_id=? AND observed>?",
+                  (attempt_id, now)).fetchone():
+        raise ValueError("Clock precedes observed receipt")
     if acknowledgement:
         db.execute("""UPDATE simulation_attempts SET acknowledged=coalesce(acknowledged,?)
                       WHERE id=?""", (now, attempt_id))
@@ -91,6 +94,8 @@ def lookup(db, task, now, *, settled=False):
         raise ValueError("Missing attempt or unexpected settlement state")
     receipt = db.execute("SELECT * FROM simulation_receipts WHERE attempt_id=?",
                          (attempt["id"],)).fetchone()
+    if any(t and t > now for t in (attempt["sent"], attempt["acknowledged"], attempt["settled"])):
+        raise ValueError("Clock precedes simulated attempt history")
     if not receipt:
         return None
     if ((receipt["task_id"], receipt["route"], receipt["digest"], receipt["outcome"])

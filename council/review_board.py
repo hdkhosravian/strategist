@@ -39,7 +39,7 @@ def _digest(token):
 
 def start(db, case, now, *, if_version, save_local, sources, buyer, runway):
     require_save(save_local)
-    if type(if_version) is not int or if_version != case["version"]:
+    if type(if_version) is not int or if_version != case["version"] or now < case["created"]:
         raise ValueError("Review the current case")
     if not isinstance(sources, list) or not sources:
         raise ValueError("Supply the shared source register")
@@ -91,6 +91,10 @@ def handle(db, case, now, *, board_id, action, **args):
         raise ValueError("Unknown board for this case")
     state = board["closed"]
     if not state and (case["version"] != board["version"] or now < board["created"]):
+        state = "stale"
+    if not state and db.execute(
+            "SELECT 1 FROM board_messages WHERE board=? AND at>? LIMIT 1", (board_id, now)
+    ).fetchone():
         state = "stale"
     if not state and now >= board["deadline"]:
         state = "expired"

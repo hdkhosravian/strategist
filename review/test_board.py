@@ -184,3 +184,13 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(self.board("status")["state"], "stale")
         with self.assertRaises(ValueError):
             self.board("object", token=self.tokens[2], source="signed", target=opened["claims"][0]["id"])
+
+    def test_clock_rollback_cannot_predate_a_sealed_submission(self):
+        self.start()
+        self.now += timedelta(minutes=3)
+        self.submit(0)
+        self.now -= timedelta(minutes=1)
+        with self.assertRaises(ValueError):
+            self.submit(1)
+        self.now += timedelta(minutes=2)
+        self.assertEqual(self.board("status")["state"], "stale")
