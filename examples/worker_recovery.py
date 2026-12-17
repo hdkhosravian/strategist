@@ -50,16 +50,14 @@ def replay(home):
                    replaces=replaces, save_local=True, if_version=1)["job_id"]
 
     def wave(items):
-        reserved = []
-        for i, (job_id, cost) in enumerate(items):
-            args = dict(job_id=job_id, worker=f"slot{i}")
-            token = job("claim", **args)["lease"]
-            reserved.append(dict(args, lease=token, payload=bid(cost)))
-        for args in reserved:
-            job("dispatch", **args)
-            job("deliver", **args)
-            result = job("reconcile", job_id=args["job_id"])["result"]
-            check(result["advantage"] == str(40 - args["payload"]["test_cost"]))
+        assignments = [dict(job_id=job_id, payload=bid(cost)) for job_id, cost in items]
+        with ledger(home, clock=lambda: now) as store:
+            result = store.execute(dict(op="wave", case_id=case, if_version=1,
+                                        assignments=assignments, save_local=True))
+        check(len({job["process"]["pid"] for job in result["jobs"]}) == len(items))
+        for job_result, (job_id, cost) in zip(result["jobs"], items):
+            check(job_result["job_id"] == job_id and job_result["process"]["wave"] == result["wave"])
+            check(job_result["result"]["advantage"] == str(40 - cost))
 
     jobs = [submit(i, i) for i in range(27)]
     child = get_context("spawn").Process(target=interrupt, args=(home, now, case, jobs[:3]))
@@ -91,6 +89,7 @@ def replay(home):
     check(all(final[i] == initial[i] for i in range(27) if i != 7))
     with ledger(home) as store:
         check(store.db.execute("SELECT COUNT(*) FROM job_receipts").fetchone()[0] == 28)
+        check(store.db.execute("SELECT COUNT(*) FROM process_receipts").fetchone()[0] == 27)
         check(store.db.execute("PRAGMA integrity_check").fetchone()[0] == "ok")
         check(not store.db.execute("PRAGMA foreign_key_check").fetchall())
     print("One lot revised, 26 unchanged. 28 local receipts. No provider calls.")

@@ -1,5 +1,6 @@
 """Local work queue. Every operation runs under Ledger's BEGIN IMMEDIATE."""
 from datetime import datetime, timedelta
+from hashlib import sha256
 import json
 from uuid import uuid4
 
@@ -202,11 +203,13 @@ def _reconcile(db, row, now):
     blocked = reason in ("cancelled", "stale", "expired")
     if receipt:
         try:
-            _verified(row, receipt)
+            checked = _verified(row, receipt)
         except (ValueError, TypeError):
             _transition(db, row["id"], now, "quarantined", "invalid_receipt")
         else:
-            if blocked:
+            if checked.get("floor_status") == "incomplete" and not blocked:
+                _transition(db, row["id"], now, "quarantined", "incomplete_schedule")
+            elif blocked:
                 _transition(db, row["id"], now, "quarantined", reason)
             else:
                 _transition(db, row["id"], now, "completed")
@@ -272,5 +275,15 @@ def _apply(db, case, now, action, job_id, args):
     receipt = _receipt(db, row)
     extra["receipt"] = receipt is not None
     if row["state"] == "completed":
-        extra["result"] = _verified(row, receipt)
+        verified = _verified(row, receipt)
+        if verified.get("floor_status") == "incomplete":
+            _transition(db, row["id"], now, "quarantined", "incomplete_schedule")
+            return _apply(db, case, now, "status", job_id, {})
+        extra["result"] = verified
+        if db.execute("PRAGMA user_version").fetchone()[0] >= 14:
+            process = db.execute("SELECT * FROM process_receipts WHERE job_id=?", (job_id,)).fetchone()
+            if process:
+                if sha256(receipt["response"].encode()).hexdigest() != process["output_sha256"]:
+                    raise ValueError("Local process receipt changed")
+                extra["process"] = dict(process)
     return dict(_summary(row), events=[dict(event) for event in events], **extra)

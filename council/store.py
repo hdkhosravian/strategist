@@ -8,7 +8,7 @@ import stat
 from uuid import uuid4
 
 from . import decision, hermes_adapter, jobs, lessons, lineage, outcomes, provider_sim, reader, review_board
-from . import continuity, mandate, revocations
+from . import continuity, mandate, revocations, wave
 from .recall import focus
 from .policy import key, mechanism as normalize, require_save, text, timestamp
 
@@ -41,7 +41,7 @@ SCHEMA = (
 
 EXTENSIONS = {4: jobs.SCHEMA, 5: provider_sim.SCHEMA, 6: hermes_adapter.SCHEMA,
               7: review_board.SCHEMA, 8: decision.SCHEMA, 9: outcomes.SCHEMA, 10: lineage.SCHEMA,
-              11: lessons.SCHEMA, 12: continuity.SCHEMA, 13: mandate.SCHEMA}
+              11: lessons.SCHEMA, 12: continuity.SCHEMA, 13: mandate.SCHEMA, 14: wave.SCHEMA}
 
 
 def _extend(db, target, create):
@@ -133,6 +133,11 @@ class Ledger:
             raise ValueError("Expected one JSON request")
         args = request.copy()
         op = args.pop("op", None)
+        if op == "wave":
+            try:
+                return wave.run(self, **args)
+            except TypeError as exc:
+                raise ValueError("Invalid wave fields") from exc
         commands = {"create": self._create, "record": self._record, "revise": self._record,
                     "view": self._view, "recall": self._view, "forget": self._forget,
                     "inventory": self._inventory, "reader": self._reader, "job": self._job,

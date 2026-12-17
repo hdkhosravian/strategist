@@ -51,3 +51,11 @@ For the example above, a completed result has choice `test` and advantage `35` Ø
 During reconciliation the controller rejects duplicate reply fields and checks the direction of the decision against the exact advantage. A covered floor requires zero shortfall and a breach requires a positive shortfall. Incomplete schedules can have either. Even an incomplete schedule must report at least the deficit visible in a negative closing balance because the floor cannot be negative. These consistency checks cannot establish the truth of a plausible but altered result. The original inputs remain outside the journal.
 
 The optional [provider rehearsal](provider-simulation.md) shares these three slots and requires an explicit upgrade to schema 5. The first simulated dispatch upgrades to schema 6. It has a separate run deadline and resource ledger.
+
+## Execute a local wave
+
+After enqueueing one to three distinct jobs, send `{"op":"wave","case_id":"CASE","if_version":1,"save_local":true,"assignments":[{"job_id":"JOB","payload":{}}]}` with each original payload in place of the empty object. Use [the recovery example](../examples/worker_recovery.py) for a runnable batch. This operation upgrades to schema 14. Use a disposable journal first.
+
+Each claimed task starts a fixed Python subprocess with its own temporary directory, private pipes and no inherited provider configuration. The parent starts the children before sending inputs. The existing journal reserves at most three active slots across cases and simulated providers. Excess tasks remain queued. This is concurrency of deterministic calculations. It cannot establish independent advice. The code is trusted and the processes are not an OS sandbox. Never give workers external code or access to the owner's CLI.
+
+Only the controller records the observed PID, wave, times and output hash after matching the nonce, PID, local route and digest and reproducing the computation. A repeated request for a completed job returns the original receipt. Compare the returned wave ID. No new computation or billing is implied. Local receipt times bound process execution. They do not measure simultaneous CPU use. Incomplete treasury schedules are quarantined. After an interruption inspect job status and reconcile under the same lease rules before retrying. No remote calls are possible here.
