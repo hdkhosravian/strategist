@@ -3,7 +3,7 @@ from fractions import Fraction
 from itertools import groupby
 import json
 
-from . import calibration, revocations
+from . import calibration, lineage, revocations
 from .analysis import _exact, _number
 from .policy import key, require_save, timestamp, unique_pairs
 
@@ -245,10 +245,11 @@ def _write(db, scope, header, now, action, *, event, if_revision, **args):
 
 def _bind(db, case, record, now):
     """Pin declared tracked aliases to the admitted root, never to its spelling alone."""
-    if db.execute("PRAGMA user_version").fetchone()[0] < 10:
-        return
     for item in (record, record.get("baseline", {})):
         if "source" not in item:
+            continue
+        lineage.guard_origin(db, item["source"])
+        if not lineage.enabled(db):
             continue
         row = db.execute("""SELECT s.*,r.recorded,r.valid_until FROM memory_sources s
             LEFT JOIN revisions r ON r.note_id=s.note_id WHERE s.case_id=? AND s.source_id=?""",

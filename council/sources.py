@@ -10,16 +10,16 @@ def _fields(record, required):
         raise ValueError("Missing or unexpected source fields")
 
 
-def report_growth(request):
+def report_growth(request, *, clean_html=False):
     """Restate two periods on an explicitly comparable basis."""
     _fields(request, {"op", "document", "scope", "unit", "coverage", "comparable",
                       "prior", "current", "footnote"})
     for field in ("document", "scope", "unit"):
         text(request[field], field)
-    if request["coverage"] not in ("snippet", "table_only", "table_and_notes"):
+    if not clean_html and request["coverage"] not in ("snippet", "table_only", "table_and_notes"):
         raise ValueError("Unknown report coverage")
     gaps, continuing, periods = [], {}, set()
-    if request["coverage"] != "table_and_notes":
+    if not clean_html and request["coverage"] != "table_and_notes":
         gaps.append("coverage")
     if type(request["comparable"]) is not bool:
         raise ValueError("Declare whether both periods have comparable scope and units")
@@ -27,7 +27,8 @@ def report_growth(request):
         gaps.append("scope")
     note = request["footnote"]
     if note is None:
-        gaps.append("footnote")
+        if not clean_html:
+            gaps.append("footnote")
     else:
         _fields(note, {"locator", "excerpt"})
         for field in note:

@@ -1,5 +1,5 @@
 """Case-local source dependencies. Registration accepts metadata only."""
-from .policy import key, require_save, timestamp
+from .policy import key, mechanism, require_save, timestamp
 
 SCHEMA = (
     """CREATE TABLE memory_sources (
@@ -31,11 +31,23 @@ def enabled(db):
     return db.execute("PRAGMA user_version").fetchone()[0] >= 10
 
 
+def guard_origin(db, alias):
+    """Opaque task identifiers are never evidence of a field observation."""
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    for minimum, table in ((4, "jobs"), (5, "simulation_tasks"), (6, "simulation_attempts"),
+                           (7, "board_messages")):
+        if version >= minimum and db.execute("SELECT 1 FROM " + table + " WHERE id=?",
+                                             (alias,)).fetchone():
+            raise ValueError("A task or message handle cannot authenticate field evidence")
+
+
 def guard_manual(db, args):
     """Ordinary journal writes cannot replace a tracked source or its support."""
+    source = args.get("source")
+    if args.get("kind") in ("observation", "outcome") and isinstance(source, str):
+        guard_origin(db, source.strip())
     if not enabled(db):
         return
-    source = args.get("source")
     if not isinstance(source, str):
         raise ValueError("Expected a text source")
     for field in ("case_id", "note_id", "basis_id"):
@@ -62,6 +74,8 @@ def _register(store, case_id, alias, now, *, origin, parents, if_version, save_l
             or bool(parents) != (origin == "derived")):
         raise ValueError("Only a derivation requires one or more parents")
     db = store.db
+    if origin == "observed":
+        guard_origin(db, alias)
     if db.execute("SELECT 1 FROM memory_sources WHERE case_id=? AND source_id=?",
                   (case_id, alias)).fetchone():
         raise ValueError("Source already registered")
@@ -223,6 +237,8 @@ def handle(store, case, now, *, action, source_id, **args):
         return _register(store, case_id, alias, now, **args)
     row = _source(store.db, case_id, alias)
     if action == "admit":
+        if mechanism(args.get("mechanism")) == "execution":
+            raise ValueError("Use reviewed execution records")
         return _admit(store, row, now, **args)
     if action == "withdraw":
         return _withdraw(store, row, now, **args)
@@ -231,3 +247,16 @@ def handle(store, case, now, *, action, source_id, **args):
     if action == "trace" and not args:
         return _trace(store.db, case_id, alias)
     raise ValueError("Invalid source action")
+
+def excluded_descendants(db, scope, purpose):
+    """Do not reuse paraphrases after an objective change or expose execution data."""
+    return {r[0] for r in db.execute("""WITH RECURSIVE blocked(case_id, alias) AS (
+        SELECT s.case_id,s.source_id FROM memory_sources s JOIN cases c ON c.id=s.case_id
+        JOIN notes n ON n.id=s.note_id JOIN revisions r ON r.note_id=n.id
+        WHERE c.scope=? AND c.purpose=? AND (n.mechanism='execution' OR
+          (n.kind='recommendation' AND EXISTS (SELECT 1 FROM protection.revocations m
+           WHERE m.case_id=n.case_id AND m.action='close-roundtable' AND m.version>r.version)))
+        UNION SELECT e.case_id,e.child FROM memory_edges e JOIN blocked b
+          ON e.case_id=b.case_id AND e.parent=b.alias)
+        SELECT s.note_id FROM memory_sources s JOIN blocked b
+        ON b.case_id=s.case_id AND b.alias=s.source_id""", (scope, purpose))}
