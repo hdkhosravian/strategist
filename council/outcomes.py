@@ -3,6 +3,7 @@ from fractions import Fraction
 from itertools import groupby
 import json
 
+from . import calibration, revocations
 from .analysis import _exact, _number
 from .policy import key, require_save, timestamp, unique_pairs
 
@@ -57,7 +58,8 @@ def _forecast(row, population, rule, now):
     return record
 
 
-def _freeze(db, scope, now, version, *, population, rule, origin, events):
+def _freeze(db, scope, now, version, *, population, rule, origin, events,
+            equal_coverage=False, abstention_cost=None):
     if origin not in ("observed", "synthetic") or not isinstance(events, list) or not events:
         raise ValueError("Specify a nonempty observed or synthetic cohort")
     if db.execute("SELECT 1 FROM forecast_cohorts WHERE case_id=? AND cohort=?", scope).fetchone():
@@ -65,8 +67,16 @@ def _freeze(db, scope, now, version, *, population, rule, origin, events):
     db.execute("""INSERT INTO forecast_cohorts(case_id,cohort,version,frozen,population,rule,origin)
                   VALUES(?,?,?,?,?,?,?)""",
                (*scope, version, now, key(population, "population"), key(rule, "rule"), origin))
+    policy = calibration.register(events, equal_coverage, abstention_cost)
     for row in events:
-        record = _forecast(row, population, rule, now)
+        if not isinstance(row, dict):
+            raise ValueError("Invalid event")
+        item = row.copy()
+        votes = item.pop("analysts", None)
+        record = _forecast(item, population, rule, now)
+        if policy:
+            record.update(analysts=votes, comparison_policy=policy)
+        _bind(db, scope[0], record, now)
         if db.execute("SELECT 1 FROM forecasts WHERE case_id=? AND event=?",
                       (scope[0], record["event"])).fetchone():
             raise ValueError("Event already registered in this case")
@@ -159,12 +169,13 @@ def _report(db, scope, header, now, *, known_at=None):
                             "withdrawn", "censored"), 0)
     paired = late = 0
     total_loss = paired_loss = baseline_loss = Fraction(0)
-    details = []
+    details, observations = [], []
     for event, entries in groupby(rows, key=lambda row: row["event"]):
         group = list(entries)
         forecast = json.loads(group[0]["forecast"], object_pairs_hook=unique_pairs)
         records = [_unpack(r) for r in group if r["revision"] is not None]
         item = _evaluate(dict(forecast=forecast, records=records), cutoff)
+        observations.append((forecast, item))
         states[item["state"]] += 1
         details.append(dict(event=event, state=item["state"], revision=item["revision"],
                             due_at=item["due_at"], loss=item["loss"], baseline_loss=item["baseline_loss"]))
@@ -179,7 +190,7 @@ def _report(db, scope, header, now, *, known_at=None):
             paired_loss += loss
             baseline_loss += _number(item["baseline_loss"])
     total, eligible = len(details), states["resolved"]
-    return dict(header=dict(header), origin=header["origin"], known_at=cutoff, states=states,
+    return dict(**calibration.summarize(header["frozen"], observations), header=dict(header), origin=header["origin"], known_at=cutoff, states=states,
                 total=total, eligible=eligible, coverage=_exact(Fraction(eligible, total)),
                 mean_loss=_exact(total_loss / eligible) if eligible else None,
                 paired=dict(count=paired, forecast=_exact(paired_loss / paired) if paired else None,
@@ -226,12 +237,64 @@ def _write(db, scope, header, now, action, *, event, if_revision, **args):
     if type(if_revision) is not int or if_revision != len(records):
         raise ValueError("Read the current event revision")
     record = _record(action, history, header, now, **args)
+    _bind(db, scope[0], record, now)
     db.execute("""INSERT INTO forecast_records(case_id,event,revision,recorded,record)
                   VALUES(?,?,?,?,?)""", (scope[0], event, if_revision + 1, now, json.dumps(record)))
     return dict(event=event, revision=if_revision + 1, recorded=now)
 
 
+def _bind(db, case, record, now):
+    """Pin declared tracked aliases to the admitted root, never to its spelling alone."""
+    if db.execute("PRAGMA user_version").fetchone()[0] < 10:
+        return
+    for item in (record, record.get("baseline", {})):
+        if "source" not in item:
+            continue
+        row = db.execute("""SELECT s.*,r.recorded,r.valid_until FROM memory_sources s
+            LEFT JOIN revisions r ON r.note_id=s.note_id WHERE s.case_id=? AND s.source_id=?""",
+            (case, item["source"])).fetchone()
+        if row:
+            if (row["origin"] != "observed" or row["state"] != "admitted" or row["recorded"] > now
+                    or (row["valid_until"] and row["valid_until"] <= now)):
+                raise ValueError("Forecast evidence unavailable")
+            item["evidence_id"] = row["note_id"]
+
+
+def _check_sources(db, scope, now):
+    if db.execute("PRAGMA user_version").fetchone()[0] < 10:
+        return
+    rows = db.execute("""SELECT forecast FROM forecasts WHERE case_id=? AND cohort=?
+        UNION ALL SELECT record FROM forecast_records JOIN forecasts USING(case_id,event)
+        WHERE case_id=? AND cohort=?""", (*scope, *scope))
+    for row in rows:
+        record = json.loads(row[0], object_pairs_hook=unique_pairs)
+        for item in (record, record.get("baseline", {})):
+            if "evidence_id" in item and not db.execute("""SELECT 1 FROM memory_sources s
+                JOIN revisions r ON s.note_id=r.note_id WHERE s.case_id=? AND s.source_id=?
+                AND s.note_id=? AND s.state='admitted' AND r.recorded<=?
+                AND (r.valid_until IS NULL OR r.valid_until>?)""",
+                (scope[0], item["source"], item["evidence_id"], now, now)).fetchone():
+                raise ValueError("Forecast evidence unavailable")
+
+
 def handle(db, case, now, *, action, cohort, **args):
+    scope = case["id"], key(cohort, "cohort")
+    target = revocations.source_key(*scope)
+    anchor = db.execute("""SELECT version FROM protection.revocations WHERE action='forecast-check'
+        AND case_id=? AND target=? ORDER BY serial DESC LIMIT 1""", (scope[0], target)).fetchone()
+    count = db.execute("""SELECT count(r.revision) FROM forecasts f LEFT JOIN forecast_records r
+        USING(case_id,event) WHERE f.case_id=? AND f.cohort=?""",
+        scope).fetchone()[0]
+    if anchor and (anchor[0] != count or action == "freeze"):
+        raise ValueError("Recover the latest forecast journal before reuse")
+    _check_sources(db, scope, now)
+    result = _handle(db, case, now, action=action, cohort=cohort, **args)
+    if action not in ("history", "status", "report"):
+        revocations.remember(db, "forecast-check", scope[0], target, now, count + int(action != "freeze"))
+    return result
+
+
+def _handle(db, case, now, *, action, cohort, **args):
     scope = case["id"], key(cohort, "cohort")
     if action not in ("history", "status", "report"):
         require_save(args.pop("save_local", None))

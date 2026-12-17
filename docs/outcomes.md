@@ -74,3 +74,11 @@ The report accepts an optional `known_at` cutoff. All frozen events remain in th
 | `delay_bias_possible` | Pending, overdue or censored events might differ from resolved cases |
 
 Means with no eligible observations are null. Values are exact decimal strings or fractions. Use the paired means for comparison. Early coverage can overrepresent quick successes. This flag cannot measure the direction of that bias. Compare cohorts with similar horizons and rules. No result establishes causality or proves a procedure should be promoted.
+
+## Selection bias and abstentions · S095
+
+To compare analysts, add an `analysts` object to **every** event before freeze. For example, use `{"a":"0.9","b":"0.7"}` for one event and `{"a":null,"b":"0.7"}` for another. Both analysts inherit the identical frozen question and outcome. Null means an explicit abstention. Use `equal_coverage:true` on a new cohort to require both forecasts everywhere. Never fill gaps after action.
+
+Optionally freeze a nonnegative `abstention_cost` on the Brier scale. Reported loss from abstention is this declared amount times eligible abstentions, separate from predictive loss. Without a declaration it is null. The report gives registered and predicted counts, coverage, scored count, matched event IDs and mean losses on those IDs only. Calibration groups eligible predictions by exact elapsed seconds to deadline and probability, showing count and observed frequency. Small groups give descriptive evidence only. No ranking is inferred.
+
+A source alias that already exists in this case's source graph must be an admitted, current observed root. The writer binds its note identity. Withdrawal, deletion or expiry blocks reuse of the dependent cohort, even via history or earlier cutoffs. The whole comparison is withheld to prevent silent denominator changes. Other aliases remain operator declarations. Old rows do not acquire a verified dependency by spelling alone. The protection file tracks new freezes and revision counts. Missing updates after restore require the current journal before reuse. These checks do not detect rolling both files back together.

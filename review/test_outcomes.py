@@ -292,3 +292,70 @@ class Outcomes(unittest.TestCase):
         self.assertEqual(updated["coverage"], "0")
         self.assertIsNone(updated["paired"]["forecast"])
         self.assertEqual(self.forecast("report", known_at=report["known_at"]), report)
+
+    def test_s095_selection_abstention_and_equal_coverage(self):
+        rows = [dict(self.event(str(i)), analysts={"selective": "0.9" if not i else None,
+                                                   "broad": "0.7"}) for i in range(2)]
+        for change in ({"analysts": {"a": 0, "b": 1}}, {"analysts": {"selective": 2, "broad": 1}}):
+            with self.assertRaises(ValueError):
+                self.freeze(events=[rows[0], dict(rows[1], **change)])
+        with self.assertRaises(ValueError):
+            self.freeze(events=rows, equal_coverage=True)
+        self.freeze(events=rows, abstention_cost="0.4")
+        self.assertEqual(self.forecast("report")["comparison"]["matched"], 0)
+        self.now += timedelta(days=1)
+        for i in range(2):
+            self.act(event=str(i))
+        self.now += timedelta(days=9)
+        for i in range(2):
+            self.resolve(event=str(i), occurred=not i)
+        result = self.forecast("report")["comparison"]
+        self.assertEqual(result["matched"], 1)
+        self.assertIsNone(result["ranking"])
+        self.assertEqual(result["analysts"]["selective"]["coverage"], "0.5")
+        self.assertEqual(result["analysts"]["selective"]["abstention_loss"], "0.4")
+        self.assertEqual(result["analysts"]["broad"]["matched_loss"], "0.09")
+        self.assertEqual(result["analysts"]["broad"]["calibration"][0]["frequency"], "0.5")
+        for i, row in enumerate(rows):
+            row.update(event="next"+str(i), due_at=self.at(1))
+            row.pop("baseline")
+            row["analysts"]["selective"] = "0.8"
+        self.freeze(events=rows, cohort="next", equal_coverage=True)
+        self.now += timedelta(hours=1)
+        for row in rows:
+            self.act(event=row["event"], cohort="next")
+            self.resolve(event=row["event"], cohort="next")
+        followup = self.forecast("report", cohort="next")["comparison"]
+        self.assertEqual(followup["matched"], 2)
+        self.assertIsNone(followup["analysts"]["broad"]["abstention_loss"])
+
+    def test_restore_cannot_recover_withdrawn_forecast_as_scored(self):
+        from pathlib import Path
+        import shutil
+        self.freeze()
+        self.now += timedelta(days=1)
+        self.act()
+        self.resolve()
+        path = Path(self.home)/"private/council.sqlite3"
+        backup = shutil.copyfile(path, Path(self.home)/"backup")
+        self.forecast("withdraw", event="buyer", if_revision=2, reason="unreliable")
+        shutil.copyfile(backup, path)
+        with self.assertRaises(ValueError):
+            self.forecast("report")
+
+    def test_registered_source_revocation_precedes_report_and_historical_cutoff(self):
+        scope = dict(op="lineage", case_id=self.case, source_id="register", save_local=True)
+        self.call(**scope, action="register", if_version=1, origin="observed", parents=[])
+        self.call(**scope, action="admit", if_version=2, kind="observation", body="PRIVATE",
+                  mechanism="renewal", confirm="admit-local")
+        self.freeze(if_version=3)
+        cutoff = self.at()
+        self.now += timedelta(days=1)
+        self.act(if_version=3)
+        self.resolve(if_version=3)
+        self.assertEqual(self.forecast("report")["eligible"], 1)
+        self.call(**scope, action="withdraw", if_version=3, confirm="withdraw-source")
+        for action, args in [("report", dict(known_at=cutoff)), ("history", dict(event="buyer")),
+                             ("status", dict(event="buyer"))]:
+            with self.assertRaises(ValueError):
+                self.forecast(action, **args)
