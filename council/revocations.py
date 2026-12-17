@@ -58,6 +58,10 @@ def _apply(db, event):
     case, target, action = event["case_id"], event["target"], event["action"]
     if not db.execute("SELECT 1 FROM cases WHERE id=?", (case,)).fetchone():
         return
+    if action == "retire-pilot":
+        if _exists(db, "main", "pilots"):
+            db.execute("UPDATE pilots SET state='retired' WHERE id=? AND case_id=?", (target, case))
+        return
     if action == "close-reader":
         db.execute("""UPDATE reader_requests SET state='revoked',
                       digest=CASE WHEN accepted_at IS NOT NULL THEN digest END
@@ -126,4 +130,6 @@ def counts(db, case):
     if _exists(db, "main", "mandates"):
         for table in ("mandates", "roundtable_items", "roundtable_slots"):
             totals[table] = count("SELECT count(*) FROM " + table + " WHERE case_id=?")
+    if _exists(db, "main", "pilots"):
+        totals["pilots"] = count("SELECT count(*) FROM pilots WHERE case_id=?")
     return totals

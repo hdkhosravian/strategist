@@ -8,7 +8,7 @@ import stat
 from uuid import uuid4
 
 from . import decision, hermes_adapter, jobs, lessons, lineage, outcomes, provider_sim, reader, review_board
-from . import continuity, mandate, revocations, wave
+from . import continuity, mandate, revocations, specialists, wave
 from .recall import focus
 from .policy import key, mechanism as normalize, require_save, text, timestamp
 
@@ -41,7 +41,8 @@ SCHEMA = (
 
 EXTENSIONS = {4: jobs.SCHEMA, 5: provider_sim.SCHEMA, 6: hermes_adapter.SCHEMA,
               7: review_board.SCHEMA, 8: decision.SCHEMA, 9: outcomes.SCHEMA, 10: lineage.SCHEMA,
-              11: lessons.SCHEMA, 12: continuity.SCHEMA, 13: mandate.SCHEMA, 14: wave.SCHEMA}
+              11: lessons.SCHEMA, 12: continuity.SCHEMA, 13: mandate.SCHEMA, 14: wave.SCHEMA,
+              15: specialists.SCHEMA}
 
 
 def _extend(db, target, create):
@@ -145,7 +146,7 @@ class Ledger:
                     "weekly": self._weekly, "forecast": self._forecast,
                     "lineage": self._lineage, "lesson": self._lesson,
                     "continuity": self._continuity, "budget": self._budget, "terms": self._terms,
-                    "mandate": self._mandate}
+                    "mandate": self._mandate, "specialist": self._specialist}
         if not isinstance(op, str) or op not in commands:
             raise ValueError("Unknown case operation")
         if (op == "record" and "note_id" in args) or (op == "revise" and not args.get("note_id")):
@@ -170,6 +171,12 @@ class Ledger:
         if isinstance(result, (reader.ClosedRequest, jobs.RefusedJob)):
             raise result
         return result
+
+    def _specialist(self, op, now, *, case_id, action, **args):
+        case = self._case(case_id)
+        if action != "draft" or args.get("gap") != "unit-only":
+            _extend(self.db, 15, action == "draft")
+        return specialists.handle(self.db, case, now, action=action, **args)
 
     def _mandate(self, op, now, *, case_id, action, **args):
         case = self._case(case_id)

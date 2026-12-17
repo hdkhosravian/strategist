@@ -59,3 +59,17 @@ After enqueueing one to three distinct jobs, send `{"op":"wave","case_id":"CASE"
 Each claimed task starts a fixed Python subprocess with its own temporary directory, private pipes and no inherited provider configuration. The parent starts the children before sending inputs. The existing journal reserves at most three active slots across cases and simulated providers. Excess tasks remain queued. This is concurrency of deterministic calculations. It cannot establish independent advice. The code is trusted and the processes are not an OS sandbox. Never give workers external code or access to the owner's CLI.
 
 Only the controller records the observed PID, wave, times and output hash after matching the nonce, PID, local route and digest and reproducing the computation. A repeated request for a completed job returns the original receipt. Compare the returned wave ID. No new computation or billing is implied. Local receipt times bound process execution. They do not measure simultaneous CPU use. Incomplete treasury schedules are quarantined. After an interruption inspect job status and reconcile under the same lease rules before retrying. No remote calls are possible here.
+
+## Test a cold-chain reviewer before use
+
+The [pilot](../council/specialists.py) implements the S044 role as a deterministic checklist under one case version. Its only additional operation compares certificate expiry with arrival. It has no installation, delegation, provider, browser or file-selection capability. It cannot certify real documents. A change to the checker source invalidates the pilot. Use synthetic data with schema 15 on a disposable journal.
+
+Use `op="specialist"`, case ID, version in `if_version` and action `draft`. With only `gap="unit-only"` the response directs the operator to arithmetic. For `gap="cold-chain"`, supply `save_local=true`, `expires_at` and two or more examples of missed certification. Each example has this shape.
+
+```json
+{"family":"sample-a","input":{"transport":true,"certificate":true,"through":"2026-12-04T00:00Z","arrival":"2026-12-05T00:00Z"},"eligible":false}
+```
+
+The ordinary comparison uses transport readiness. The candidate also requires a certificate valid at arrival, with an exclusive end. Use null for the date of an absent certificate. The operator supplies independent adjudications and family labels. Never include a key inside the input. Preserve the private evaluation packet separately. The journal stores hashes and counts.
+
+Use the returned `pilot_id` for `evaluate` with a separate set of examples. Only a strict improvement, zero harm and both positive and negative controls permit review. Overlapping inputs or family IDs fail. Confirm the returned comparison digest with `promote` and `confirm="approve-local-pilot"`. Reuse with `check` and a single unlabeled `sample` shaped like input above. Inspect with `status`. Use `retire` and `confirm="retire-pilot"` to stop. Retirement survives a supported main-database restore. See [tests](../review/test_specialists.py) for the scope, failure and rollback checks. These development cases establish no unseen performance or permission for wider deployment.
