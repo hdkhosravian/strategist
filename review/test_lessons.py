@@ -86,3 +86,85 @@ class LessonTests(unittest.TestCase):
         self.sources(share=False)
         with self.assertRaises(ValueError):
             self.review()
+
+    def policy(self, source="policy", **args):
+        self.register(self.bid, source)
+        fields = dict(bid="new", unit="rial", exposure=200, starts=self.after(-1),
+                      through=self.after(30), payout_limit=200, deductible=0,
+                      confirm="reviewed-coverage")
+        return self.write(self.bid, "lesson", "coverage", source, **{**fields, **args})
+
+    def check(self, lesson, **args):
+        fields = dict(case_id=self.bid["case_id"], if_version=self.bid["version"],
+                      lesson_id=lesson["note_id"], bid="new", unit="rial", exposure=200,
+                      reserve=0, warranty_from=self.after(1), warranty_until=self.after(20))
+        return self.call(op="lesson", action="check", **{**fields, **args})
+
+    def test_s023_separate_bid_and_verified_exception(self):
+        self.sources()
+        lesson = self.review()
+        before = self.check(lesson)
+        self.assertEqual((before["state"], before["shortfall"]), ("review_required", 200))
+        self.assertNotIn("invoice", str(before))
+        self.assertEqual(self.check(lesson, reserve=200)["state"], "covered")
+        with self.assertRaises(ValueError):
+            self.check(lesson, insured=True)
+        proof = self.policy()["note_id"]
+        covered = self.check(lesson, policy_id=proof)
+        self.assertEqual((covered["state"], covered["recovery"]), ("covered", 200))
+        partial = self.policy("limited", deductible=50, payout_limit=140)["note_id"]
+        self.assertEqual(self.check(lesson, policy_id=partial, reserve=10)["shortfall"], 50)
+        self.write(self.bid, "lineage", "withdraw", "policy", confirm="withdraw-source")
+        with self.assertRaises(ValueError):
+            self.check(lesson, policy_id=proof)
+        self.write(self.old, "lineage", "withdraw", "objection", confirm="withdraw-source")
+        with self.assertRaises(ValueError):
+            self.check(lesson, policy_id=partial)
+
+    def test_reject_mismatched_policy_scope_and_stale_lesson(self):
+        self.sources()
+        lesson = self.review()
+        with self.assertRaises(ValueError):
+            self.policy("bad", confirm=True)
+        proof = self.policy()["note_id"]
+        for change in (dict(bid="different"), dict(unit="toman"), dict(exposure=199),
+                       dict(warranty_until=self.after(31)), dict(warranty_from=self.after(-2)),
+                       dict(reserve=True), dict(if_version=1), dict(policy_id=lesson["note_id"])):
+            with self.assertRaises(ValueError):
+                self.check(lesson, **{"policy_id": proof, **change})
+        for case in (self.old, self.create(scope="unrelated"), self.create(purpose="household")):
+            with self.assertRaises(ValueError):
+                self.check(lesson, case_id=case["case_id"], if_version=case["version"])
+        short = self.policy("short", through=self.after(2))["note_id"]
+        self.now += timedelta(days=2)
+        with self.assertRaises(ValueError):
+            self.check(lesson, policy_id=short)
+        self.now += timedelta(days=8)
+        with self.assertRaises(ValueError):
+            self.check(lesson)
+
+    def test_delete_review_and_policy_without_orphans(self):
+        self.sources()
+        lesson = self.review()
+        self.policy()
+        self.write(self.old, "lineage", "forget", "invoice", confirm="delete-lineage")
+        with self.assertRaises(ValueError):
+            self.check(lesson)
+        self.call(op="forget", case_id=self.bid["case_id"], if_version=self.bid["version"],
+                  confirm="delete-case")
+        with ledger(self.home) as store:
+            for table in ("warranty_reviews", "warranty_policies"):
+                self.assertFalse(store.db.execute("SELECT 1 FROM " + table).fetchall())
+            self.assertFalse(store.db.execute("PRAGMA foreign_key_check").fetchall())
+
+    def test_deductible_limits_and_fresh_case_required(self):
+        self.sources()
+        lesson = self.review()
+        for deductible, limit, recovery in ((201, 900, 0), (50, 900, 150), (0, 0, 0),
+                                            (0, 999, 200), (50, 120, 120)):
+            proof = self.policy(f"p-{deductible}-{limit}", deductible=deductible,
+                                payout_limit=limit)["note_id"]
+            self.assertEqual(self.check(lesson, policy_id=proof)["recovery"], recovery)
+        other = self.create()
+        with self.assertRaises(ValueError):
+            self.check(lesson, case_id=other["case_id"], if_version=1, policy_id=proof)

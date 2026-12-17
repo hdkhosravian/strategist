@@ -159,7 +159,7 @@ class Ledger:
 
     def _lesson(self, op, now, *, case_id, action, **args):
         case = self._case(case_id)
-        _extend(self.db, 11, action == "review")
+        _extend(self.db, 11, action in ("review", "coverage"))
         return lessons.handle(self, case, now, action=action, **args)
 
     def _lineage(self, op, now, *, case_id, action, **args):

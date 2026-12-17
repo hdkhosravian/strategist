@@ -76,7 +76,69 @@ def _review(store, case, now, *, source_id, if_version, save_local, confirm, dis
     return dict(result, status="provisional", margin_after=remaining, unit=unit)
 
 
+def _coverage(store, case, now, *, source_id, if_version, save_local, confirm, bid, unit,
+              exposure, starts, through, payout_limit, deductible):
+    if confirm != "reviewed-coverage":
+        raise ValueError("Confirm the bid, policy scope, exclusions and limits")
+    key(bid, "bid")
+    _money(unit, exposure, payout_limit, deductible)
+    start, end = timestamp(starts), timestamp(through)
+    if not exposure or not start <= now < end:
+        raise ValueError("Require positive exposure and a currently effective policy")
+    source = lineage._source(store.db, case["id"], source_id)
+    body = ("شرایط بیمه ضمانت برای یک پیشنهاد بررسی شد." if case["language"] == "fa"
+            else "Warranty insurance terms reviewed for a specific bid.")
+    result = lineage._admit(store, source, now, if_version=if_version, save_local=save_local,
+                            confirm="admit-local", kind="observation", mechanism="warranty",
+                            body=body, valid_until=end)
+    store.db.execute("""INSERT INTO warranty_policies
+        (note_id,bid,unit,exposure,starts,through,payout_limit,deductible) VALUES(?,?,?,?,?,?,?,?)""",
+        (result["note_id"], bid, unit, exposure, start, end, payout_limit, deductible))
+    return result
+
+
+def _check(store, case, now, *, if_version, lesson_id, bid, unit, exposure, reserve,
+           warranty_from, warranty_until, policy_id=None):
+    if type(if_version) is not int or if_version != case["version"]:
+        raise ValueError("Review the current bid case")
+    key(bid, "bid")
+    key(lesson_id, "lesson_id")
+    _money(unit, exposure, reserve)
+    start, end = timestamp(warranty_from), timestamp(warranty_until)
+    if not exposure or not start < end or end <= now:
+        raise ValueError("Require positive exposure and an open warranty period")
+
+    # Rebuild the permitted set under the journal lock. Keep all private
+    # parent text, invoice amounts and reviewer identity out of the result.
+    view = store._view("recall", now, case_id=case["id"], mechanisms=["warranty"])
+    available = {item["note_id"]: item["origin"] for item in view["notes"]}
+    if (available.get(lesson_id) != "approved_matching_tag"
+            or not store.db.execute("SELECT 1 FROM warranty_reviews WHERE note_id=?",
+                                    (lesson_id,)).fetchone()):
+        raise ValueError("No current shared warranty review for this case")
+
+    recovery = 0
+    if policy_id is not None:
+        key(policy_id, "policy_id")
+        policy = store.db.execute("SELECT * FROM warranty_policies WHERE note_id=?",
+                                  (policy_id,)).fetchone()
+        if (available.get(policy_id) != "case" or not policy or policy["bid"] != bid
+                or policy["unit"] != unit or policy["exposure"] != exposure
+                or policy["starts"] > start or policy["through"] < end):
+            raise ValueError("Coverage must apply to this bid, exposure, unit and full period")
+        recovery = min(policy["payout_limit"], max(0, exposure - policy["deductible"]))
+    shortfall = max(0, exposure - recovery - reserve)
+    return dict(bid=bid, version=if_version, checked_at=now, unit=unit, exposure=exposure,
+                recovery=recovery, reserve=reserve, shortfall=shortfall,
+                state="review_required" if shortfall else "covered", scope="warranty_only",
+                lesson_id=lesson_id, policy_id=policy_id, lesson_status="provisional")
+
+
 def handle(store, case, now, *, action, **args):
     if action == "review":
         return _review(store, case, now, **args)
+    if action == "coverage":
+        return _coverage(store, case, now, **args)
+    if action == "check":
+        return _check(store, case, now, **args)
     raise ValueError("Invalid lesson operation")
