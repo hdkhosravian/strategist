@@ -1,0 +1,85 @@
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+import tempfile
+import unittest
+
+from council.store import ledger
+
+
+FIRST, SECOND = "2026-12-07", "2026-12-14"
+
+
+class WeeklyTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = folder.name
+        self.case = self.create()
+
+    def call(self, **args):
+        with ledger(self.home, clock=lambda: datetime(2026, 12, 1, tzinfo=timezone.utc)) as store:
+            return store.execute(args)
+
+    def create(self):
+        return self.call(op="create", language="fa", scope="demo", purpose="sale", save_local=True,
+                         question="آیا زمان کافی داریم؟")["case_id"]
+
+    def week(self, action, **args):
+        args.setdefault("case_id", self.case)
+        args.setdefault("if_version", 1)
+        return self.call(op="weekly", action=action, **args)
+
+    def start(self, **args):
+        fields = dict(save_local=True, confirm="set-weekly-limit", limit_minutes=720,
+                      authority="signed-1", minutes={FIRST: 600, SECOND: 720})
+        return self.week("open", **{**fields, **args})
+
+    def test_limit_cannot_be_removed_by_revision(self):
+        opened = self.start()
+        self.assertEqual(opened["state"], "within_limit")
+        for minutes in ({FIRST: 840}, {FIRST: 0, SECOND: True}, {FIRST: -1, SECOND: 720},
+                        {FIRST: 0, SECOND: 720, "2026-12-21": 0}):
+            with self.assertRaises(ValueError):
+                self.week("propose", if_revision=1, minutes=minutes)
+        change = dict(if_revision=1, minutes={FIRST: 840, SECOND: 720})
+        with self.assertRaises(ValueError):
+            self.week("propose", **change, limit_minutes=900)
+        veto = self.week("propose", **change)
+        self.assertEqual(veto["state"], "rejected")
+        self.assertEqual(veto["violations"], [FIRST])
+        self.assertEqual(veto["weeks"][FIRST]["over_minutes"], 120)
+        self.assertEqual(veto["weeks"][FIRST]["limit_revision"], 1)
+        self.assertEqual(veto["weeks"][SECOND], opened["weeks"][SECOND])
+        self.assertEqual(veto["revision"], 2)
+        with self.assertRaises(ValueError):
+            self.start(limit_minutes=900)
+        with self.assertRaises(ValueError):
+            self.week("propose", **change)
+        self.assertEqual(self.week("status"), veto)
+        self.assertNotIn(opened["owner_token"], str(veto))
+
+    def test_input_calendar_and_failed_migration(self):
+        for fields in (dict(save_local=1), dict(if_version=True), dict(limit_minutes=False),
+                       dict(confirm=None), dict(minutes={}), dict(minutes={"2026-12-08": 0}),
+                       dict(minutes={FIRST: 0, "2026-12-21": 10}),
+                       dict(minutes={"2026-02-29": 0}), dict(minutes={FIRST: 10081})):
+            with self.assertRaises(ValueError):
+                self.start(**fields)
+        with ledger(self.home) as store:
+            self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 3)
+
+    def test_version_race_and_case_edit(self):
+        self.start()
+        def propose(n):
+            try:
+                return self.week("propose", if_revision=1, minutes={FIRST: n, SECOND: 720})
+            except ValueError:
+                return None
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sum(bool(x) for x in pool.map(propose, (721, 722))), 1)
+        self.assertEqual(self.week("status")["revision"], 2)
+        self.call(op="record", case_id=self.case, if_version=1, save_local=True,
+                  kind="constraint", mechanism="risk", body="New cap", source="owner")
+        for version in (1, 2):
+            with self.assertRaises(ValueError):
+                self.week("status", if_version=version)

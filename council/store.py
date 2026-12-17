@@ -7,7 +7,7 @@ import sqlite3
 import stat
 from uuid import uuid4
 
-from . import hermes_adapter, jobs, provider_sim, reader, review_board
+from . import decision, hermes_adapter, jobs, provider_sim, reader, review_board
 from .recall import focus
 from .policy import key, mechanism as normalize, require_save, text, timestamp
 
@@ -36,6 +36,19 @@ SCHEMA = (
     )""",
     "PRAGMA user_version=1",
 )
+
+
+EXTENSIONS = {4: jobs.SCHEMA, 5: provider_sim.SCHEMA, 6: hermes_adapter.SCHEMA,
+              7: review_board.SCHEMA, 8: decision.SCHEMA}
+
+
+def _extend(db, target, create):
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version < target and not create:
+        raise ValueError("No records of this kind in the journal")
+    for number in range(version + 1, target + 1):
+        for sql in EXTENSIONS[number]:
+            db.execute(sql)
 
 
 def _private(path, directory=False):
@@ -76,7 +89,7 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
                     raise ValueError("Refusing to initialize an unrelated database")
                 for statement in SCHEMA:
                     db.execute(statement)
-            if version in (1, 2, 3, 4, 5, 6, 7):
+            if version in (1, 2, 3, *EXTENSIONS):
                 # user_version is not an application identifier. Only migrate
                 # the original journal definitions, leaving other files alone.
                 tables = db.execute("SELECT sql FROM sqlite_master WHERE type='table'")
@@ -86,18 +99,10 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
                     expected.add(" ".join(reader.SCHEMA.split()))
                 if version >= 3:
                     expected.add(" ".join(reader.REFUSALS.split()))
-                if version >= 4:
-                    expected.update(" ".join(sql.split()) for sql in jobs.SCHEMA
-                                    if sql.startswith("CREATE TABLE"))
-                if version >= 5:
-                    expected.update(" ".join(sql.split()) for sql in provider_sim.SCHEMA
-                                    if sql.startswith("CREATE TABLE"))
-                if version >= 6:
-                    expected.update(" ".join(sql.split()) for sql in hermes_adapter.SCHEMA
-                                    if sql.startswith("CREATE TABLE"))
-                if version >= 7:
-                    expected.update(" ".join(sql.split()) for sql in review_board.SCHEMA
-                                    if sql.startswith("CREATE TABLE"))
+                for number, schema in EXTENSIONS.items():
+                    if version >= number:
+                        expected.update(" ".join(sql.split()) for sql in schema
+                                        if sql.startswith("CREATE TABLE"))
                 if not expected.issubset(actual):
                     raise ValueError("Refusing to migrate an unrelated or modified database")
             if version in (0, 1):
@@ -105,7 +110,7 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
             if version in (0, 1, 2):
                 db.execute(reader.REFUSALS)
                 db.execute("PRAGMA user_version=3")
-            elif version not in (3, 4, 5, 6, 7):
+            elif version not in (3, *EXTENSIONS):
                 raise ValueError("Unsupported ledger schema")
         yield Ledger(db, clock)
 
@@ -123,7 +128,8 @@ class Ledger:
         commands = {"create": self._create, "record": self._record, "revise": self._record,
                     "view": self._view, "recall": self._view, "forget": self._forget,
                     "inventory": self._inventory, "reader": self._reader, "job": self._job,
-                    "provider_sim": self._provider_sim, "board": self._board}
+                    "provider_sim": self._provider_sim, "board": self._board,
+                    "weekly": self._weekly}
         if not isinstance(op, str) or op not in commands:
             raise ValueError("Unknown case operation")
         if (op == "record" and "note_id" in args) or (op == "revise" and not args.get("note_id")):
@@ -147,18 +153,16 @@ class Ledger:
             raise result
         return result
 
+    def _weekly(self, op, now, *, case_id, action, **args):
+        case = self._case(case_id)
+        _extend(self.db, 8, action == "open")
+        return decision.handle(self.db, case, now, action=action, **args)
+
     def _board(self, op, now, *, case_id, action, **args):
         case = self._case(case_id)
-        version = self.db.execute("PRAGMA user_version").fetchone()[0]
+        _extend(self.db, 7, action == "open")
         if action == "open":
-            for target, schema in enumerate((jobs.SCHEMA, provider_sim.SCHEMA,
-                                             hermes_adapter.SCHEMA, review_board.SCHEMA), 4):
-                if version < target:
-                    for sql in schema:
-                        self.db.execute(sql)
             return review_board.start(self.db, case, now, **args)
-        if version < 7:
-            raise ValueError("No boards in this journal")
         return review_board.handle(self.db, case, now, action=action, **args)
 
     def _provider_sim(self, op, now, args):
