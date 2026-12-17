@@ -28,6 +28,8 @@ def prepare(store, *, case_id, question, note_ids, provider, model, expires_at, 
 
 def project(view, *, question, note_ids, provider, model, expires_at):
     """Project a current recall view. Callers must never accept a view from input."""
+    if view.get("corrections_missing"):
+        raise UnavailableSelection("Reconcile missing corrections before preparing a brief")
     case_id = view["case_id"]
     key(provider, "provider")
     if provider.lower() in ("auto", "custom"):

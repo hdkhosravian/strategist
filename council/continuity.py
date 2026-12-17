@@ -66,7 +66,8 @@ def _grant(store, case, now, *, if_version, note_id, recipient, topic, expires_a
         AND r.recorded<=? AND r.valid_from<=? AND (r.share_until IS NULL OR r.share_until<=?)""",
         (case["id"], key(note_id, "note_id"), now, now, now)).fetchone()
     expiry = timestamp(expires_at)
-    if (not note or note["kind"] != ("observation" if topic == "public" else "constraint")
+    if (note_id in revocations.missing_revisions(store.db, case["id"])
+            or not note or note["kind"] != ("observation" if topic == "public" else "constraint")
             or now >= expiry or (note["valid_until"] and expiry > note["valid_until"])):
         raise ValueError("Require a current case-only matching note and bounded permission")
     version = store._advance(case["id"], if_version, now)
@@ -178,7 +179,8 @@ def reconcile(store, case, now, *, note_id, base_version, if_version, proposals,
         ON n.id=r.note_id WHERE n.id=? AND n.case_id=? AND n.kind='constraint'
         ORDER BY r.version DESC""", (key(note_id, "note_id"), case["id"])).fetchall()
     base = next((r for r in history if r["version"] <= base_version), None)
-    if (not base or not base["body"].isascii() or not base["body"].isdigit()
+    if (note_id in revocations.missing_revisions(store.db, case["id"])
+            or not base or not base["body"].isascii() or not base["body"].isdigit()
             or any(r["valid_from"] > now or r["recorded"] > now or r["valid_until"]
                    for r in history if r["version"] >= base["version"])):
         raise ValueError("Use a current standing numeric constraint")

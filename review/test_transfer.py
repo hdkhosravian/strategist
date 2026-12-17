@@ -101,3 +101,18 @@ class Transfer(unittest.TestCase):
         results[0]["arms"]["episode"] = None
         results[0]["arms"]["scoped"]["disclosure"] = True
         self.assertEqual(evaluate(registry, results)["release"], "blocked")
+
+    def test_new_same_mechanism_evidence_stops_reuse_even_after_restore(self):
+        import shutil
+        from pathlib import Path
+        path = Path(self.home)/"private/council.sqlite3"
+        backup = shutil.copyfile(path, Path(self.home)/"backup")
+        self.write("register", source_id="conflict", origin="observed", parents=[])
+        self.write("admit", source_id="conflict", kind="counterexample", mechanism="price-response",
+                   confirm="admit-local", body="PRIVATE evidence of harm")
+        for restored in (False, True):
+            if restored:
+                shutil.copyfile(backup, path)
+            self.assertIsNone(self.compare(9)["arms"]["scoped"])
+            self.assertNotIn(self.lesson, str(self.call(op="recall", case_id=self.target,
+                                                        mechanisms=["price-response"])))

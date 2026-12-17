@@ -80,6 +80,8 @@ def compare(store, case, now, *, if_version, mechanism, lesson_id, facts):
     notes = view["notes"]
     constraints = sorted((n["note_id"], n["version"]) for n in notes if n["kind"] == "constraint")
     blockers = ["review_constraints"] if constraints else []
+    if view.get("corrections_missing"):
+        blockers.append("recover_corrections")
     if decision.protected(db, ref) or (db.execute("PRAGMA user_version").fetchone()[0] >= 8 and
             db.execute("SELECT 1 FROM weekly_limits WHERE case_id=?", (ref,)).fetchone()):
         try:

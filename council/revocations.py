@@ -67,6 +67,10 @@ def _apply(db, event):
         return
     if not db.execute("SELECT 1 FROM cases WHERE id=?", (case,)).fetchone():
         return
+    if action == "suspend-question":
+        # Restore must invalidate the old approvals even if later evidence was lost.
+        db.execute("UPDATE cases SET version=max(version+1,?) WHERE id=?", (event["version"], case))
+        return
     if action == "board-fence":
         if _exists(db, "main", "boards"):
             db.execute("UPDATE boards SET closed='stale' WHERE id=? AND case_id=?", (target, case))
@@ -156,3 +160,11 @@ def counts(db, case):
     if _exists(db, "main", "pilots"):
         totals["pilots"] = count("SELECT count(*) FROM pilots WHERE case_id=?")
     return totals
+
+
+def missing_revisions(db, case_id):
+    """Restoring a snapshot may lose a correction without losing its marker."""
+    return {r[0] for r in db.execute("""SELECT n.id FROM notes n JOIN protection.revocations p
+        ON p.target=n.id AND p.case_id=n.case_id AND p.action='revise'
+        WHERE n.case_id=? AND p.version>(SELECT max(version) FROM revisions WHERE note_id=n.id)""",
+        (case_id,))}

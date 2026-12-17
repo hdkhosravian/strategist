@@ -142,3 +142,13 @@ class Mandates(unittest.TestCase):
                   valid_until=(self.now + timedelta(minutes=5)).isoformat())
         with self.assertRaises(ValueError):
             self.op("preview", **self.packet)
+
+    def test_reconfirming_after_restore_cannot_rank_superseded_option(self):
+        path = self.home/"private/council.sqlite3"
+        backup = shutil.copyfile(path, self.home/"backup")
+        self.fact(80, 8, op="revise", note_id=self.ids[0])
+        shutil.copyfile(backup, path)
+        self.version = self.call(op="view", case_id=self.ref)["current_version"]
+        self.change("cost")
+        with self.assertRaises(ValueError):
+            self.op("rank", note_ids=self.ids)

@@ -248,12 +248,15 @@ def handle(store, case, now, *, action, source_id, **args):
         return _trace(store.db, case_id, alias)
     raise ValueError("Invalid source action")
 
+
 def excluded_descendants(db, scope, purpose):
     """Do not reuse paraphrases after an objective change or expose execution data."""
     return {r[0] for r in db.execute("""WITH RECURSIVE blocked(case_id, alias) AS (
         SELECT s.case_id,s.source_id FROM memory_sources s JOIN cases c ON c.id=s.case_id
         JOIN notes n ON n.id=s.note_id JOIN revisions r ON r.note_id=n.id
         WHERE c.scope=? AND c.purpose=? AND (n.mechanism='execution' OR
+          EXISTS (SELECT 1 FROM protection.revocations m WHERE m.case_id=n.case_id
+            AND m.action='suspend-question' AND m.target=n.id) OR
           (n.kind='recommendation' AND EXISTS (SELECT 1 FROM protection.revocations m
            WHERE m.case_id=n.case_id AND m.action='close-roundtable' AND m.version>r.version)))
         UNION SELECT e.case_id,e.child FROM memory_edges e JOIN blocked b

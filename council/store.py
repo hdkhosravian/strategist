@@ -346,6 +346,14 @@ class Ledger:
             (note_id,version,recorded,valid_from,valid_until,share_until,body,source,exception,basis_version)
             VALUES(?,?,?,?,?,?,?,?,?,?)""",
                         (note_id, version, now, start, end, share, body, source, exception, basis_version))
+        if (tag in ("price-response", "supplier-switch", "handoff")
+                and kind in ("observation", "outcome", "counterexample") and lineage.enabled(self.db)):
+            # An adverse observation must survive restoring the pre-observation case.
+            for row in self.db.execute("""SELECT n.id FROM notes n JOIN memory_sources s ON s.note_id=n.id
+                    WHERE n.case_id=? AND n.kind='lesson' AND n.mechanism=? AND s.state='admitted'
+                    AND NOT EXISTS (SELECT 1 FROM protection.revocations p WHERE p.target=n.id
+                                    AND p.action='suspend-question')""", (case_id, tag)).fetchall():
+                revocations.remember(self.db, "suspend-question", case_id, row[0], now, version)
         if op == "revise":
             if self.db.execute("PRAGMA user_version").fetchone()[0] >= 12:
                 self.db.execute("DELETE FROM projections WHERE note_id=?", (note_id,))
@@ -361,7 +369,8 @@ class Ledger:
                AND r.valid_from<=? AND r.recorded<=?
              ORDER BY r.version DESC LIMIT 1
         """, (key(case_id, "case_id"), basis_id, now, now)).fetchone()
-        if (row is None or row["valid_from"] > now
+        if (basis_id in revocations.missing_revisions(self.db, case_id)
+                or row is None or row["valid_from"] > now
                 or (row["valid_until"] and row["valid_until"] <= now)):
             raise ValueError("A lesson needs a current observation or outcome from this case")
         return row["version"]
@@ -418,13 +427,14 @@ class Ledger:
              ORDER BY r.recorded DESC, n.id
         """, {"scope": case["scope"], "purpose": case["purpose"], "cutoff": cutoff,
               "effective": effective, "case_id": case_id, "now": now, "recall": op == "recall"})
+        missing = revocations.missing_revisions(self.db, case_id)
         blocked = (settlement.suspended(self.db, now, case["scope"], case["purpose"])
                    if op == "recall" else set())
         if op == "recall" and lineage.enabled(self.db):
             blocked.update(lineage.excluded_descendants(self.db, case["scope"], case["purpose"]))
         notes = []
         for row in rows:
-            if row["note_id"] in blocked:
+            if row["note_id"] in blocked or row["note_id"] in missing or row["basis_id"] in missing:
                 continue
             own = row["case_id"] == case_id
             if not own and (row["mechanism"] not in tags or row["mechanism"] == "supplier-terms"):
@@ -439,7 +449,8 @@ class Ledger:
             notes.append(item)
         if query is not None:
             notes = focus(notes, query, limit if limit is not None else 5)
-        return {"case_id": case_id, "current_version": case["version"],
+        return {**({"corrections_missing": True} if missing else {}),
+                "case_id": case_id, "current_version": case["version"],
                 "language": case["language"], "question": case["question"],
                 "known_at": cutoff, "valid_at": effective, "notes": notes}
 
