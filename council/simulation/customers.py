@@ -18,6 +18,8 @@ def weighted(spec):
         raise ValueError("Check outcome definition")
     start, end = timestamp(spec["cutoff"]), timestamp(spec["through"])
     population = key(spec["population"], "population")
+    if len(spec["strata"]) > 64 or len(spec["groups"]) > 128:
+        raise ValueError("Reduce the number of sampled strata")
     strata = {key(k, "stratum"): count(n, 5) for k, n in spec["strata"].items()}
     if not strata or start >= end:
         raise ValueError("Check target support and dates")
@@ -139,6 +141,13 @@ def study(spec):
             )
         )
     types = spec.get("types", [dict(budget=budget, size=generated)])
+    if (
+        not isinstance(types, list)
+        or len(types) > 64
+        or not isinstance(spec["switching"], list)
+        or len(spec["switching"]) > 128
+    ):
+        raise ValueError("Reduce the switching grid")
     for group in types:
         fields(group, "budget size")
         count(group["budget"])

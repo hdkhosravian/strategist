@@ -168,3 +168,15 @@ class Customers(unittest.TestCase):
             ref = prepare(9)
             fresh = call(**dict(run, if_version=9, scenario_id=ref), action="run", if_turn=0)
             self.assertEqual(fresh["customers"]["interviews"], 6)
+
+    def test_limit_sensitivity_before_expanding_segments(self):
+        for changes in (
+            dict(switching=list(range(129))),
+            dict(types=[dict(size=5, budget=1)] * 100),
+        ):
+            with self.subTest(changes=list(changes)), self.assertRaises(ValueError):
+                study(dict(audience(), **changes))
+        with self.assertRaises(ValueError):
+            weighted(
+                dict(sample(), strata={**sample()["strata"], **{str(i): 50 for i in range(65)}})
+            )

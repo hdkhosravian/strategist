@@ -505,3 +505,57 @@ class Scenario(unittest.TestCase):
         self.now -= timedelta(days=1)
         with self.assertRaises(ValueError):
             self.send("inspect")
+
+    def test_bound_nested_work_before_simulation(self):
+        self.plan["worlds"]["control"]["cash"]["flows"] = [
+            dict(id="c" + str(i), kind="collection", amount=1, at=at(2)) for i in range(513)
+        ]
+        with self.assertRaises(ValueError):
+            self.prepare()
+
+    def test_settlement_dependency_expiry_stops_replay_after_clock_rollback(self):
+        for action, args in (
+            ("register", dict(origin="observed", parents=[])),
+            (
+                "admit",
+                dict(
+                    body="exception",
+                    kind="observation",
+                    mechanism="settlement",
+                    valid_until=at(2),
+                    confirm="admit-local",
+                ),
+            ),
+        ):
+            self.version = self.call(
+                op="lineage",
+                case_id=self.case,
+                action=action,
+                if_version=self.version,
+                source_id="terms",
+                save_local=True,
+                **args,
+            )["version"]
+        self.version = self.call(
+            op="settlement",
+            case_id=self.case,
+            action="notice",
+            if_version=self.version,
+            source_id="terms",
+            save_local=True,
+            group="trade",
+            effective=at(1),
+            until=at(12),
+            calendar={},
+            cutoff_hour=15,
+            grandfathered=["sale"],
+            confirm="approve-notice",
+        )["version"]
+        self.prepare()
+        self.send("run", if_turn=0)
+        self.now += timedelta(days=1)
+        with self.assertRaises(ValueError):
+            self.send("replay")
+        self.now -= timedelta(days=1)
+        with self.assertRaises(ValueError):
+            self.send("replay")

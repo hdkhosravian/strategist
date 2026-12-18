@@ -43,6 +43,8 @@ def validate(plan):
         raise ValueError("Exceeds 256 branch turns. No paths run")
     if not isinstance(plan["unknowns"], list) or not isinstance(plan["signals"], list):
         raise ValueError("Declare unknowns and sources")
+    if len(plan["signals"]) > 64 or len(plan["unknowns"]) > 64:
+        raise ValueError("Reduce observations and unknowns")
     for item in plan["unknowns"]:
         key(item, "unknown")
     for opt in plan["options"].values():
@@ -50,6 +52,16 @@ def validate(plan):
             raise ValueError("Supply one order per period")
     for world in plan["worlds"].values():
         fields(world, "market cash", "notice lots platform")
+        book = world["cash"]
+        for rows, limit in (
+            (world.get("lots", []), 256),
+            (book["flows"], 512),
+            (book.get("rules", []), 32),
+            (book.get("asset", {}).get("windows", []), 128),
+            (world["market"].get("events", []), 52),
+        ):
+            if not isinstance(rows, list) or len(rows) > limit:
+                raise ValueError("Reduce scheduled events before simulation")
         if ("notice" in world) != ("lots" in world):
             raise ValueError("Declare the shipment regime")
         if any(

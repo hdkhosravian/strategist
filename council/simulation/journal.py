@@ -24,7 +24,7 @@ SCHEMA = (
     )""",
     "PRAGMA user_version=17",
 )
-POLICY = "local-market/2"
+POLICY = "local-market/3"
 
 
 def canonical(value):
@@ -75,7 +75,14 @@ def authority(store, case, plan, now):
     if "customers" in plan:
         customers.permissions(db, ref, plan["customers"], cutoff, now)
     entries = settlement._entries(db, ref)
-    rules = [r for r in settlement._active(entries, cutoff, active) if r["kind"] == "notice"]
+    terms = settlement._active(entries, cutoff, active)
+    rules = [r for r in terms if r["kind"] == "notice"]
+    dependencies = {r["evidence"] for r in terms}
+    expiries = [
+        n["valid_until"]
+        for k, n in active.items()
+        if (k in dependencies or n["kind"] == "constraint") and n["valid_until"]
+    ]
     veto = []
     if weekly and weekly["violations"]:
         veto.append("weekly")
@@ -88,7 +95,7 @@ def authority(store, case, plan, now):
     constraints = sorted(
         (n["note_id"], n["version"]) for n in active.values() if n["kind"] == "constraint"
     )
-    return notes, rules, veto, [weekly, constraints]
+    return notes, rules, veto, [weekly, constraints], expiries
 
 
 def _packets(row, paths):
@@ -174,10 +181,22 @@ def _operate(store, case, now, action, version, plan, args):
         if not earliest <= now < row["expires"]:
             _close(db, row, now, "expired")
             return jobs.RefusedJob("Scenario clock or consent expired")
-    notes, rules, veto, limits = authority(store, case, plan, now)
+    notes, rules, veto, limits, dependencies = authority(store, case, plan, now)
     views, audit = engine.signals(plan, dates, notes)
     binding = digest(
-        [POLICY, ref, version, case["purpose"], case["scope"], plan, audit, rules, limits, veto]
+        [
+            POLICY,
+            ref,
+            version,
+            case["purpose"],
+            case["scope"],
+            plan,
+            audit,
+            rules,
+            limits,
+            veto,
+            sorted(dependencies),
+        ]
     )
     if action == "prepare":
         require_save(args.pop("save_local"))
@@ -186,7 +205,7 @@ def _operate(store, case, now, action, version, plan, args):
         expiries = [notes[s["source_id"]]["valid_until"] for s in plan["signals"]]
         if "customers" in plan:
             expiries.append(timestamp(plan["customers"]["expires_at"]))
-        expires = min([expires] + [t for t in expiries if t])
+        expires = min([expires] + dependencies + [t for t in expiries if t])
         if expires <= now or args.pop("confirm") != "explore-local" or args:
             raise ValueError("Confirm private scenario and expiry")
         # Validate all branches before issuing a capability. Do not retain the projection.
@@ -274,7 +293,7 @@ def _operate(store, case, now, action, version, plan, args):
         _close(db, row, end, "expired")
         return jobs.RefusedJob("Time budget or scenario permission expired")
     latest = authority(store, case, plan, end)
-    if (notes, rules, veto, limits) != latest:
+    if (notes, rules, veto, limits, dependencies) != latest:
         _close(db, row, end, "stale")
         return jobs.RefusedJob("Scenario dependency expired")
     for run, t, receipt in pending:
