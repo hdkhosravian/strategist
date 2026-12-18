@@ -60,7 +60,7 @@ def _apply(db, event):
         if _exists(db, "main", "improvements"):
             db.execute("DELETE FROM improvements WHERE case_id=?", (case,))
         return
-    if action == "improvement-fence":
+    if action == "improvement-fence" or action.startswith("improvement-fence/"):
         if _exists(db, "main", "improvements"):
             db.execute("DELETE FROM improvements WHERE identity=?", (target,))
         return
@@ -154,6 +154,8 @@ def counts(db, case):
     totals = dict(notes=count("SELECT count(*) FROM notes WHERE case_id=?"),
                   revisions=count("""SELECT count(*) FROM revisions r JOIN notes n
                                       ON n.id=r.note_id WHERE n.case_id=?"""))
+    if _exists(db, "main", "improvements"):
+        totals["improvements"] = count("SELECT count(*) FROM improvements WHERE case_id=?")
     if _exists(db, "main", "scenarios"):
         totals["scenarios"] = count("SELECT count(*) FROM scenarios WHERE case_id=?")
         totals["scenario_turns"] = count("""SELECT count(*) FROM scenario_turns t

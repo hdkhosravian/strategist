@@ -85,3 +85,45 @@ class Registry(unittest.TestCase):
         shutil.copyfile(self.home / "old", self.db)
         with self.assertRaises(ValueError):
             self.send(action="check", available=True)
+
+    def test_release_gates_and_pins(self):
+        from examples.improvement import compare
+        report = compare(self.send, END)
+        self.assertEqual(report["wins"], 2)
+        self.assertEqual(self.send(action="open", session="old")["arm"], "baseline")
+        approval = dict(action="approve", receipt=report["receipt"], confirm="synthetic-canary")
+        with self.assertRaises(ValueError):
+            self.send(**dict(approval, receipt="other"))
+        self.send(**approval)
+        with self.assertRaises(ValueError):
+            self.send(**approval)
+        self.assertEqual(self.send(action="open", session="new")["arm"], "participation")
+        self.assertEqual(self.send(action="open", session="old")["arm"], "baseline")
+        for _ in range(2):
+            self.send(action="rollback")
+        self.assertEqual(self.send(action="open", session="after")["arm"], "baseline")
+
+    def test_rejection(self):
+        from examples.improvement import propose
+        self.assertEqual(propose(self.send, END, ["browser"])["state"], "rejected")
+        with self.assertRaises(ValueError):
+            self.send(action="approve", receipt="fake", confirm="synthetic-canary")
+
+    def test_mutated_trial(self):
+        from examples.improvement import propose, fixtures
+        candidate = propose(self.send, END)["candidate"]
+        data = fixtures()
+        registration = self.send(action="freeze", fixtures=data, candidate=candidate)["registration"]
+        data[0]["expected"] = True
+        self.assertEqual(self.send(action="evaluate", fixtures=data, registration=registration)
+                         ["state"], "invalidated")
+
+    def test_pilot_tampering(self):
+        import sqlite3
+        from contextlib import closing
+        from examples.improvement import compare
+        compare(self.send, END)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("""UPDATE improvements SET payload=replace(payload,'"shadow"','"pilot"')""")
+        with self.assertRaises(ValueError):
+            self.send(action="open", session="new")

@@ -99,15 +99,22 @@ def operate(store, case, now, action, if_version, ref, save_local, args):
     identity = digest([cid, key(ref, "ref")])
     record = db.execute("SELECT * FROM improvements WHERE identity=? AND case_id=?",
                         (identity, cid)).fetchone()
+    fence = db.execute("""SELECT action FROM protection.revocations WHERE case_id=?
+        AND action LIKE 'improvement-fence%' AND target=? ORDER BY serial DESC LIMIT 1""",
+                       (cid, identity)).fetchone()
     if not record:
-        require(not db.execute("""SELECT 1 FROM protection.revocations WHERE case_id=?
-            AND action='improvement-fence' AND target=?""", (cid, identity)).fetchone())
-        require(action == "authorize")
-        row = new_review(now, **args)
+        require(not fence)
+        if action == "diagnose":
+            from .trial import diagnose
+            row = diagnose(now, identity, **args)
+        else:
+            require(action == "authorize")
+            row = new_review(now, **args)
         row.update(language=case["language"], created=now, purpose=case["purpose"], history=[])
         result = dict(state=row["state"])
     else:
         row = json.loads(record["payload"])
+        require(fence and fence[0] == "improvement-fence/" + digest([identity, if_version, row]))
         require(record["version"] == if_version and now >= row["updated"])
         if action in ("cancel", "withdraw") and not args:
             row = dict(state="revoked", expires=row["expires"], history=[])
@@ -119,6 +126,9 @@ def operate(store, case, now, action, if_version, ref, save_local, args):
             result = dict(result="expired")
         elif action == "status" and not args:
             return row
+        elif row["kind"] == "trial":
+            from .trial import step
+            result = step(row, action, args)
         else:
             result = review(row, now, action, args)
     end = timestamp(store.clock().isoformat())
@@ -131,5 +141,6 @@ def operate(store, case, now, action, if_version, ref, save_local, args):
     row["updated"] = end
     db.execute("INSERT OR REPLACE INTO improvements VALUES(?,?,?,?)",
                (cid, identity, if_version, json.dumps(row, allow_nan=False)))
-    revocations.remember(db, "improvement-fence", cid, identity, now, if_version)
+    seal = "improvement-fence/" + digest([identity, if_version, row])
+    revocations.remember(db, seal, cid, identity, now, if_version)
     return result
