@@ -309,6 +309,8 @@ class Ledger:
         if type(if_version) is not int or self._case(case_id)["version"] != if_version:
             raise ValueError("Stale or invalid version. Read the case and reconcile before retrying.")
         reader.invalidate(self.db, case_id, if_version, now)
+        if self.db.execute("PRAGMA user_version").fetchone()[0] >= 17:
+            scenarios.invalidate(self.db, case_id, now)
         if (self.db.execute("PRAGMA user_version").fetchone()[0] >= 13
                 and self.db.execute("""SELECT 1 FROM mandates
                     WHERE case_id=? AND version=? AND mode='roundtable'""",

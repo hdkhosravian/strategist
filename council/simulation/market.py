@@ -130,6 +130,20 @@ def _view(slot, actor, t, pending, last, signals):
     shift = actor.get("shift")
     if shift and t > count(shift["confirmed"]):
         cap = count(shift["capacity"])
+    shifts = [
+        obs
+        for obs in signals.values()
+        if isinstance(obs, dict)
+        and obs["kind"] == "shift"
+        and obs["entity"] == slot
+        and obs["release"] < t
+    ]
+    if shifts:
+        latest = max(obs["release"] for obs in shifts)
+        values = {obs["value"] for obs in shifts if obs["release"] == latest}
+        if len(values) != 1 or shift:
+            raise ValueError("Resolve conflicting capacity evidence")
+        cap = values.pop()
     return dict(
         slot=slot,
         role=actor.get("role", "owner"),

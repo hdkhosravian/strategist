@@ -328,3 +328,74 @@ class Scenario(unittest.TestCase):
         self.assertEqual(
             [compare["by_action"][a]["worst_regret"] for a in ("hold", "cut")], [40, 200]
         )
+
+    def test_restore_cannot_revive_run_after_new_constraint(self):
+        self.prepare()
+        self.send("run", if_turn=0)
+        path = self.home / "private/council.sqlite3"
+        backup = shutil.copyfile(path, self.home / "backup")
+        self.call(
+            op="record",
+            case_id=self.case,
+            kind="constraint",
+            mechanism="hours",
+            body="PRIVATE",
+            source="owner",
+            if_version=1,
+            save_local=True,
+        )
+        shutil.copyfile(backup, path)
+        with self.assertRaises(ValueError):
+            self.send("replay")
+
+    def test_released_shift_affects_next_turn_only(self):
+        for action, args in (
+            ("register", dict(origin="observed", parents=[])),
+            (
+                "admit",
+                dict(body="۸۰", kind="observation", mechanism="scenario", confirm="admit-local"),
+            ),
+        ):
+            info = self.call(
+                op="lineage",
+                case_id=self.case,
+                action=action,
+                if_version=self.version,
+                source_id="confirmation",
+                save_local=True,
+                **args,
+            )
+            self.version = info["version"]
+        self.plan["signals"] = [
+            dict(
+                source_id="confirmation",
+                origin="factory",
+                entity="p1",
+                verified=True,
+                event=at(1),
+                known=at(1),
+                visibility="private",
+                slots=["p1"],
+                kind="shift",
+                locator="q2",
+                release=2,
+            )
+        ]
+        self.plan["worlds"]["control"]["market"]["actors"]["p1"]["capacity"] = 20
+        self.prepare()
+        turns = self.send("run", if_turn=0)["paths"]["control"]["hold"]["turns"]
+        self.assertEqual([x["views"]["p1"]["capacity"] for x in turns], [20, 20, 80, 80])
+        self.assertNotIn("s0", turns[0]["views"]["p1"]["observations"])
+        self.assertNotIn("s0", turns[2]["views"]["p2"]["observations"])
+        self.plan["signals"][0]["known"] = at(2)
+        with self.assertRaises(ValueError):
+            self.prepare()
+
+    def test_invalid_claim_and_early_copy(self):
+        self.prepare()
+        packets = self.send("inspect")["packets"]
+        for change in (dict(action="copy"), dict(quantity=9999), dict(turn=-1)):
+            replaced = deepcopy(packets)
+            replaced[0]["move"].update(change)
+            self.assertTrue(self.send("simulate_step", if_turn=0, packets=replaced)["rejected"])
+        self.assertEqual(self.send("inspect")["turn"], 0)

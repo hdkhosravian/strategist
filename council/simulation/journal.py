@@ -124,6 +124,15 @@ def _close(db, row, now, reason):
     revocations.remember(db, "scenario-fence", row["case_id"], row["id"], now, row["version"])
 
 
+def invalidate(db, case_id, now):
+    # New observations and constraints need not have their own withdrawal marker.
+    rows = db.execute(
+        "SELECT * FROM scenarios WHERE case_id=? AND closed IS NULL", (case_id,)
+    ).fetchall()
+    for row in rows:
+        _close(db, row, now, "case_changed")
+
+
 def handle(store, case, now, *, action, if_version, plan, **args):
     try:
         if len(canonical([plan, args])) > 512000:

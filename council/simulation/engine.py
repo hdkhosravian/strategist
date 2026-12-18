@@ -66,7 +66,12 @@ def signals(plan, dates, notes):
         *[set(w["market"]["actors"]) | {"p0"} for w in plan["worlds"].values()]
     )
     for s in plan["signals"]:
-        fields(s, "source_id origin entity verified event known visibility slots kind locator")
+        fields(
+            s,
+            "source_id origin entity verified event known visibility slots kind locator",
+            "release authority goods port",
+        )
+        release = count(s.get("release", 1), 1, len(dates))
         audience = s["slots"]
         origin = key(s["origin"], "origin")
         note = notes.get(s["source_id"])
@@ -98,11 +103,23 @@ def signals(plan, dates, notes):
             raise ValueError("Collapse duplicate origins first")
         seen.add(tag)
         audit.append(dict(s, locator=locator, version=note["version"]))
-        for t in range(1, len(dates) + 1):
+        if s["kind"] == "exception":
+            for label in ("authority", "goods", "port"):
+                key(s[label], label)
+            if value not in (0, 1):
+                raise ValueError("Confirm exemption scope")
+        for t in range(release, len(dates) + 1):
             for slot in audience:
                 view = packets[t, slot]
                 view["s" + str(len(view))] = dict(
-                    kind=s["kind"], entity=s["entity"], at=event, value=value
+                    kind=s["kind"],
+                    entity=s["entity"],
+                    at=event,
+                    value=value,
+                    release=release,
+                    scope=[s[label] for label in ("authority", "goods", "port")]
+                    if s["kind"] == "exception"
+                    else None,
                 )
     return packets, audit
 
@@ -125,11 +142,27 @@ def branch(plan, world, opt, dates, views, rules):
     blocked = {i for i, d in enumerate(dates, 1) if lost and lost <= d < ready}
     lots, arrivals = [], defaultdict(int)
     if "notice" in world:
-        for lot in customs(world["notice"], world["lots"]):
+        notice = world["notice"]
+        originals = {r["id"]: r for r in world["lots"]}
+        for lot in customs(notice, world["lots"]):
             if lot["at"] <= timestamp(plan["cutoff"]):
                 raise ValueError("Use opening stock for prior transactions")
             if lot["at"] > dates[-1]:
                 continue
+            # An owner-visible exception affects only transactions still ahead at disclosure.
+            exceptions = {
+                s["value"]
+                for s in views.get((horizon, "p0"), {}).values()
+                if s["kind"] == "exception"
+                and s["scope"] == [notice["authority"], lot["goods"], lot["port"]]
+                and dates[s["release"] - 1] <= lot["at"]
+            }
+            if len(exceptions) > 1:
+                lot["state"] = "unknown"
+            elif exceptions:
+                lot = customs(
+                    dict(notice, exempt_cleared=bool(exceptions.pop())), [originals[lot["id"]]]
+                )[0]
             lots.append(lot)
             if lot["state"] not in ("blocked", "unknown"):
                 arrivals[next(i for i, d in enumerate(dates, 1) if d >= lot["at"])] += lot["units"]
