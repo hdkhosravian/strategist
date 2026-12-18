@@ -71,6 +71,10 @@ def _apply(db, event):
         # Restore must invalidate the old approvals even if later evidence was lost.
         db.execute("UPDATE cases SET version=max(version+1,?) WHERE id=?", (event["version"], case))
         return
+    if action == "scenario-fence":
+        if _exists(db, "main", "scenarios"):
+            db.execute("UPDATE scenarios SET closed='stale' WHERE id=? AND case_id=?", (target, case))
+        return
     if action == "board-fence":
         if _exists(db, "main", "boards"):
             db.execute("UPDATE boards SET closed='stale' WHERE id=? AND case_id=?", (target, case))
@@ -142,6 +146,10 @@ def counts(db, case):
     totals = dict(notes=count("SELECT count(*) FROM notes WHERE case_id=?"),
                   revisions=count("""SELECT count(*) FROM revisions r JOIN notes n
                                       ON n.id=r.note_id WHERE n.case_id=?"""))
+    if _exists(db, "main", "scenarios"):
+        totals["scenarios"] = count("SELECT count(*) FROM scenarios WHERE case_id=?")
+        totals["scenario_turns"] = count("""SELECT count(*) FROM scenario_turns t
+                                           JOIN scenarios s ON t.scenario=s.id WHERE s.case_id=?""")
     if _exists(db, "main", "settlement_entries"):
         totals["settlements"] = count("SELECT count(*) FROM settlement_entries WHERE case_id=?")
     if _exists(db, "main", "forecasts"):

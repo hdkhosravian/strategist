@@ -33,6 +33,8 @@ def enabled(db):
 
 def guard_origin(db, alias):
     """Opaque task identifiers are never evidence of a field observation."""
+    if alias.startswith("sim-") and len(alias) in (36, 52):
+        raise ValueError("Scenario capabilities are never field evidence")
     version = db.execute("PRAGMA user_version").fetchone()[0]
     for minimum, table in ((4, "jobs"), (5, "simulation_tasks"), (6, "simulation_attempts"),
                            (7, "board_messages")):

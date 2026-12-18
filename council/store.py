@@ -10,6 +10,7 @@ from uuid import uuid4
 from . import decision, hermes_adapter, jobs, lessons, lineage, outcomes, provider_sim, reader, review_board
 from . import continuity, experience, mandate, panel, revocations, settlement, specialists, wave
 from .recall import focus
+from .simulation import journal as scenarios
 from .policy import key, mechanism as normalize, require_save, text, timestamp
 
 KINDS = {"constraint", "preference", "observation", "belief", "forecast", "dissent",
@@ -42,7 +43,7 @@ SCHEMA = (
 EXTENSIONS = {4: jobs.SCHEMA, 5: provider_sim.SCHEMA, 6: hermes_adapter.SCHEMA,
               7: review_board.SCHEMA, 8: decision.SCHEMA, 9: outcomes.SCHEMA, 10: lineage.SCHEMA,
               11: lessons.SCHEMA, 12: continuity.SCHEMA, 13: mandate.SCHEMA, 14: wave.SCHEMA,
-              15: specialists.SCHEMA, 16: settlement.SCHEMA}
+              15: specialists.SCHEMA, 16: settlement.SCHEMA, 17: scenarios.SCHEMA}
 
 
 def _extend(db, target, create):
@@ -147,7 +148,8 @@ class Ledger:
                     "lineage": self._lineage, "lesson": self._lesson,
                     "continuity": self._continuity, "budget": self._budget, "terms": self._terms,
                     "mandate": self._mandate, "specialist": self._specialist,
-                    "settlement": self._settlement, "experience": self._experience}
+                    "settlement": self._settlement, "experience": self._experience,
+                    "scenario": self._scenario}
         if not isinstance(op, str) or op not in commands:
             raise ValueError("Unknown case operation")
         if (op == "record" and "note_id" in args) or (op == "revise" and not args.get("note_id")):
@@ -172,6 +174,11 @@ class Ledger:
         if isinstance(result, (reader.ClosedRequest, jobs.RefusedJob)):
             raise result
         return result
+
+    def _scenario(self, op, now, *, case_id, action, **args):
+        case = self._case(case_id)
+        _extend(self.db, 17, action == "prepare")
+        return scenarios.handle(self, case, now, action=action, **args)
 
     def _experience(self, op, now, *, case_id, action, **args):
         case = self._case(case_id)

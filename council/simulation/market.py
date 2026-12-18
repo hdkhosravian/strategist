@@ -1,6 +1,6 @@
 """Whole-unit importer clearing and lagged strategic response policies."""
-import re
 
+import re
 
 
 def count(n, low=0, high=10**15):
@@ -12,8 +12,11 @@ def count(n, low=0, high=10**15):
 
 
 def fields(row, required, optional=""):
-    if (not isinstance(row, dict) or not set(required.split()) <= row.keys()
-            or row.keys() - set((required+" "+optional).split())):
+    if (
+        not isinstance(row, dict)
+        or not set(required.split()) <= row.keys()
+        or row.keys() - set((required + " " + optional).split())
+    ):
         raise ValueError("Missing or unexpected scenario fields")
 
 
@@ -26,20 +29,20 @@ def flag(value):
 def allocate(stock, claims, guarantees, policy, priority=None):
     """Serve contractual minima first. Fill ties by stable slot, never arrival order."""
     stock = count(stock)
-    if policy not in ("priority","equal") or guarantees.keys()-claims.keys():
+    if policy not in ("priority", "equal") or guarantees.keys() - claims.keys():
         raise ValueError("Unknown rationing rule or beneficiary")
     order = sorted(claims) if priority is None else priority
-    if not isinstance(order,list) or sorted(order) != sorted(claims):
+    if not isinstance(order, list) or sorted(order) != sorted(claims):
         raise ValueError("Rank each buyer once")
-    result = {k:min(count(claims[k]),count(guarantees.get(k,0))) for k in order}
+    result = {k: min(count(claims[k]), count(guarantees.get(k, 0))) for k in order}
     free = stock - sum(result.values())
     if free < 0:
         raise ValueError("Cannot meet guaranteed demand")
     pending = [k for k in order if claims[k] > result[k]]
     while free and pending:
-        share = free if policy == "priority" else max(1,free // len(pending))
+        share = free if policy == "priority" else max(1, free // len(pending))
         for k in pending:
-            take = min(free,share,claims[k]-result[k])
+            take = min(free, share, claims[k] - result[k])
             result[k] += take
             free -= take
         pending = [k for k in pending if claims[k] > result[k]]
@@ -48,49 +51,66 @@ def allocate(stock, claims, guarantees, policy, priority=None):
 
 def campaign(*, orders, sellers, capacity, cycles, fixed):
     """Backlog costs one seller and halves ranking at the next cycle."""
-    base, sellers, capacity = count(orders),count(sellers),count(capacity)
+    base, sellers, capacity = count(orders), count(sellers), count(capacity)
     flag(fixed)
     history = []
-    backlog, rank = 0,100
-    for t in range(1,count(cycles,1,52)+1):
+    backlog, rank = 0, 100
+    for t in range(1, count(cycles, 1, 52) + 1):
         traffic = base * rank // 100
-        fulfilled = min(backlog+traffic,sellers*capacity)
-        backlog += traffic-fulfilled
+        fulfilled = min(backlog + traffic, sellers * capacity)
+        backlog += traffic - fulfilled
         exits = int(bool(backlog and sellers))
-        history.append(dict(cycle=t,rank=rank,traffic=traffic,orders=traffic,
-                            capacity=sellers*capacity,fulfilled=fulfilled,backlog=backlog,
-                            sellers=sellers,exits=exits))
+        history.append(
+            dict(
+                cycle=t,
+                rank=rank,
+                traffic=traffic,
+                orders=traffic,
+                capacity=sellers * capacity,
+                fulfilled=fulfilled,
+                backlog=backlog,
+                sellers=sellers,
+                exits=exits,
+            )
+        )
         sellers -= exits
-        rank = 100 if fixed or not backlog else max(1,rank//2)
+        rank = 100 if fixed or not backlog else max(1, rank // 2)
     return history
 
 
 def dossier(actor, owner=False):
-    fields(actor,"orders capacity " + ("margin cost" if owner else "role"),
-           "wait " + ("launch partner exclusive churn visible_cut" if owner else
-                      "copy_lag exit shift match demand_if_match"))
-    if not owner and actor["role"] not in ("competitor","buyer","supplier","importer"):
+    fields(
+        actor,
+        "orders capacity " + ("margin cost" if owner else "role"),
+        "wait "
+        + (
+            "launch partner exclusive churn visible_cut"
+            if owner
+            else "copy_lag exit shift match demand_if_match"
+        ),
+    )
+    if not owner and actor["role"] not in ("competitor", "buyer", "supplier", "importer"):
         raise ValueError("Unsupported importer role")
     count(actor["capacity"])
-    flag(actor.get("wait",True))
-    if not isinstance(actor["orders"],list) or not 1 <= len(actor["orders"]) <= 52:
+    flag(actor.get("wait", True))
+    if not isinstance(actor["orders"], list) or not 1 <= len(actor["orders"]) <= 52:
         raise ValueError("Supply dated requests")
     for n in actor["orders"]:
         count(n)
-    for k in ("launch","partner","exclusive","copy_lag","exit"):
+    for k in ("launch", "partner", "exclusive", "copy_lag", "exit"):
         if k in actor:
-            count(actor[k],1,1000)
+            count(actor[k], 1, 1000)
     if owner:
         count(actor["margin"])
         count(actor["cost"])
-        count(actor.get("churn",0))
-        flag(actor.get("visible_cut",False))
+        count(actor.get("churn", 0))
+        flag(actor.get("visible_cut", False))
         if ("exclusive" in actor) != ("partner" in actor):
             raise ValueError("Specify partnership duration")
     else:
         if "shift" in actor:
-            fields(actor["shift"],"confirmed capacity")
-            count(actor["shift"]["confirmed"],1,52)
+            fields(actor["shift"], "confirmed capacity")
+            count(actor["shift"]["confirmed"], 1, 52)
             count(actor["shift"]["capacity"])
         if "match" in actor or "demand_if_match" in actor:
             flag(actor["match"])
@@ -102,112 +122,166 @@ def dossier(actor, owner=False):
 def _view(slot, actor, t, pending, last, signals):
     if len(actor["orders"]) < t:
         raise ValueError("Missing response. Supply zero for no new orders")
-    new = count(actor["orders"][t-1])
-    inactive = t >= count(actor.get("exit",1000))
+    new = count(actor["orders"][t - 1])
+    inactive = t >= count(actor.get("exit", 1000))
     if inactive and new:
         raise ValueError("Order after exit")
     cap = count(actor["capacity"])
     shift = actor.get("shift")
     if shift and t > count(shift["confirmed"]):
         cap = count(shift["capacity"])
-    return dict(slot=slot, role=actor.get("role","owner"), turn=t, capacity=0 if inactive else cap,
-                new=new, backlog=pending, last_fill=last, active=not inactive,
-                observations={k:v for k,v in signals.items()}, wait=actor.get("wait",True))
+    return dict(
+        slot=slot,
+        role=actor.get("role", "owner"),
+        turn=t,
+        capacity=0 if inactive else cap,
+        new=new,
+        backlog=pending,
+        last_fill=last,
+        active=not inactive,
+        observations={k: v for k, v in signals.items()},
+        wait=actor.get("wait", True),
+    )
 
 
 def propose(view):
     """The order policy sees only its local packet. Outstanding orders retain priority."""
-    quantity = min(view["capacity"],view["new"]+view["backlog"])
-    return dict(slot=view["slot"],role=view["role"],turn=view["turn"],quantity=quantity,
-                action="request" if quantity else "hold", alternative="defer",
-                citations=sorted(view["observations"]),policy="fill-to-capacity/1")
+    quantity = min(view["capacity"], view["new"] + view["backlog"])
+    return dict(
+        slot=view["slot"],
+        role=view["role"],
+        turn=view["turn"],
+        quantity=quantity,
+        action="request" if quantity else "hold",
+        alternative="defer",
+        citations=sorted(view["observations"]),
+        policy="fill-to-capacity/1",
+    )
 
 
 def path(world, option, horizon, *, observations=None, blocked=(), extra=None):
     """Rebuild a deterministic prefix from the same opening, including all prior shortages."""
-    fields(world,"stock policy actors","reserved guarantees events priority")
+    fields(world, "stock policy actors", "reserved guarantees events priority")
     actors = world["actors"]
-    if (not isinstance(actors,dict) or len(actors)>15 or
-            any(not re.fullmatch(r"p[1-9][0-9]?",s) for s in actors)):
+    if (
+        not isinstance(actors, dict)
+        or len(actors) > 15
+        or any(not re.fullmatch(r"p[1-9][0-9]?", s) for s in actors)
+    ):
         raise ValueError("Use up to fifteen opaque buyer slots")
-    dossier(option,True)
+    dossier(option, True)
     for a in actors.values():
         dossier(a)
-    agents = {"p0":option, **dict(sorted(actors.items()))}
-    backlog = dict.fromkeys(agents,0)
+    agents = {"p0": option, **dict(sorted(actors.items()))}
+    backlog = dict.fromkeys(agents, 0)
     last = backlog.copy()
-    stock, reserved = count(world["stock"]),count(world.get("reserved",0))
+    stock, reserved = count(world["stock"]), count(world.get("reserved", 0))
     if reserved > stock:
         raise ValueError("Reservations exceed opening stock")
     events = {}
-    for row in world.get("events",[]):
-        fields(row,"turn","arrivals returns loss")
-        turn = count(row["turn"],1,52)
+    for row in world.get("events", []):
+        fields(row, "turn", "arrivals returns loss")
+        turn = count(row["turn"], 1, 52)
         if turn in events:
             raise ValueError("Combine simultaneous importer events once")
         events[turn] = row
-    launch, signed = count(option.get("launch",1000)),count(option.get("partner",1000))+1
+    launch, signed = count(option.get("launch", 1000)), count(option.get("partner", 1000)) + 1
     sold = churn = 0
-    history, exposed, copied = [],[],{}
+    history, exposed, copied = [], [], {}
     contribution = -count(option["cost"])
-    for t in range(1,count(horizon,1,52)+1):
-        event = events.get(t,{})
+    for t in range(1, count(horizon, 1, 52) + 1):
+        event = events.get(t, {})
         opening = stock
-        arrivals = count(event.get("arrivals",0)) + (extra or {}).get(t,0)
-        returns,loss = count(event.get("returns",0)),count(event.get("loss",0))
+        arrivals = count(event.get("arrivals", 0)) + (extra or {}).get(t, 0)
+        returns, loss = count(event.get("returns", 0)), count(event.get("loss", 0))
         if returns > sold:
             raise ValueError("Return exceeds prior deliveries")
         stock += arrivals + returns - loss
         if stock < reserved:
             raise ValueError("Loss would consume restricted stock")
         # A public launch or cut precedes the competing decisions. A signature takes a cycle.
-        exclusive = signed <= t < signed + count(option.get("exclusive",0)) and t not in blocked
-        signals = dict(public_since=launch if launch<=t else None,cut=option.get("visible_cut",False),
-                       exclusive=exclusive)
+        exclusive = signed <= t < signed + count(option.get("exclusive", 0)) and t not in blocked
+        signals = dict(
+            public_since=launch if launch <= t else None,
+            cut=option.get("visible_cut", False),
+            exclusive=exclusive,
+        )
         views = {}
         for slot, agent in agents.items():
-            local = (observations or {}).get((t,slot),{})
-            views[slot] = _view(slot,agent,t,backlog[slot],last[slot],dict(signals,**local))
+            local = (observations or {}).get((t, slot), {})
+            views[slot] = _view(slot, agent, t, backlog[slot], last[slot], dict(signals, **local))
         replies = {}
         demand = views["p0"]["new"]
         for slot, actor in actors.items():
             view = views[slot]
             if not view["active"]:
                 continue
-            if ("copy_lag" in actor and view["observations"]["public_since"] is not None
-                    and t >= launch+count(actor["copy_lag"])):
-                copied.setdefault(slot,t)
-            matched = actor.get("match",False) and view["observations"]["cut"]
+            if (
+                "copy_lag" in actor
+                and view["observations"]["public_since"] is not None
+                and t >= launch + count(actor["copy_lag"])
+            ):
+                copied.setdefault(slot, t)
+            matched = actor.get("match", False) and view["observations"]["cut"]
             if matched:
-                demand = min(demand,count(actor["demand_if_match"]))
-            replies[slot] = dict(copied=slot in copied, matched=matched,policy="visible-response/1")
+                demand = min(demand, count(actor["demand_if_match"]))
+            replies[slot] = dict(
+                copied=slot in copied, matched=matched, policy="visible-response/1"
+            )
         if not exclusive and any(r["copied"] for r in replies.values()):
             exposed.append(t)
-            churn = min(demand,churn+count(option.get("churn",0)))
-        views["p0"]["new"] = max(0,demand-churn)
+            churn = min(demand, churn + count(option.get("churn", 0)))
+        views["p0"]["new"] = max(0, demand - churn)
         # Seal every order before clearing. No order policy receives its peers' packets.
         moves = [propose(view) for view in views.values()]
-        claims = {r["slot"]:r["quantity"] for r in moves}
-        guarantees = world.get("guarantees",{}) if t==1 else {}
-        allocated = allocate(stock-reserved,claims,guarantees,world["policy"],world.get("priority"))
-        held = sum(min(claims[k],count(v)) for k,v in guarantees.items())
-        free = stock-reserved-held
+        claims = {r["slot"]: r["quantity"] for r in moves}
+        guarantees = world.get("guarantees", {}) if t == 1 else {}
+        allocated = allocate(
+            stock - reserved, claims, guarantees, world["policy"], world.get("priority")
+        )
+        held = sum(min(claims[k], count(v)) for k, v in guarantees.items())
+        free = stock - reserved - held
         delivered = sum(allocated.values())
         stock -= delivered
-        sold += delivered-returns
-        if stock < reserved or opening+arrivals+returns-loss != stock+delivered:
+        sold += delivered - returns
+        if stock < reserved or opening + arrivals + returns - loss != stock + delivered:
             raise ValueError("Physical balance failed")
         lost = {}
-        for k,v in views.items():
-            unmet = v["new"]+v["backlog"]-allocated[k]
+        for k, v in views.items():
+            unmet = v["new"] + v["backlog"] - allocated[k]
             backlog[k] = unmet if v["active"] and v["wait"] else 0
-            lost[k] = unmet-backlog[k]
+            lost[k] = unmet - backlog[k]
         last = allocated
-        contribution += allocated["p0"]*count(option["margin"])
-        history.append(dict(turn=t,opening=opening,arrivals=arrivals,returns=returns,loss=loss,
-            reserved=reserved,guaranteed=held,free=free,allocated=allocated,stock=stock,
-            delivered=delivered,backlog=backlog.copy(),lost=lost,views=views,moves=moves,
-            exclusive=exclusive,signed=t>=signed,churn=churn,responses=replies))
-    return dict(turns=history,contribution=contribution,retained=history[-1]["views"]["p0"]["new"],
-                remaining=history[-1]["views"]["p0"]["new"],exposed=exposed,
-                copy_turn=min(copied.values(),default=None),copied=copied)
+        contribution += allocated["p0"] * count(option["margin"])
+        history.append(
+            dict(
+                turn=t,
+                opening=opening,
+                arrivals=arrivals,
+                returns=returns,
+                loss=loss,
+                reserved=reserved,
+                guaranteed=held,
+                free=free,
+                allocated=allocated,
+                stock=stock,
+                delivered=delivered,
+                backlog=backlog.copy(),
+                lost=lost,
+                views=views,
+                moves=moves,
+                exclusive=exclusive,
+                signed=t >= signed,
+                churn=churn,
+                responses=replies,
+            )
+        )
+    return dict(
+        turns=history,
+        contribution=contribution,
+        retained=history[-1]["views"]["p0"]["new"],
+        remaining=history[-1]["views"]["p0"]["new"],
+        exposed=exposed,
+        copy_turn=min(copied.values(), default=None),
+        copied=copied,
+    )
