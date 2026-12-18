@@ -56,6 +56,14 @@ def source_key(case_id, alias):
 
 def _apply(db, event):
     case, target, action = event["case_id"], event["target"], event["action"]
+    if action == "invalidate-improvements":
+        if _exists(db, "main", "improvements"):
+            db.execute("DELETE FROM improvements WHERE case_id=?", (case,))
+        return
+    if action == "improvement-fence":
+        if _exists(db, "main", "improvements"):
+            db.execute("DELETE FROM improvements WHERE identity=?", (target,))
+        return
     if action == "provider-boundary":
         # A recovered rehearsal may have lost usage. Never restart it as free capacity.
         if _exists(db, "main", "simulation_runs"):

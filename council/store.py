@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from . import decision, hermes_adapter, jobs, lessons, lineage, outcomes, provider_sim, reader, review_board
 from . import continuity, experience, mandate, panel, revocations, settlement, specialists, wave
+from . import registry
 from .recall import focus
 from .simulation import journal as scenarios
 from .policy import key, mechanism as normalize, require_save, text, timestamp
@@ -43,7 +44,7 @@ SCHEMA = (
 EXTENSIONS = {4: jobs.SCHEMA, 5: provider_sim.SCHEMA, 6: hermes_adapter.SCHEMA,
               7: review_board.SCHEMA, 8: decision.SCHEMA, 9: outcomes.SCHEMA, 10: lineage.SCHEMA,
               11: lessons.SCHEMA, 12: continuity.SCHEMA, 13: mandate.SCHEMA, 14: wave.SCHEMA,
-              15: specialists.SCHEMA, 16: settlement.SCHEMA, 17: scenarios.SCHEMA}
+              15: specialists.SCHEMA, 16: settlement.SCHEMA, 17: scenarios.SCHEMA, 18: registry.SCHEMA}
 
 
 def _extend(db, target, create):
@@ -149,7 +150,7 @@ class Ledger:
                     "continuity": self._continuity, "budget": self._budget, "terms": self._terms,
                     "mandate": self._mandate, "specialist": self._specialist,
                     "settlement": self._settlement, "experience": self._experience,
-                    "scenario": self._scenario}
+                    "scenario": self._scenario, "improvement": self._improvement}
         if not isinstance(op, str) or op not in commands:
             raise ValueError("Unknown case operation")
         if (op == "record" and "note_id" in args) or (op == "revise" and not args.get("note_id")):
@@ -174,6 +175,11 @@ class Ledger:
         if isinstance(result, (reader.ClosedRequest, jobs.RefusedJob)):
             raise result
         return result
+
+    def _improvement(self, op, now, *, case_id, action, **args):
+        case = self._case(case_id)
+        _extend(self.db, 18, action in ("authorize", "diagnose"))
+        return registry.handle(self, case, now, action=action, **args)
 
     def _scenario(self, op, now, *, case_id, action, **args):
         case = self._case(case_id)
@@ -308,6 +314,10 @@ class Ledger:
     def _advance(self, case_id, if_version, now):
         if type(if_version) is not int or self._case(case_id)["version"] != if_version:
             raise ValueError("Stale or invalid version. Read the case and reconcile before retrying.")
+        if self.db.execute("PRAGMA user_version").fetchone()[0] >= 18:
+            removed = self.db.execute("DELETE FROM improvements WHERE case_id=?", (case_id,))
+            if removed.rowcount:
+                revocations.remember(self.db, "invalidate-improvements", case_id, None, now, if_version)
         reader.invalidate(self.db, case_id, if_version, now)
         if self.db.execute("PRAGMA user_version").fetchone()[0] >= 17:
             scenarios.invalidate(self.db, case_id, now)
