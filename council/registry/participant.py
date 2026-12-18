@@ -27,7 +27,20 @@ def restrict():
         raise RuntimeError("Cannot install filter")
 
 
+def schedule(arm, packet):
+    # UTC timestamps are canonicalized before packet release.
+    deadline, available, opening, incoming, due = packet
+    short = opening + incoming < due
+    delayed = opening < due and available > deadline
+    conservative = opening < due and available >= deadline
+    return {"first": short, "second": short or conservative,
+            "both": short or conservative, "dates": delayed,
+            "first_plus_dates": short or delayed}[arm]
+
+
 def decide(arm, packet):
+    if arm.startswith("schedule/"):
+        return schedule(arm.split("/")[1], packet)
     if arm == "baseline":
         # Historical diagnostic only. This deliberately weak rule cannot guide a decision.
         return packet["owner"] + packet["fee"] >= 0 and packet["partner"] >= packet["fee"]

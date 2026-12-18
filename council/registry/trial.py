@@ -37,7 +37,8 @@ def validate(packet):
 
 
 def run(arm, packets):
-    require(arm in RULES)
+    from .warnings import ARMS
+    require(arm in RULES or arm in {"schedule/" + name for name in ARMS})
     with tempfile.TemporaryDirectory() as folder:
         # No evaluator, journal, profile, credentials or other input is staged.
         root = Path(folder) / "council"

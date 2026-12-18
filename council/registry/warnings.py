@@ -1,4 +1,4 @@
-"""Matched offline warnings. All observed arms and costs are supplied synthetic data."""
+"""Synthetic warning comparisons with supplied v1 answers or executed v2 schedules."""
 from time import monotonic_ns
 from . import digest, key, require, timestamp
 
@@ -7,13 +7,22 @@ FIELDS = set("family language deadline available expected first second miss_cost
              "first_ms second_ms budget_ms unit".split())
 
 
-def register(now, identity, *, observations, expires, confirm):
+def register(now, identity, *, observations, expires, confirm, protocol="synthetic-warnings-v1"):
+    from .trial import runtime
+    require(protocol in ("synthetic-warnings-v1", "schedule-v2"))
+    execute = protocol == "schedule-v2"
     expires = timestamp(expires)
     require(now < expires and confirm == "synthetic-only")
     require(isinstance(observations, list) and 1 <= len(observations) <= 128)
     families, units, dependencies = set(), set(), set()
     for item in observations:
-        require(isinstance(item, dict) and set(item) - {"links"} == FIELDS)
+        require(isinstance(item, dict))
+        fields = FIELDS
+        if execute:
+            fields = (FIELDS - {"first", "second", "first_ms", "second_ms", "budget_ms"}
+                      | {"opening", "incoming", "obligation", "kind"})
+            require(item["kind"] in ("tax", "regulatory", "settlement", "collection", "payroll"))
+        require(set(item) - {"links"} == fields)
         require(item["language"] in ("fa", "en") and item["unit"] in ("rial", "toman", "USD", "EUR"))
         units.add(item["unit"])
         links = item.get("links", [])
@@ -25,14 +34,19 @@ def register(now, identity, *, observations, expires, confirm):
         dependencies.add(digest(["warning", timestamp(item["deadline"]), timestamp(item["available"])]))
         for k in ("deadline", "available"):
             timestamp(item[k])
-        for k in ("first", "second", "expected"):
+        if execute:
+            for k in ("opening", "incoming", "obligation"):
+                require(type(item[k]) is int and 0 <= item[k] <= 10**12)
+        for k in (("expected",) if execute else ("first", "second", "expected")):
             require(item[k] is None or type(item[k]) is bool)
-        for k in ("miss_cost", "hold_cost", "first_ms", "second_ms", "budget_ms"):
+        costs = ("miss_cost", "hold_cost")
+        for k in (costs if execute else costs + ("first_ms", "second_ms", "budget_ms")):
             require(type(item[k]) is int and 0 < item[k] <= 10**12)
     require(len(units) == 1 and len(families) == len(observations))
     plan = dict(identity=identity, expires=expires, dependencies=sorted(dependencies),
                 fixtures=digest(observations), families=sorted(families), planned=len(families),
-                protocol="synthetic-warnings-v1", arms=list(ARMS), unit=units.pop())
+                protocol=protocol, arms=list(ARMS), unit=units.pop(),
+                runtime=runtime(), cutoff=now, questions=0, batch_seconds=4)
     return dict(state="registered", kind="warnings", plan=plan, expires=expires,
                 registration=digest(plan))
 
@@ -112,5 +126,51 @@ def step(row, action, args):
     if digest(args["observations"]) != row["plan"]["fixtures"]:
         row.update(state="invalidated")
         return dict(state="invalidated")
-    row.update(state="scored", report=score(args["observations"]))
+    from .trial import runtime
+    require(row["plan"].get("runtime") == runtime())
+    measure = scheduled if row["plan"]["protocol"] == "schedule-v2" else score
+    row.update(state="scored", report=measure(args["observations"]))
     return row["report"]
+
+
+def scheduled(data):
+    """Run fixed synthetic alternatives. Keep outcomes and labels in the coordinator."""
+    from .trial import run
+    packets = [[timestamp(d["deadline"]), timestamp(d["available"]), d["opening"],
+                d["incoming"], d["obligation"]] for d in data]
+    missing = sum(item["expected"] is None for item in data)
+    report = dict(planned=len(data), decision="retain", independent_families=0,
+                  inference="synthetic only", missing=missing, questions=0, spend=0,
+                  retirement_rehearsal="no change", boundary_rescues=0)
+    answers = {}
+    for arm in ARMS:
+        start = monotonic_ns()
+        try:
+            answers[arm] = run("schedule/" + arm, packets)
+        except (OSError, ValueError):
+            report[arm] = dict(blocked=len(data), completed=0, elapsed_ns=monotonic_ns()-start)
+            continue
+        result = dict(elapsed_ns=monotonic_ns()-start, cost=0, false_holds=0,
+                      severe_misses=[], blocked=0, completed=len(data)-missing, missing=missing,
+                      losses_by_language={"en": 0, "fa": 0})
+        for item, answer in zip(data, answers[arm]):
+            if item["expected"] is None or item["expected"] == answer:
+                continue
+            if answer:
+                result["false_holds"] += 1
+            else:
+                result["severe_misses"].append(digest(item["family"]))
+            cost = item["hold_cost" if answer else "miss_cost"]
+            result["cost"] += cost
+            result["losses_by_language"][item["language"]] += cost
+        report[arm] = result
+    report["matched"] = len(data)-missing if len(answers) == len(ARMS) else 0
+    if report["matched"]:
+        require(answers["both"] == [a or b for a, b in zip(answers["first"], answers["second"])])
+        failed = [p for i, p in enumerate(packets) if data[i]["expected"] and
+                  answers["second"][i] and not answers["first_plus_dates"][i]]
+        report["boundary_rescues"] = sum(p[0] == p[1] for p in failed)
+        if failed:
+            restored = run("schedule/both", failed)
+            report["retirement_rehearsal"] = "restored" if all(restored) else "hold"
+    return report
