@@ -274,3 +274,23 @@ with ledger(sys.argv[1], clock=lambda: datetime.fromisoformat('2026-01-02T00:00+
             self.send(action="freeze", fixtures=data, candidate=candidate)
         data[1]["links"] = ["source-b"]
         self.send(action="freeze", fixtures=data, candidate=candidate)
+
+    def test_withdrawal_blocks_other_aliases_even_after_restore(self):
+        from examples.improvement import compare, propose
+        compare(self.send, END)
+        alias = lambda **fields: self.send(ref="alias", **fields)
+        compare(alias, END)
+        shutil.copyfile(self.db, self.home / "prior")
+        self.send(action="withdraw")
+        for restored in (False, True):
+            if restored:
+                shutil.copyfile(self.home / "prior", self.db)
+            with self.assertRaises(ValueError):
+                alias(action="status")
+            with self.assertRaises(ValueError):
+                propose(lambda **kw: self.send(ref="fresh", **kw), END)
+        from unittest.mock import patch
+        with patch("council.registry.trial.run", return_value=[True]) as worker:
+            with self.assertRaises(ValueError):
+                propose(lambda **kw: self.send(ref="retry", **kw), END)
+            worker.assert_not_called()

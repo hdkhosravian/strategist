@@ -66,3 +66,7 @@ Next test the [registered protocol](improvement-trial.md) with a separately auth
 ## Verification record
 
 At the starting checkpoint the standard Python 3.10.22, 3.11.18, 3.12.14 and 3.13.18 interpreters each passed 351 tests with two optional skips. Python 3.14.10 with Hermes v1.0.4 passed 353 with no skips. After integrating the register the pinned audit passed 376 current tests without skips and 20 historical tests. The two optional integrations check Hermes handoff and simulated child results. No paid models or live research were enabled.
+
+### Follow-up audit
+
+[Integrated register](https://github.com/hdkhosravian/strategist/commit/09e9e61) passed 374 tests plus two optional skips per standard interpreter and 376 with Hermes. A subsequent alias test reproduced a second trial retaining a withdrawn result. The repair records protected commitments scoped to this case, retires matching sibling trials and prevents exact reuse under a fresh reference. Undeclared relationships and aliases across cases remain outside this check.

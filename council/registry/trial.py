@@ -80,6 +80,7 @@ def freeze(row, fixtures):
     require(len(languages) == 2)
     return dict(protocol="synthetic-paired-v1", candidate=row["candidate"], runtime=row["runtime"],
                 fixtures=digest(fixtures), families=families, planned=len(fixtures),
+                dependencies=sorted(seen | {digest(name) for name in ancestry}),
                 threshold=1, allowed_losses=0, timeout_seconds=4, model=None, spend=0)
 
 

@@ -89,6 +89,36 @@ def review(row, now, action, args):
     return receipt
 
 
+def dependencies(cid, row):
+    """Only case-salted commitments to normalized fixtures and declared relationships."""
+    plan = row.get("plan", {})
+    keys = set(plan.get("dependencies", ())) | set(plan.get("families", ()))
+    if "example" in row:
+        keys.add(row["example"])
+    return {digest([cid, value]) for value in keys}
+
+
+def retire(db, cid, row, now, version):
+    blocked = dependencies(cid, row)
+    if not blocked:
+        return
+    for target in sorted(blocked):
+        revocations.remember(db, "improvement-withdrawal", cid, target, now, version)
+    records = db.execute("SELECT identity,payload FROM improvements WHERE case_id=?", (cid,))
+    for identity, payload in list(records):
+        if dependencies(cid, json.loads(payload)) & blocked:
+            db.execute("DELETE FROM improvements WHERE identity=?", (identity,))
+            revocations.remember(db, "improvement-fence", cid, identity, now, version)
+
+
+def check_dependencies(db, cid, row):
+    refs = dependencies(cid, row)
+    if refs:
+        retired = db.execute("""SELECT target FROM protection.revocations WHERE case_id=?
+            AND action='improvement-withdrawal'""", (cid,))
+        require(not any(target in refs for target, in retired))
+
+
 def handle(store, case, now, *, action, if_version, ref, save_local, **args):
     try:
         return operate(store, case, now, action, if_version, ref, save_local, args)
@@ -102,6 +132,9 @@ def operate(store, case, now, action, if_version, ref, save_local, args):
     require(type(if_version) is int and if_version == case["version"] and now >= case["created"])
     db, cid = store.db, case["id"]
     identity = digest([cid, key(ref, "ref")])
+    if action in ("diagnose", "decide", "replay"):
+        from .trial import content, validate
+        check_dependencies(db, cid, {"example": content(validate(args["packet"]))})
     record = db.execute("SELECT * FROM improvements WHERE identity=? AND case_id=?",
                         (identity, cid)).fetchone()
     fence = db.execute("""SELECT action FROM protection.revocations WHERE case_id=?
@@ -127,6 +160,8 @@ def operate(store, case, now, action, if_version, ref, save_local, args):
         require(fence and fence[0] == "improvement-fence/" + digest([identity, if_version, row]))
         require(record["version"] == if_version and now >= row["updated"])
         if action in ("cancel", "withdraw") and not args:
+            if action == "withdraw":
+                retire(db, cid, row, now, if_version)
             row = dict(state="revoked", expires=row["expires"], history=[])
             result = dict(result="revoked")
         elif row["state"] == "revoked":
@@ -135,6 +170,7 @@ def operate(store, case, now, action, if_version, ref, save_local, args):
             row = dict(state="expired", expires=row["expires"], history=[])
             result = dict(result="expired")
         elif action == "status" and not args:
+            check_dependencies(db, cid, row)
             return row
         elif row["kind"] == "warnings":
             from .warnings import step
@@ -144,6 +180,7 @@ def operate(store, case, now, action, if_version, ref, save_local, args):
             result = step(row, action, args)
         else:
             result = review(row, now, action, args)
+    check_dependencies(db, cid, row)
     end = timestamp(store.clock().isoformat())
     require(end >= now)
     if end >= row["expires"] and row["state"] != "revoked":

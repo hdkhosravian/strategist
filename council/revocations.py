@@ -56,6 +56,9 @@ def source_key(case_id, alias):
 
 def _apply(db, event):
     case, target, action = event["case_id"], event["target"], event["action"]
+    if action == "improvement-withdrawal":
+        # Separate identity fences remove all matching snapshots during recovery.
+        return
     if action == "invalidate-improvements":
         if _exists(db, "main", "improvements"):
             db.execute("DELETE FROM improvements WHERE case_id=?", (case,))
