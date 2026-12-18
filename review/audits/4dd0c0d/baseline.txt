@@ -1,0 +1,94 @@
+Python 3.10.22
+................................................................................s............................................................................................................................................................s...........................................................................................................................................
+----------------------------------------------------------------------
+Ran 377 tests in 95.261s
+
+OK (skipped=2)
+
+Python 3.11.18
+................................................................................s............................................................................................................................................................s...........................................................................................................................................
+----------------------------------------------------------------------
+Ran 377 tests in 93.312s
+
+OK (skipped=2)
+
+Python 3.12.14
+................................................................................s............................................................................................................................................................s...........................................................................................................................................
+----------------------------------------------------------------------
+Ran 377 tests in 72.440s
+
+OK (skipped=2)
+
+Python 3.13.18
+................................................................................s............................................................................................................................................................s...........................................................................................................................................
+----------------------------------------------------------------------
+Ran 377 tests in 92.535s
+
+OK (skipped=2)
+
+Python 3.14.10
+.........................................................................................................................................................................................................................................................................................................................................................................................
+----------------------------------------------------------------------
+Ran 377 tests in 83.343s
+
+OK
+
++ git status --short --branch
++ git log -8 --oneline --decorate
++ git diff --check
++ python3 -B review/benchmark.py
+  "live_runs": 0
++ python3 -B review/benchmark.py --groups
++ python3 -B -m unittest review.test_phase1 review.test_ledger review.test_lineage review.test_brief review.test_handoff
+Ran 63 tests in 14.476s
+OK (skipped=1)
++ python3 -B -m unittest review.test_transfer review.test_phase3 review.test_phase4 review.test_settlement
+Ran 12 tests in 2.317s
+OK
++ python3 -B -m unittest review.test_market review.test_finance review.test_customers review.test_scenario review.test_phase5 review.test_simulation_trial
+Ran 37 tests in 3.193s
+OK
++ python3 -B -m review.phase2
++ python3 -B -m review.phase3
++ python3 -B -m review.phase4
++ python3 -B -m review.phase5
++ python3 -B -m review.phase6
++ python3 -B -m unittest review.test_registry review.test_phase6
+Ran 22 tests in 2.778s
+OK
++ /workspace/strategist-hermes/.venv/bin/python -B -m review.phase0
+Ran 20 tests in 0.038s
+OK
+Ran 377 tests in 38.464s
+OK
+  "references": 7,
+  "replay_branches": 32,
+    "unrun": 100,
+  "live_runs": 0
++ for file in examples/*.py
++ python3 -B examples/board_review.py
++ for file in examples/*.py
++ python3 -B examples/forecast_review.py
++ for file in examples/*.py
++ python3 -B examples/improvement.py
++ for file in examples/*.py
++ python3 -B examples/lineage_review.py
++ for file in examples/*.py
++ python3 -B examples/local_case.py
++ for file in examples/*.py
++ python3 -B examples/provider_recovery.py
++ for file in examples/*.py
++ python3 -B examples/scenario.py
++ for file in examples/*.py
++ python3 -B examples/worker_recovery.py
++ node --test review/companion.test.mjs
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 144.097872
++ python3 -B review/browser_fixture.py /usr/bin/chromium
+Passed S082–S085 manual search, denial, takeover, expiry, blocked action, Persian selection, form exclusion, changed text, acceptance and RTL pagination.

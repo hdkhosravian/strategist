@@ -1,0 +1,39 @@
+A01 {"baseline_known": false, "complete": true, "config": "unknown-baseline"}
+A02 {"after_rollback": 1, "before": 1, "expired": 0}
+A03 {"original_time": "2026-12-02T00:00:00.000000+00:00", "visible": ["twenty"]}
+A04 {"after": 0, "before": 1, "state": "inapplicable"}
+A05 {"historical_eligible": 1, "occurred": true, "state": "withdrawn"}
+A06 {"choices": ["cut"], "delivered": 0, "lost": 396, "retained": 99}
+A07 {"backlog_payoff_choice": [[187, 1200, ["hold"]], [0, 1200, ["hold"]]]}
+A08 {"contribution": 80, "deliveries": 10, "returns": 5, "stock": 5}
+A09 {"now": "2026-01-01T00:00Z", "occurred": "2026-02-01T00:00Z", "result": "notice"}
+A10 {"conflict_retained": false, "history": ["2026-01-01T00:00:00.000000+00:00", "check", "authorized"], "result": "conflict"}
+A11 {"remaining": 345600.0}
+A12 {"sibling": {"state": "pilot"}}
+A13 {"relabelled_completed": 3}
+A14 {"labels_visible": true, "mapped": true, "state": "grading"}
+A15 {"audit": {"missing": [false, false, true, true], "pattern": "procedure-associated", "state": "rolled-back"}, "routing": {"arm": "participation", "suspended": true}}
+A16 {"events": [["2026-12-01T00:00:00.000000+00:00", "queued"], ["2026-12-01T00:00:30.000000+00:00", "leased"], ["2026-12-01T00:00:10.000000+00:00", "dispatching"], ["2026-12-01T00:00:10.000000+00:00", "completed"]], "state": "completed"}
+A17 {"pilot": {"state": "pilot"}, "weekly": "rejected"}
+A18 {"mock_submissions_after_delete": 1}
+A19 {"grade": "pass"}
+A20 {"invalidated": {"2": ["bad"]}, "matched": 3}
+A21 {"known_before_publication": 1}
+A22 {"clear": true, "conflicts": []}
+A23 {"gap": 0, "same_declared_terms_distinct_ids_closing": 0}
+A24 {"expected": false, "same_rule": true}
+A25 {"other_authority_same_scope": "notice"}
+A26 {"after_cancel_then_withdraw": "shadow"}
+A27 {"identical_registration": true}
+A28 {"indifferent": true, "status": "eligible"}
+A29 {"families": {"bank": ["a"], "second": ["b"]}, "sensitive_to": []}
+A30 {"block": "test_cost_exceeds_limit", "full": {"action": "abstain", "value": "0"}, "summary": {"advantage": null, "choice": "now", "unit": "تومان"}}
+A31 {"independent_families": 2, "matched": 0}
+A32 {"sibling": "shadow"}
+A33 {"registered": 4}
+A34 {"case_variant": "notice", "first": "notice"}
+A35 {"invalid_action": {"result": "expired"}}
+A36 {"same_root_received": 2}
+A37 {"outside_tested_currencies": "participation"}
+A38 {"after_expiry": {"result": "expired"}}
+A39 {"censored": 1, "eligible": 0, "total": 1}
