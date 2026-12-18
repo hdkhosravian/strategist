@@ -25,3 +25,7 @@ For each possible counterpart type, estimate which package they would prefer **a
 Consider effort, delay, quality, reporting, renegotiation, enforcement cost and the temptation to bypass a partner. Identify who verifies performance and who gains from a disputed measure. Repeat the analysis with one plausible measurement error or weak enforcement. For repeated dealings compare the one-time benefit of deviation to the credible future value at risk, taking into account observability and the likelihood of another transaction.
 
 When a negotiation is imminent, give the owner an opening question, two exchangeable terms, one red line and a response to the strongest counteroffer. Provide culturally appropriate wording in the owner's language. Label simulated counterpart responses explicitly and do not send anything.
+
+## Interpret an owner-provided scenario
+
+Ask what the counterpart could see when they acted. Keep a private forecast, another party's margin, a later notice and other simultaneous proposals out of the participant view. Test at least one incentive or resource constraint that prevents a response. Compare the first feasible imitation date with the signing delay and protection expiry. Report the action that reverses, the evidence needed to distinguish the types and the feasible fallback. Never present a hypothetical move as testimony, an analyst objection or a field observation.

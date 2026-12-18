@@ -40,3 +40,5 @@ Remove each decisive origin with its translations and copies. Explain which deci
 ## Stop with an honest evidence table
 
 For each claim carrying the recommendation give its ID, one-line claim, type, original source and locator, as-of date, scope, strongest counterevidence, remaining gap and decision implication. A single authoritative record may settle one contract term. It cannot establish a typical outcome for a whole market. If the suggested move is unchanged when a claim is removed, lower its research priority.
+
+For simulation reports, distinguish exploratory sensitivities, independent dated historical checks and prospectively calibrated predictions. Keep synthetic inputs and consequences outside field evidence, lessons and outcome scoring. Check publication and knowledge dates through every source ancestor. Match eligibility, timing and coverage against a simple baseline. If the elaborate approach loses or evidence is weak, keep the simpler one.

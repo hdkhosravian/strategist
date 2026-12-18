@@ -18,6 +18,8 @@ The design must support discovery before a specific choice exists. Start with a 
 
 [Phase 4](phase-4.md) adds the local review loop, matched coverage and abstention reporting, evidence withdrawal, dated settlement review and transfer comparisons under [ADR 0009](adr/0009-experience.md). It leaves prospective acceptance open. Synthetic checks can detect a harmful decision without establishing a behavioral improvement.
 
+[Phase 5](phase-5.md) integrates PR 09 through the case command and [local scenario package](../council/simulation/). The [operator guide](simulation.md) and [ADR 0010](adr/0010-simulation.md) cover bounded actor views, declared market rules, deterministic replay and recovery. The [chronological test](simulation-trial.md) measures a loss on synthetic histories. Genuine historical comparison remains open. PR 10 has not started.
+
 Before resuming, follow [the recovery prompt](continue.md) and check the remote branches for newer revisions. The [engineering plan](plan/Strategist-Plan.md) describes the target. Its coverage labels refer to the original baseline.
 
 | Revision | Observed behavior | Boundary |

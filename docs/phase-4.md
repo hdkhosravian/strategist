@@ -77,3 +77,8 @@ For the next test, freeze the [trial registry](experience-trial.md) independentl
 **S030 recovery follow-up.** The [lineage regressions](../review/test_lineage.py) restore snapshots before registration and before admission. Reusing an erased synthetic root or descendant as observed evidence, a manual record or a [forecast source](../review/test_outcomes.py) is refused. A fresh identifier and the same alias in an independent case remain available. [ADR 0009](adr/0009-experience.md) explains the protection history required. Undeclared copying and historical deletions without markers remain unverifiable.
 
 **S029 follow-up.** The [trial protocol](experience-trial.md) now defines a pinned case registry and simultaneous lower confidence bounds. The scorer reports the numerical criteria separately from permission to release. Independent adjudication and new families are still required. The [preceding runtime checkpoint](https://github.com/hdkhosravian/strategist/commit/bf681bc3bb7dd73146d3c9565232c6e6358a483d) passed 311 tests with pinned Hermes and 309 with two optional skips on each other supported interpreter. Both migration replays, the six examples and the controlled browser checks passed.
+
+
+## Dependency verification before simulation
+
+On 592ff1f, 312 tests passed with pinned Hermes and 310 passed with the two optional skips on each other supported interpreter. This includes the registered transfer checks, recipient suspension, retired aliases and both chronology regressions. [Phase 5](phase-5.md) documents the subsequent quarantine and receipt fixes. The later development authorization did not change this phase's exit decision.

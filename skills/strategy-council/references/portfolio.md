@@ -32,3 +32,5 @@ Give each stage a maximum exposure and a decision date. Record the observable si
 Present the strongest viable combinations briefly. Remove a plan as dominated only if another feasible plan is no worse on every relevant dimension and better on at least one under the stated assumptions. When two remain and the ranking depends on personal values, ask a pairwise question with a real sacrifice. Do not assign arbitrary weights to income, autonomy or family time.
 
 End with **what loses its place** in the calendar or budget, the owner’s next reversible commitment and the condition for refusing expansion.
+
+A marked holding, executable quantity, filled order, receivable and cleared balance are different states. Check the first breach even if later clearing restores the balance. Cross a shared disruption with ordinary demand and supplier alternatives. Remove only the dependency independently verified as protected. A change in one port's implementation cannot establish the rule at another.
