@@ -1,6 +1,7 @@
 """Whole-unit importer clearing and lagged strategic response policies."""
 
 import re
+from ..policy import key
 
 
 def count(n, low=0, high=10**15):
@@ -86,7 +87,7 @@ def dossier(actor, owner=False):
         + (
             "launch partner exclusive churn visible_cut"
             if owner
-            else "copy_lag exit shift match demand_if_match"
+            else "copy_lag exit shift match demand_if_match profile"
         ),
     )
     if not owner and actor["role"] not in ("competitor", "buyer", "supplier", "importer"):
@@ -108,6 +109,20 @@ def dossier(actor, owner=False):
         if ("exclusive" in actor) != ("partner" in actor):
             raise ValueError("Specify partnership duration")
     else:
+        if "profile" in actor:
+            profile = actor["profile"]
+            fields(
+                profile,
+                "segment objective benefit cost budget obligation alternatives counterevidence refresh",
+            )
+            for field in ("segment", "objective", "refresh"):
+                key(profile[field], field)
+            for field in ("benefit", "cost", "budget", "obligation"):
+                count(profile[field])
+            for field, n in (("alternatives", 2), ("counterevidence", 1)):
+                values = profile[field]
+                if not isinstance(values, list) or len({key(v, field) for v in values}) < n:
+                    raise ValueError("Declare rival policies and contrary evidence")
         if "shift" in actor:
             fields(actor["shift"], "confirmed capacity")
             count(actor["shift"]["confirmed"], 1, 52)
@@ -173,6 +188,37 @@ def propose(view):
     )
 
 
+def response(view, lag, match, profile, funded):
+    """One response program can cover both price matching and later feature imitation."""
+    visible = view["observations"]
+    eligible = (
+        lag is not None
+        and visible["public_since"] is not None
+        and copy_eligible(visible["public_since"], lag, view["turn"])
+    )
+    matched = match and visible["cut"]
+    reply = dict(copied=eligible, matched=matched, policy="visible-response/1")
+    if profile:
+        cost = count(profile["cost"])
+        available = count(profile["budget"]) - count(profile["obligation"])
+        credible = cost <= min(available, count(profile["benefit"]))
+        active = credible and (eligible or matched)
+        reply.update(
+            copied=eligible and credible,
+            matched=matched and credible,
+            spent=cost if active and not funded else 0,
+            reason=(
+                "funded_response"
+                if active
+                else "infeasible_or_unprofitable"
+                if eligible or matched
+                else "wait_for_signal"
+            ),
+            policy="funded-response/1",
+        )
+    return reply
+
+
 def copy_eligible(public_since, lag, now):
     return now >= public_since + count(lag, 1, 1000)
 
@@ -204,6 +250,7 @@ def path(world, option, horizon, *, observations=None, blocked=(), extra=None):
             raise ValueError("Combine simultaneous importer events once")
         events[turn] = row
     launch, signed = count(option.get("launch", 1000)), count(option.get("partner", 1000)) + 1
+    funded = set()
     sold = churn = 0
     history, exposed, copied = [], [], {}
     contribution = -count(option["cost"])
@@ -234,18 +281,20 @@ def path(world, option, horizon, *, observations=None, blocked=(), extra=None):
             view = views[slot]
             if not view["active"]:
                 continue
-            if (
-                "copy_lag" in actor
-                and view["observations"]["public_since"] is not None
-                and copy_eligible(launch, actor["copy_lag"], t)
-            ):
-                copied.setdefault(slot, t)
-            matched = actor.get("match", False) and view["observations"]["cut"]
-            if matched:
-                demand = min(demand, count(actor["demand_if_match"]))
-            replies[slot] = dict(
-                copied=slot in copied, matched=matched, policy="visible-response/1"
+            reply = response(
+                view,
+                actor.get("copy_lag"),
+                actor.get("match", False),
+                actor.get("profile"),
+                slot in funded,
             )
+            if reply["copied"]:
+                copied.setdefault(slot, t)
+            if reply["matched"]:
+                demand = min(demand, count(actor["demand_if_match"]))
+            if reply.get("spent"):
+                funded.add(slot)
+            replies[slot] = reply
         if not exclusive and any(r["copied"] for r in replies.values()):
             exposed.append(t)
             churn = min(demand, churn + count(option.get("churn", 0)))

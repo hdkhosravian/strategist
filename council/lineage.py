@@ -54,7 +54,8 @@ def guard_retired(db, case_id, alias):
 def guard_manual(db, args):
     """Ordinary journal writes cannot replace a tracked source or its support."""
     source = args.get("source")
-    if args.get("kind") in ("observation", "outcome") and isinstance(source, str):
+    if isinstance(source, str) and (args.get("kind") in ("observation", "outcome")
+                                   or source.strip().startswith("sim-")):
         guard_origin(db, source.strip())
     if not isinstance(source, str):
         raise ValueError("Expected a text source")

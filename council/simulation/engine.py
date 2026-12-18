@@ -51,6 +51,11 @@ def validate(plan):
         fields(world, "market cash", "notice lots platform")
         if ("notice" in world) != ("lots" in world):
             raise ValueError("Declare the shipment regime")
+        if any(
+            f["kind"] in ("payment", "replacement") and timestamp(f["at"]) > dates[-1]
+            for f in world["cash"]["flows"]
+        ):
+            raise ValueError("Extend horizon through every declared liability")
         market = world["market"]
         if any(len(a["orders"]) != len(dates) for a in market["actors"].values()) or any(
             count(e["turn"]) > len(dates) for e in market.get("events", [])
@@ -176,14 +181,8 @@ def branch(plan, world, opt, dates, views, rules):
         issues.append("cash_floor")
     if finance["unknown"] or any(lot["state"] == "unknown" for lot in lots):
         issues.append("verify_implementation")
-    if min(
-        [-count(opt["cost"])]
-        + [
-            sum(r["allocated"]["p0"] for r in result["turns"][:i]) * count(opt["margin"])
-            - count(opt["cost"])
-            for i in range(1, horizon + 1)
-        ]
-    ) < -count(plan["loss_limit"]):
+    # Margins are nonnegative. Before dispatch the full fixed cost is exposed.
+    if count(opt["cost"]) > count(plan["loss_limit"]):
         issues.append("loss_limit")
     payoff = {
         "contribution": result["contribution"],

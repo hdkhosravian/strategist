@@ -106,3 +106,47 @@ class Market(unittest.TestCase):
                 path(market(events=[event]), option(), 2)
         with self.assertRaises(ValueError):
             path(market(actors={"p1": actor(exit=2)}), option(), 2)
+
+    def test_incentive_and_exclusive_term(self):
+        def replay(cost):
+            private = dict(
+                segment="retail",
+                objective="defend",
+                benefit=8,
+                cost=cost,
+                budget=10,
+                obligation=1,
+                alternatives=["defer", "match"],
+                counterevidence=["thin-margin"],
+                refresh="next-delivery",
+            )
+            rival = actor(0, copy_lag=1, match=True, demand_if_match=15, profile=private)
+            return path(
+                market(stock=900, actors={"p1": rival}),
+                option(launch=1, partner=1, exclusive=1, churn=4, visible_cut=True),
+                4,
+            )
+
+        costly, cheap = replay(9), replay(7)
+        self.assertIsNone(costly["copy_turn"])
+        self.assertEqual(cheap["exposed"], [3, 4])
+        self.assertEqual(cheap["remaining"], 7)
+        self.assertEqual(cheap["turns"][0]["views"]["p1"]["new"], 0)
+        self.assertNotIn("thin-margin", str(cheap["turns"][0]["views"]["p0"]))
+        self.assertEqual(cheap["turns"][0]["responses"]["p1"]["reason"], "funded_response")
+        self.assertEqual(cheap["turns"][0]["responses"]["p1"]["spent"], 7)
+        self.assertEqual(cheap["turns"][1]["responses"]["p1"]["spent"], 0)
+
+    def test_supply_property_sweep(self):
+        for supply in range(25):
+            for minimum in range(5):
+                for policy in ("equal", "priority"):
+                    claims = {"a": 8, "b": 12, "c": 1}
+                    if supply < minimum:
+                        with self.assertRaises(ValueError):
+                            allocate(supply, claims, {"a": minimum}, policy)
+                        continue
+                    values = allocate(supply, claims, {"a": minimum}, policy, ["b", "a", "c"])
+                    self.assertEqual(sum(values.values()), min(supply, 21))
+                    self.assertGreaterEqual(values["a"], minimum)
+                    self.assertTrue(all(0 <= v <= claims[k] for k, v in values.items()))

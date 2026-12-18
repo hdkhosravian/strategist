@@ -399,3 +399,48 @@ class Scenario(unittest.TestCase):
             replaced[0]["move"].update(change)
             self.assertTrue(self.send("simulate_step", if_turn=0, packets=replaced)["rejected"])
         self.assertEqual(self.send("inspect")["turn"], 0)
+
+    def test_handles_cannot_support_recall_or_field_forecast(self):
+        self.prepare()
+        packet = self.send("inspect")["packets"][0]
+        for alias in (self.ref, packet["token"]):
+            with self.assertRaises(ValueError):
+                self.call(
+                    op="record",
+                    case_id=self.case,
+                    kind="recommendation",
+                    body="PRIVATE",
+                    mechanism="price",
+                    if_version=1,
+                    save_local=True,
+                    source=alias,
+                )
+            with self.assertRaises(ValueError):
+                self.call(
+                    op="forecast",
+                    case_id=self.case,
+                    action="freeze",
+                    if_version=1,
+                    save_local=True,
+                    population="customers",
+                    rule="paid",
+                    origin="observed",
+                    cohort="sale",
+                    events=[
+                        dict(
+                            event="a",
+                            condition="sell",
+                            source=alias,
+                            due_at=at(10),
+                            probability="0.5",
+                        )
+                    ],
+                )
+        self.assertEqual(self.call(op="recall", case_id=self.case)["notes"], [])
+
+    def test_zero_debt_floor_and_deadline(self):
+        self.plan["worlds"]["control"]["cash"] = book(
+            flows=[dict(id="pay", kind="payment", at=at(13), amount=500)]
+        )
+        with self.assertRaises(ValueError):
+            self.prepare()
