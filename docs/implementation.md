@@ -290,3 +290,7 @@ For verifiable binary forecasts freeze the probability p, decision assumed, as-o
 ### Cross-phase audit corrections
 
 The transfer evaluator reports the former 3 and 30 label counts as declared families. Both tests now also require zero verified independent families. Bounds and numeric targets remain conditional calculations under the historical registration. The simulation evaluator keeps `invalidated` as a legacy alias of pre-exposure document purges. Use `purged` for these, and `exposed` for launch IDs discovered contaminated after release. The latter invalidate the comparison. Per-arm assessed counts and a one-unit abstention sensitivity supplement the original matched-set scores. The rating reader rejects fields outside the frozen rubric. Public inputs and later variants remain exposed.
+
+## Cross-phase repair checkpoint
+
+[ADR 0012](adr/0012-repair.md) records the current clock, dispatch, recovery, release and rollback boundaries. The [repair ledger](../review/repairs/ledger.csv) and [reproduction record](../review/repairs/README.md) supplement the historical registers. The [current gate decisions](phase-6.md#post-audit-decisions) leave all independent acceptance work open. No real-world monitoring or deployment follows from these changes.

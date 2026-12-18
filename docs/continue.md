@@ -80,3 +80,9 @@ Keep progress updates brief. Record the branch, base and verified commit links, 
 ## Phase 6 continuation
 
 Read [the evidence register](phase-6.md), [ADR 0011](adr/0011-improvement.md), [operations](improvement.md) and [evaluation protocol](improvement-trial.md). Inspect council/registry and the protected restore tests. Run `python3 -B -m review.phase6` from the repository root with the trusted 71119a4 object available. Run `python3 -B examples/improvement.py` in addition to the earlier checks. Preserve the latest protection file. Keep all earlier empirical gates open. No production release or subsequent phase is authorized.
+
+## Post-audit handoff
+
+Begin with [the repair record](../review/repairs/README.md), [issue ledger](../review/repairs/ledger.csv) and [ADR 0012](adr/0012-repair.md). Use a clean, trusted Linux checkout with full history, libseccomp.so.2, Node, Chromium, Playwright and the pinned editable Hermes checkout. Set PYTHON310, PYTHON311, PYTHON312, PYTHON313, HERMES_PYTHON and CHROMIUM to the corresponding absolute executable paths. Use Bash to run `bash review/verify_offline.sh`. This includes the same-schema 4dd0c0d checkpoint and all eight examples. The runner never pushes. The Chromium fixture uses a simulated extension interface. Never substitute a personal device. Compare the printed SHA and tree with freshly fetched main. Preserve historical evaluation files exactly.
+
+The next acceptance test requires separate consent, an external custodian, genuinely unseen bilingual families, a predeclared loss function, two conflict-checked blind reviewers, a separate adjudicator and release authority. Before unsealing outcomes, test a hidden translation link, an off-scope unit, reviewer impersonation and a withheld critical failure. Require retirement of every exposed relative, denial of privilege escalation and zero override of a critical veto. No live execution is authorized here.

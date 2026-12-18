@@ -56,3 +56,5 @@ At resumption, recheck permissions, dates and the one assumption most likely to 
 Check current authority, source, purpose and decision window before a manual review. Give the actual remaining time. After lock, discuss remedies only within a valid grant. A local receipt cannot establish external delivery. Treat outages as unknown and collapse translations to the original notice. Do not start monitoring.
 
 در بازبینی دیرهنگام، زمان واقعی باقی‌مانده را بگو. پس از پایان مهلت فقط راه جبران را در محدوده مجوز بررسی کن. قطع دسترسی نشانه نبود رویداد نیست.
+
+A local presentation receipt records a review opportunity. Confirm acknowledgement separately. After an outage report actual time left and switch to remedy review once the lock passes. Do not infer stability from silence. Recheck source scope and expiry before each use. Never retry a handoff whose delivery remains uncertain.

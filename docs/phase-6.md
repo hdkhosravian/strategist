@@ -70,3 +70,39 @@ At the starting checkpoint the standard Python 3.10.22, 3.11.18, 3.12.14 and 3.1
 ### Follow-up audit
 
 [Integrated register](https://github.com/hdkhosravian/strategist/commit/09e9e61) passed 374 tests plus two optional skips per standard interpreter and 376 with Hermes. A subsequent alias test reproduced a second trial retaining a withdrawn result. The repair records protected commitments scoped to this case, retires matching sibling trials and prevents exact reuse under a fresh reference. Undeclared relationships and aliases across cases remain outside this check.
+
+## Post-audit decisions
+
+The preceding rows are historical. The current [repair trail](../review/repairs/README.md) records commits, results and limits. [The evaluator ledger](../review/repairs/ledger.csv) relates each original requirement to the implementation and remaining acceptance check. See [ADR 0012](adr/0012-repair.md), [operations](improvement.md), [evaluation](improvement-trial.md) and [verification](continue.md#post-audit-handoff). No operational approval follows.
+
+| Gate | Decision | Current evidence |
+|---|---|---|
+| A · useful skill patch | Partial | A deterministic strict-surplus check distinguishes indifference from firm acceptance. In the changed four-packet comparison it removes one weak-acceptance error, ties three and agrees with a simpler check. The earlier two wins and two ties were against a deliberately weak diagnostic. Neither comparison establishes behavioral improvement. |
+| B · rejection | Locally verified with limits | An empty permission list and a fixed parent-to-patch mapping are mandatory. Browser, credential or write requests fail before release. Unprivileged review capabilities cannot approve. |
+| C · rollback | Partial | Synthetic case-level pins, English control, adverse Persian quote omission, suspension, diagnostic replay, two reopens across interrupted release and repeated rollback work locally. No installed model package was deployed. Runtime mismatch stops use and a known defective parent holds. |
+| D · expiring authorized review | Locally verified with limits | A five-day reminder presented two days before lock reports 172800 seconds in both languages. Outage, duplicate checks, acknowledgement, expiry during publication, cancellation and protected restore are covered. External delivery remains unverified. |
+
+| Original story | Current check and unresolved limit |
+|---|---|
+| S020 | A missed check stays unknown. Recovery gives one local receipt with current time remaining. After lock, review remedies only. There is no background scheduler. |
+| S046 | In a five-row synthetic comparison, four matched and one lacked an outcome. Avoiding one miss at the cost of three false holds raises assigned loss from 40 to 75. Reject a sensitivity-only argument. Actual payroll stakes and human costs are unknown. |
+| S047 | Test both transfer directions, positive and negative outside options, ties and changed terms. Restrict the pilot to tested language, unit and direction triples. No cross-currency or effort inference. |
+| S048 | An exact contrary term and a hold are required in four crossed configurations. A new-procedure omission rolls back. The pattern cannot identify a causal provider effect. |
+| S049 | Filtered arithmetic cannot open a synthetic key or socket. The trusted coordinator distributes separate capabilities. Same-owner impersonation remains possible. |
+| S050 | In the changed batch the first, second and first-plus-dates losses are 80, 50 and 40. An equality boundary defeats replacement. Replay through both rules restores the warning. Keep both roles pending independent measurement. |
+| S094 | Ten copies do not reopen the case. A later substantive change does so once. Same-time conflicts survive until resolution. Only declared source, stage and transaction scope are checked. |
+| S099 | Cancelled, edited and expired dependencies remain withdrawable when protected commitments exist. A discovered link retires the connected component in that case. No public family is blind. Unknown aliases need independent provenance. |
+
+### Decisions for earlier phases
+
+| Phase | Current decision |
+|---|---|
+| 0 | Frozen replay verified. The 100 stories have zero completed blind ratings. Keep the generalization gate open. |
+| 1 | Locally verified with limits. Emergency erasure and protected clock checks hold in the tested interleavings. Independent recovery and disclosure assurance remain open. |
+| 2 | Partial. Exact calculations and simulated browser interactions pass. Source authenticity, live permissions, clearing and bilingual comprehension remain unverified. |
+| 3 | Partial. Job chronology, vetoes and deterministic minority checks run. Live independence, route identity, billing and blinded revision benefit remain open. |
+| 4 | Partial. Corrections preserve original coverage. Prospective transfer needs at least 30 complete independent families per language plus all [existing criteria](experience-trial.md). No genuine six-month evidence was collected. |
+| 5 | Failed comparative gate. Three matched launches and one censored. Simulation made two errors versus one for simple, with zero wins, one loss, two ties and interval [-1,1]. Retain simple. Historical contributions 800, 840 and 600, maximum regrets 40 and 200, reversal 1/6 and four gaps of 20 removed by independent cover remain regression controls. |
+| 6 | Open. The synthetic exercise has zero independently verified families. No release to live work. |
+
+For a prospective trial freeze effect, error budget, group definition and cutoffs before enrollment. An illustrative simultaneous half-width of 0.10 calls for 877 independent families per language under the registered assumptions. This is not a universal minimum. The existing Phase 4 and 5 criteria still apply separately. No fresh evidence collection, device, model, external timestamp service or deployment is authorized by this record.

@@ -64,3 +64,5 @@ After a change of objective, retire the old ranking, ask which limits still bind
 Keep a proposed correction separate from active instructions. Compare missed warnings and false holds on matched families. Preserve rare dissent when removing a role would lose a material check. A critical omission stops a pilot. Keep source permissions, routing and approval under owner control. Never treat a procedure as authorization.
 
 حذف یک نقش را با مواردی بسنج که فقط همان نقش خطر را دیده است. نتیجه تمرین ساختگی مجوز تغییر رویه نیست.
+
+Carry an immediate action, abstention or tie and the reason a test is blocked through the final recommendation. Check the current objective and weekly veto before naming a leader. Keep the strongest opposing quotation with its decision consequence in either language. An unavailable or stale source requires a hold. Never use a local rehearsal as independent evidence.

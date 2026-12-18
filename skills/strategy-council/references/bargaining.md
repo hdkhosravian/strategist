@@ -29,3 +29,5 @@ When a negotiation is imminent, give the owner an opening question, two exchange
 ## Interpret an owner-provided scenario
 
 Ask what the counterpart could see when they acted. Keep a private forecast, another party's margin, a later notice and other simultaneous proposals out of the participant view. Test at least one incentive or resource constraint that prevents a response. Compare the first feasible imitation date with the signing delay and protection expiry. Report the action that reverses, the evidence needed to distinguish the types and the feasible fallback. Never present a hypothetical move as testimony, an analyst objection or a field observation.
+
+Distinguish weak participation from a firm agreement. Identify who pays, state a single currency or a verified conversion, and show each party's surplus over its own alternative. An indifferent party may decline. Seek a selection rule before relying on acceptance. Never infer effort from agreement alone.

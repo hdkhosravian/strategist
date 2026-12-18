@@ -2,6 +2,8 @@
 
 A Persian and English strategy adviser for personal and business decisions. The chair questions the premise, checks how competing commitments fit together, investigates who might respond and identifies the evidence that would reverse a recommendation.
 
+The [repair report](review/repairs/README.md) and [issue ledger](review/repairs/ledger.csv) cover the cross-phase audit. Read [current recovery rules](docs/adr/0012-repair.md) before opening an existing journal. Use only a trusted current writer with the latest protection history. All empirical gates remain open. The synthetic participation and warning workers require Linux and libseccomp.so.2.
+
 ## Try the offline decision journal
 
 Read the [Phase 1 recovery instructions](docs/phase-1.md#recovery-and-compatibility) before opening an existing journal. They explain the separate revocation file and schema 12. The [case and recall checklist](docs/phase-1.md) covers scoped disclosure, calendar conflicts, budget corrections and local export receipts.
