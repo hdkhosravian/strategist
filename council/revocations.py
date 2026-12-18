@@ -23,6 +23,12 @@ def recover(db):
     """Run inside the migration write lock, before any reads, including inventory."""
     marked = _exists(db, "main", "privacy_cursor")
     protected = _exists(db, "protection", "revocations")
+    definitions = [" ".join(r[0].split()) for r in db.execute(
+        "SELECT sql FROM protection.sqlite_master WHERE sql IS NOT NULL")]
+    expected = ("CREATE TABLE revocations ( serial INTEGER PRIMARY KEY, token TEXT UNIQUE, "
+                "action TEXT, case_id TEXT, target TEXT, recorded TEXT, version INTEGER)")
+    if definitions != ([expected] if protected else []):
+        raise ValueError("Unexpected protection schema")
     if marked != protected:
         raise ValueError("Missing or mismatched revocation history. Recover the matching files offline.")
     if not marked:
@@ -32,6 +38,12 @@ def recover(db):
             target TEXT, recorded TEXT, version INTEGER)""")
         remember(db, "start", None, None, None, None)
         return
+    stats = db.execute("""SELECT count(*), min(serial), max(serial), count(token), count(action),
+                               sum(action='start'), min(CASE WHEN action='start' THEN serial END)
+                          FROM protection.revocations""").fetchone()
+    if (tuple(stats) != (stats[0], 1, stats[0], stats[0], stats[0], 1, 1)
+            or db.execute("SELECT count(*) FROM privacy_cursor").fetchone()[0] != 1):
+        raise ValueError("Broken revocation sequence")
     cursor = db.execute("""SELECT serial FROM protection.revocations
                            JOIN privacy_cursor USING(token)""").fetchone()
     if not cursor:

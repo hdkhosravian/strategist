@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sqlite3
 import stat
+import time
 from uuid import uuid4
 
 from . import decision, hermes_adapter, jobs, lessons, lineage, outcomes, provider_sim, reader, review_board
@@ -12,7 +13,7 @@ from . import continuity, experience, mandate, panel, revocations, settlement, s
 from . import registry
 from .recall import focus
 from .simulation import journal as scenarios
-from .policy import key, mechanism as normalize, require_save, text, timestamp
+from .policy import bounded, encode_result, key, mechanism as normalize, require_save, text, timestamp
 
 KINDS = {"constraint", "preference", "observation", "belief", "forecast", "dissent",
          "recommendation", "action", "outcome", "lesson", "counterexample"}
@@ -102,9 +103,9 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
             if version in (1, 2, 3, *EXTENSIONS):
                 # user_version is not an application identifier. Only migrate
                 # the original journal definitions, leaving other files alone.
-                tables = db.execute("SELECT sql FROM sqlite_master WHERE type='table'")
+                tables = db.execute("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL")
                 actual = {" ".join(row[0].split()) for row in tables}
-                expected = {" ".join(sql.split()) for sql in SCHEMA if sql.startswith("CREATE TABLE")}
+                expected = {" ".join(sql.split()) for sql in SCHEMA if sql.startswith("CREATE ")}
                 if version >= 2:
                     expected.add(" ".join(reader.SCHEMA.split()))
                 if version >= 3:
@@ -112,8 +113,9 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
                 for number, schema in EXTENSIONS.items():
                     if version >= number:
                         expected.update(" ".join(sql.split()) for sql in schema
-                                        if sql.startswith("CREATE TABLE"))
-                if not expected.issubset(actual):
+                                        if sql.startswith("CREATE "))
+                cursor = "CREATE TABLE privacy_cursor (token TEXT PRIMARY KEY)"
+                if actual - {cursor} != expected:
                     raise ValueError("Refusing to migrate an unrelated or modified database")
             if version in (0, 1):
                 db.execute(reader.SCHEMA)
@@ -123,6 +125,10 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
             elif version not in (3, *EXTENSIONS):
                 raise ValueError("Unsupported ledger schema")
             revocations.recover(db)
+            for schema in ("main", "protection"):
+                if (db.execute(f"PRAGMA {schema}.integrity_check").fetchone()[0] != "ok"
+                        or db.execute(f"PRAGMA {schema}.foreign_key_check").fetchone()):
+                    raise ValueError("Invalid journal integrity or foreign keys")
         yield Ledger(db, clock, Path(home))
 
 
@@ -162,6 +168,7 @@ class Ledger:
     def execute(self, request):
         if not isinstance(request, dict):
             raise ValueError("Expected one JSON request")
+        bounded(request)
         args = request.copy()
         op = args.pop("op", None)
         if op in ("wave", "panel"):
@@ -185,6 +192,7 @@ class Ledger:
             raise ValueError("Use revise with a note_id or record without one")
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
+            began = time.monotonic()
             now = self.observe(op, args.get("action"))
             self.db.execute("SAVEPOINT request")
             try:
@@ -199,9 +207,18 @@ class Ledger:
                     result = jobs.recoverable(self.db, commands[op], op, now, args)
                 else:
                     result = commands[op](op, now, **args)
+                if not isinstance(result, ValueError):
+                    encode_result(result)
+                    if (time.monotonic() - began > 20 and op != "forget" and args.get("action")
+                            not in ("withdraw", "cancel", "revoke", "invalidate", "rollback", "forget")):
+                        raise ValueError("Journal request exceeded the publication deadline")
             except (TypeError, ValueError) as exc:
                 # A refusal rolls back the operation but not the observed clock.
+                latest = self.db.execute("""SELECT recorded FROM protection.revocations
+                    WHERE action='clock' ORDER BY serial DESC LIMIT 1""").fetchone()
                 self.db.execute("ROLLBACK TO request")
+                if latest and latest[0] > now and not self.clock_fault:
+                    revocations.remember(self.db, "clock", None, None, latest[0], None)
                 result = exc if isinstance(exc, ValueError) else ValueError("Missing or unexpected request fields")
             self.db.execute("RELEASE request")
         if isinstance(result, ValueError):

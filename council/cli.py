@@ -18,7 +18,7 @@ from .intake import interview
 from .operations import calendar, capacity, timeline
 from .partnership import partnership
 from .sources import quote_review, report_growth
-from .policy import unique_pairs
+from .policy import bounded, encode_result, unique_pairs
 from .store import ledger
 
 
@@ -54,14 +54,27 @@ def _advise(home, request):
         cid = request["case_id"]
         fields = request.copy()
         fields.pop("case_id")
-        view = store._view("recall", started, case_id=cid, mechanisms=fields.pop("mechanisms", None))
-        current = _bind(home, project(view, **fields))
+        mechanisms = fields.pop("mechanisms", None)
+        view = store._view("recall", started, case_id=cid, mechanisms=mechanisms)
+        selection = project(view, **fields)
+        current = _bind(home, selection)
         if current["digest"] != digest or shutil.which("hermes") != hermes:
             raise ValueError("Selection or route changed before acceptance")
         if db.execute("""SELECT 1 FROM protection.revocations WHERE action='handoff-uncertain'
                          AND case_id=? AND target=?""", (cid, digest)).fetchone():
             raise ValueError("Already accepted. Delivery is uncertain. Do not retry.")
-        revocations.remember(db, "handoff-uncertain", cid, digest, started, current["case_version"])
+        # Sample at the acceptance boundary, after binding and checking replay.
+        # Preserve the high-water mark even if consent expired during preparation.
+        started = store.observe("advise")
+        try:
+            view = store._view("recall", started, case_id=cid, mechanisms=mechanisms)
+            accepted = project(view, **fields)["digest"] == selection["digest"]
+        except ValueError:
+            accepted = False
+        if accepted:
+            revocations.remember(db, "handoff-uncertain", cid, digest, started, current["case_version"])
+    if not accepted:
+        raise ValueError("Selection expired during acceptance")
     result = subprocess.run(command, input=preview["prompt"].encode("utf-8"),
                             cwd=home / "workspace", env=env, check=False)
     if receipt:
@@ -88,7 +101,18 @@ def _preview(home, store, fields):
 
 
 def run(home, stream, *, advise=False):
-    request = json.load(stream, object_pairs_hook=unique_pairs)
+    body = stream.read(1048577)
+    if len(body) > 1048576 or (isinstance(body, str) and len(body.encode()) > 1048576):
+        raise ValueError("Request exceeds one MiB")
+    def integer(value):
+        if len(value) > 65:
+            raise ValueError("Oversized integer")
+        return int(value)
+    try:
+        request = json.loads(body, object_pairs_hook=unique_pairs, parse_int=integer)
+        bounded(request)
+    except RecursionError:
+        raise ValueError("Request nesting too deep") from None
     if not isinstance(request, dict):
         raise ValueError("Provide one JSON object")
     if advise:
@@ -136,5 +160,5 @@ def run(home, stream, *, advise=False):
                     result = store.execute(request)
         except sqlite3.Error as exc:
             raise ValueError("Ledger operation failed. Check the database and retry after reading the case.") from exc
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    print(encode_result(result))
     return 0

@@ -7,6 +7,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import re
+import tempfile
 
 ROOT = Path(__file__).resolve().parent
 SKILL = Path("skills/strategy-council")
@@ -26,10 +28,15 @@ def bundle():
     for name in REFERENCES:
         rel = SKILL / "references" / f"{name}.md"
         sources[rel] = ROOT / rel
+    for path in sources.values():
+        if any(p.is_symlink() for p in (path, *path.parents)) or not path.is_file():
+            raise ValueError("Unsafe bundle source")
     return sources
 
 
 def check_installation(home):
+    if any(p.is_symlink() for p in (home, *home.parents, home / "workspace")):
+        raise ValueError("Linked profile directory")
     if not (home / MARKER).is_file():
         raise ValueError(f"Run init for {home} first.")
     if not (home / "workspace").is_dir():
@@ -37,6 +44,10 @@ def check_installation(home):
     for rel in bundle():
         if not (home / rel).is_file():
             raise ValueError(f"Incomplete installation. Missing {rel} in {home}.")
+
+    status = profile_status(home)
+    if not status["complete"] and (home / MARKER).stat().st_size:
+        raise ValueError("Invalid snapshot manifest. Preserve this home and stage a new one.")
 
 
 def profile_status(home):
@@ -51,8 +62,11 @@ def profile_status(home):
             raise ValueError("Unsafe profile component")
         return path.read_bytes()
 
+    from council.policy import unique_pairs
+    if (home / "workspace").is_symlink():
+        raise ValueError("Linked workspace")
     marker = checked(Path(MARKER))
-    manifest = json.loads(marker) if marker else {}
+    manifest = json.loads(marker, object_pairs_hook=unique_pairs) if marker else {}
     sources = bundle()
     if not isinstance(manifest, dict) or (manifest and (manifest.get("format") != 1
                      or not isinstance(manifest.get("files"), dict))):
@@ -79,10 +93,16 @@ def profile_status(home):
         rows[str(rel)] = state
     extra = sum(1 for path in (home / SKILL).rglob("*")
                 if path.relative_to(home) not in sources and (path.is_symlink() or not path.is_dir()))
-    return dict(files=rows, unexpected_skill_files=extra,
-                complete=marker is not None and (home / "workspace").is_dir()
-                and "missing" not in rows.values(),
-                baseline_known=set(baseline) == set(rows))
+    present = marker is not None and (home / "workspace").is_dir() and "missing" not in rows.values()
+    valid = (manifest.keys() == {"format", "files"} and type(manifest["format"]) is int
+             and set(baseline) == set(rows) and all(isinstance(v, str) and
+             re.fullmatch("[0-9a-f]{64}", v) for v in baseline.values()))
+    current = present and not extra and all(v == "matches" for v in rows.values())
+    trusted = valid and all(baseline[str(k)] == sha256(path.read_bytes()).hexdigest()
+                            for k, path in sources.items())
+    return dict(files=rows, unexpected_skill_files=extra, structurally_present=present,
+                complete=present and valid, manifest_valid=valid, matches_bundle=current,
+                baseline_known=trusted, approved_runtime=False, legacy=marker == b"")
 
 
 def initialize(home):
@@ -95,7 +115,23 @@ def initialize(home):
         raise ValueError(f"{home} already exists. Choose a new directory with --home.")
     # Read the complete bundle before creating anything. Exclude unrelated files.
     contents = {rel: source.read_bytes() for rel, source in bundle().items()}
-    home.mkdir(mode=0o700, parents=True, exist_ok=False)
+    if any(p.is_symlink() for p in (home, *home.parents)):
+        raise ValueError("Linked profile directory")
+    home.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=home.parent, prefix=".council-") as folder:
+        stage = Path(folder) / "snapshot"
+        _install(stage, contents)
+        status = profile_status(stage)
+        if not (status["baseline_known"] and status["matches_bundle"]):
+            raise ValueError("Incomplete staged installation")
+        if home.exists() or home.is_symlink():
+            raise ValueError("Target changed during installation")
+        stage.rename(home)
+    print(f"Installed configuration and strategy-council in {home}")
+
+
+def _install(home, contents):
+    home.mkdir(mode=0o700)
     (home / "workspace").mkdir(mode=0o700)
     for rel, data in contents.items():
         dest = home / rel
@@ -107,7 +143,6 @@ def initialize(home):
     with (home / MARKER).open("x") as stream:
         json.dump(dict(format=1, files=manifest), stream)
     (home / MARKER).chmod(0o600)
-    print(f"Installed configuration and strategy-council in {home}")
 
 
 def main(argv=None):
@@ -121,7 +156,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.web and args.command != "chat":
         parser.error("--web is for chat only")
-    home = args.home.expanduser().resolve()
+    requested = args.home.expanduser().absolute()
+    if any(p.is_symlink() for p in (requested, *requested.parents)):
+        parser.error("Use an unlinked dedicated directory")
+    home = requested.resolve()
     if any(home.is_relative_to(base) for base in (ROOT, (Path.home() / ".hermes").resolve())):
         parser.error("Use a separate home outside the repository and the default Hermes home.")
     if args.command == "profile-status":
@@ -131,6 +169,8 @@ def main(argv=None):
         initialize(home)
         return 0
     check_installation(home)
+    if args.command != "case" and not profile_status(home)["complete"]:
+        raise ValueError("Legacy profile. Stage and verify a new profile before launching Hermes.")
     if args.command in ("case", "advise"):
         from council.cli import run
         return run(home, sys.stdin, advise=args.command == "advise")

@@ -25,7 +25,7 @@ def prepare(j, case, version, plan):
     return dict(args, scenario_id=response["scenario_id"])
 
 
-def extend(j, case, *, interrupt=True):
+def extend(j, case, *, interrupt=True, completed=None):
     # All schema 16 writes use the archived 592ff1f launcher.
     common = dict(case_id=case, save_local=True)
     alias = dict(common, op="lineage", source_id="exception")
@@ -69,6 +69,8 @@ def extend(j, case, *, interrupt=True):
     args = prepare(j, case, 9, example(JAN))
     j.send(**args, action="run", if_turn=0)
     require(j.send(**args, action="replay")["turn"] == 4)
+    if completed is not None:
+        completed.update(args)
     return 9
 
 

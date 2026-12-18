@@ -201,6 +201,8 @@ def operate(store, case, now, action, if_version, ref, save_local, args):
         require(fence and fence[0] == "improvement-fence/" + digest([identity, if_version, row]))
         require(record["version"] == if_version and now >= row["updated"])
         lineage.bind(db, cid, identity, row, now, if_version)
+        if action not in ("cancel", "withdraw", "invalidate", "rollback") and now < row["expires"]:
+            lineage.guard(db, cid, row)
         if action in ("cancel", "withdraw") and not args:
             if action == "withdraw":
                 lineage.retire(db, cid, identity, now, if_version)

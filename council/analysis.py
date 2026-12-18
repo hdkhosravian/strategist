@@ -14,7 +14,7 @@ def _label(value, field):
 
 def _number(value):
     # Preserve the declared decimal exactly. JSON floats are already rounded.
-    if type(value) is int or (isinstance(value, str) and re.fullmatch(r"-?[0-9]+(?:[.][0-9]+)?", value)):
+    if (type(value) is int and value.bit_length() <= 213) or (isinstance(value, str) and len(value) <= 64 and re.fullmatch(r"-?[0-9]+(?:[.][0-9]+)?", value)):
         return Fraction(value)
     raise ValueError("Supply an integer or a quoted decimal")
 

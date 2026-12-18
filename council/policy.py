@@ -54,3 +54,35 @@ def unique_pairs(pairs):
             raise ValueError("Duplicate JSON field")
         result[k] = v
     return result
+
+
+def bounded(request):
+    """Bound even in-process callers before entering a journal transaction."""
+    import math
+    todo, nodes, size = [(request, 0)], 0, 0
+    while todo:
+        value, depth = todo.pop()
+        nodes += 1
+        if depth > 32 or nodes > 100000:
+            raise ValueError("Reduce request depth or size")
+        if isinstance(value, (list, dict)):
+            if len(value) > 8192:
+                raise ValueError("Too many entries")
+            todo.extend((v, depth+1) for v in value)
+            if isinstance(value, dict):
+                todo.extend((v, depth+1) for v in value.values())
+        elif isinstance(value, str):
+            size += len(value.encode())
+            if size > 1048576:
+                raise ValueError("Reduce request size")
+        elif (type(value) is int and value.bit_length() > 213
+              or type(value) is float and not math.isfinite(value)):
+            raise ValueError("Invalid numeric field")
+
+
+def encode_result(value):
+    import json
+    output = json.dumps(value, ensure_ascii=False, allow_nan=False, indent=2)
+    if len(output.encode()) > 16 * 1024 * 1024:
+        raise ValueError("Reduce result size")
+    return output

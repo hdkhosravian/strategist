@@ -253,3 +253,32 @@ class Repair(unittest.TestCase):
             receipt = s.execute(dict(r.common, action="check", available=True))
         self.assertEqual((receipt["result"], receipt["seconds_left"]), ("remedy", 0))
         self.assertLess(receipt["reviewed"], receipt["presented"])
+
+    def test_expiry_during_final_binding(self):
+        from datetime import datetime
+        from council import cli, store
+        r = self.fresh(test_handoff.HandoffTests)
+        bind = cli._bind
+        samples = []
+        def delayed(home, preview):
+            samples.append(1)
+            if len(samples) == 2:
+                s.clock = lambda: datetime.fromisoformat(r.fields["expires_at"])
+            return bind(home, preview)
+        with store.ledger(r.home) as s, patch.object(cli, "_bind", delayed):
+            from contextlib import nullcontext
+            with patch.object(cli, "ledger", return_value=nullcontext(s)), self.assertRaises(ValueError):
+                r.invoke("advise", r.approved)
+            self.assertFalse(s.db.execute("SELECT 1 FROM protection.revocations WHERE action='handoff-uncertain'").fetchone())
+        r.process.assert_not_called()
+
+    def test_mandate_weekly_veto(self):
+        from review.test_mandate import Mandates
+        r = self.fresh(Mandates)
+        r.change("cost")
+        r.call(op="weekly", action="open", case_id=r.ref, if_version=r.version, save_local=True,
+               authority="signed", minutes={"2026-12-07": 840}, limit_minutes=720,
+               confirm="set-weekly-limit")
+        result = r.op("rank", note_ids=r.ids)
+        self.assertEqual(result["leading"], [])
+        self.assertIn("weekly", result["blockers"])

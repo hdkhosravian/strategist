@@ -27,13 +27,19 @@ SCHEMA = (
 POLICY = "local-market/4"
 
 
-def historical_digest(paths):
+def historical_digest(paths, plan):
     """Verify v3 receipt bytes only. Never return the old demand proxy as retention."""
     legacy = {}
     for world, branches in paths.items():
         legacy[world] = {}
         for action, result in branches.items():
             old = dict(result)
+            # v3 serialized the event list in input order. The v4 projection
+            # allocates shared reserves in date order. Never reorder its output.
+            flows = plan["worlds"][world]["cash"]["flows"]
+            order = {f["id"]: i for i, f in enumerate(flows)}
+            events = sorted(result["finance"]["events"], key=lambda e: order[e["id"]])
+            old["finance"] = dict(result["finance"], events=events)
             old.pop("platform_in_payoff")
             old["retained"] = old.pop("final_requested")
             if old["payoff"] is None:
@@ -270,7 +276,7 @@ def _operate(store, case, now, action, version, plan, args):
     pending = []
     for t in range(1, target + 1):
         paths = engine.simulate(plan, dates[:t], views, rules, deadline)
-        receipt = historical_digest(paths) if legacy else digest(paths)
+        receipt = historical_digest(paths, plan) if legacy else digest(paths)
         if t <= current:
             if history[t - 1]["turn"] != t or history[t - 1]["digest"] != receipt:
                 raise ValueError("Cannot reproduce committed transition")

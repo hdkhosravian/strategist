@@ -12,12 +12,14 @@ from review.phase4 import ROOT, JAN, END, Journal, interrupt_upgrade, upgrade, r
 from review.phase5 import extend, prepare
 
 BASE = "71119a438bd78ca4019700786bfddf59063e469f"
+CHECKPOINT = "4dd0c0d0a12cf25845d530645ab69847e9813e07"
 GRANT = dict(action="authorize", kind="deadline", source="port", due=JAN,
              lock="2026-01-06T10:00Z", expires=END, attempts=20, confirm="local-review")
 
 
-def migrate(j, case):
-    version = extend(j, case, interrupt=False)
+def migrate(j, case, checkpoint=False):
+    completed = {}
+    version = extend(j, case, interrupt=False, completed=completed)
     waiting, partial, cancelled = [prepare(j, case, version, example(JAN)) for _ in range(3)]
     packets = j.send(**partial, action="inspect")["packets"]
     j.send(**partial, action="simulate_step", if_turn=0, packets=packets)
@@ -27,16 +29,41 @@ def migrate(j, case):
     j.send(**expiring, action="inspect", reject=True)
     j.now = JAN
     j.check(17)
-    interrupt_upgrade(j, 18)
+    if not checkpoint:
+        interrupt_upgrade(j, 18)
     args = dict(op="improvement", case_id=case, if_version=version, ref="deadline", save_local=True)
     j.send(**args, **GRANT)
+    if checkpoint:
+        j.send(**args, action="check", available=True)
+        j.send(**args, action="ack", receipt=1)
+        aggregate = j.send(op="create", language="en", scope="demo", purpose="sale",
+                           question="Aggregate?", save_local=True)["case_id"]
+        source = dict(op="lineage", case_id=aggregate, save_local=True)
+        j.send(**source, action="register", source_id="root", origin="aggregate", parents=[],
+               if_version=1)
+        j.send(**source, action="register", source_id="linked", origin="derived", parents=["root"],
+               if_version=2)
+        j.check(18)
+        j.path = ROOT
     for _ in range(2):
         j.check(18)
-        require(j.send(**args, action="status")["state"] == "authorized")
+        status = j.send(**args, action="status")
+        if checkpoint:
+            require(status["state"] == "completed" and status["receipts"][0]["acknowledged"])
+            with closing(sqlite3.connect(j.database)) as db:
+                require(db.execute("SELECT state FROM memory_sources WHERE case_id=? AND source_id='linked'",
+                                   (aggregate,)).fetchone() == ("quarantined",))
+            j.send(**source, action="admit", kind="observation", source_id="linked", body="PRIVATE",
+                   mechanism="settlement", if_version=3, confirm="admit-local", reject=True)
+        else:
+            require(status["state"] == "authorized")
+        require(j.send(**completed, action="replay")["turn"] == 4)
         require(j.send(**waiting, action="inspect")["turn"] == 0)
         require(j.send(**partial, action="inspect")["turn"] == 1)
         j.send(**cancelled, action="inspect", reject=True)
         j.send(**expiring, action="inspect", reject=True)
+    if checkpoint:
+        j.send(op="forget", case_id=aggregate, if_version=3, confirm="delete-case")
     return version
 
 
@@ -114,6 +141,11 @@ def main():
         root = Path(folder)
         results = {lang: rehearse(root, lang) for lang in ("en", "fa")}
         results["migration"] = upgrade(root, base=BASE, extension=migrate, target=18)
+        checkpoint = upgrade(root / "schema18", base=CHECKPOINT, target=18,
+                             extension=lambda j, case: migrate(j, case, True))
+        checkpoint.update(schemas=[18, 18], interrupted_migration="not applicable",
+                          receipt="acknowledged", aggregate_child="quarantined")
+        results["compatibility"] = checkpoint
         print(json.dumps(results, ensure_ascii=False, indent=2))
 
 

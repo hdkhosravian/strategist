@@ -141,9 +141,20 @@ def _rank(store, case, now, *, note_ids):
     options, binding = _facts(store, case, now, note_ids)
     def score(item):
         return item["cost_rial"] if row["objective"] == "cost" else -item["retained"]
+    from . import decision
+    blockers = []
+    if decision.protected(store.db, case["id"]) or store.db.execute(
+            "SELECT 1 FROM weekly_limits WHERE case_id=?", (case["id"],)).fetchone():
+        if decision.handle(store.db, case, now, action="status",
+                           if_version=case["version"])["state"] != "within_limit":
+            blockers.append("weekly")
+    view = store._view("view", now, case_id=case["id"])
+    if view.get("corrections_missing") or any(n["kind"] == "constraint" for n in view["notes"]):
+        blockers.append("review_constraints")
     best = min(map(score, options))
     return dict(version=case["version"], objective=row["objective"], facts=binding,
-                options=options, checked_at=now, leading=[o["option"] for o in options if score(o) == best],
+                options=options, checked_at=now, blockers=blockers,
+                leading=[] if blockers else [o["option"] for o in options if score(o) == best],
                 constraint_review_required=True, decision_authorized=False)
 
 
