@@ -444,3 +444,64 @@ class Scenario(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             self.prepare()
+
+    def test_persian_units_dates_and_institutional_hold(self):
+        for unit in ("ريال", "ریال", "ری‌ال"):
+            self.plan.update(
+                unit=unit, opening="۴۰", dates=[at(2), at(5), at(8), "۲۰۲۶-۰۱-۱۲T۰۳:۳۰+۰۳:۳۰"]
+            )
+            self.prepare()
+            result = self.send("run", if_turn=0)
+            self.assertEqual(result["paths"]["control"]["cut"]["finance"]["closing"], 15)
+        self.plan["unit"] = "تو‌مان"
+        self.plan["worlds"]["control"]["cash"] = book(asset=sale(fill(access="unknown")))
+        self.prepare()
+        result = self.send("run", if_turn=0)
+        self.assertEqual(result["comparison"]["by_action"]["hold"]["peak_gap_rial"], 200)
+        self.assertEqual(result["comparison"]["question"]["topic"], "implementation")
+
+    def test_observed_dependency_expiry_survives_clock_rollback(self):
+        for action, args in (
+            ("register", dict(origin="observed", parents=[])),
+            (
+                "admit",
+                dict(
+                    body="8",
+                    kind="observation",
+                    mechanism="scenario",
+                    valid_until=at(2),
+                    confirm="admit-local",
+                ),
+            ),
+        ):
+            info = self.call(
+                op="lineage",
+                case_id=self.case,
+                action=action,
+                if_version=self.version,
+                source_id="consent",
+                save_local=True,
+                **args,
+            )
+            self.version = info["version"]
+        self.plan["signals"] = [
+            dict(
+                source_id="consent",
+                origin="factory",
+                entity="p1",
+                verified=True,
+                event=at(1),
+                known=at(1),
+                visibility="public",
+                slots=["p0", "p1", "p2"],
+                kind="order",
+                locator="q2",
+            )
+        ]
+        self.prepare()
+        self.now += timedelta(days=1)
+        with self.assertRaises(ValueError):
+            self.send("inspect")
+        self.now -= timedelta(days=1)
+        with self.assertRaises(ValueError):
+            self.send("inspect")

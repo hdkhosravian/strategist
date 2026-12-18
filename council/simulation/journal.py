@@ -7,7 +7,8 @@ from secrets import token_hex
 from time import monotonic
 
 from .. import decision, jobs, mandate, revocations, settlement
-from ..policy import key, require_save, timestamp
+from ..policy import key, require_save
+from .market import timestamp, currency
 from . import customers, engine
 
 SCHEMA = (
@@ -154,6 +155,9 @@ def _operate(store, case, now, action, version, plan, args):
     db, ref = store.db, case["id"]
     if type(version) is not int or version != case["version"]:
         raise ValueError("Stale scenario version")
+    plan = dict(plan, unit=currency(plan["unit"]))
+    if "customers" in plan:
+        plan["customers"] = dict(plan["customers"], unit=currency(plan["customers"]["unit"]))
     deadline = monotonic() + 3
     dates = engine.validate(plan)
     row = None
@@ -178,12 +182,19 @@ def _operate(store, case, now, action, version, plan, args):
     if action == "prepare":
         require_save(args.pop("save_local"))
         expires = timestamp(args.pop("expires_at"))
+        # A recorded expiry closes even a run whose local clock subsequently moves back.
+        expiries = [notes[s["source_id"]]["valid_until"] for s in plan["signals"]]
+        if "customers" in plan:
+            expiries.append(timestamp(plan["customers"]["expires_at"]))
+        expires = min([expires] + [t for t in expiries if t])
         if expires <= now or args.pop("confirm") != "explore-local" or args:
             raise ValueError("Confirm private scenario and expiry")
         # Validate all branches before issuing a capability. Do not retain the projection.
         if "customers" in plan:
             customers.study(plan["customers"])
         engine.simulate(plan, dates, views, rules, deadline)
+        if monotonic() > deadline or not now <= timestamp(store.clock().isoformat()) < expires:
+            raise ValueError("Preparation exceeded consent or local budget")
         sid = "sim-" + token_hex(16)
         db.execute(
             "INSERT INTO scenarios VALUES(?,?,?,?,?,?,?,NULL)",

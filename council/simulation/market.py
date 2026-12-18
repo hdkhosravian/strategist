@@ -1,7 +1,22 @@
 """Whole-unit importer clearing and lagged strategic response policies."""
 
 import re
-from ..policy import key
+from ..policy import key, mechanism, timestamp as utc
+
+
+def timestamp(value):
+    """Normalize digits only. Calendar conversion remains the operator's responsibility."""
+    if isinstance(value, str):
+        value = value.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    return utc(value)
+
+
+def currency(value):
+    tag = mechanism(value).replace(" ", "")
+    unit = {"ریال": "rial", "تومان": "toman"}.get(tag, value)
+    if unit not in ("rial", "toman"):
+        raise ValueError("Specify rial or toman and declare the conversion")
+    return unit
 
 
 def count(n, low=0, high=10**15):

@@ -3,7 +3,8 @@
 from fractions import Fraction
 import re
 from ..analysis import _exact
-from ..policy import key, timestamp
+from ..policy import key
+from .market import timestamp
 from .market import fields, count, flag
 
 

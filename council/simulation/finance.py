@@ -3,7 +3,8 @@
 from datetime import datetime, timedelta
 
 from .. import cash, settlement
-from ..policy import key, timestamp
+from ..policy import key
+from .market import timestamp
 from .market import count, fields, flag
 
 

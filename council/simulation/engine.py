@@ -5,7 +5,8 @@ from fractions import Fraction
 from time import monotonic
 
 from .. import analysis
-from ..policy import key, timestamp
+from ..policy import key
+from .market import timestamp
 from .finance import customs, project
 from .market import campaign, count, fields, path
 
@@ -228,6 +229,16 @@ def compare(plan, paths, language, veto):
             adverse=adverse,
             blocked=blockers,
             worst_regret=regret,
+            recovery={
+                s: r["finance"]["recovered_at"]
+                for s, r in rows.items()
+                if r["finance"]["breach_at"]
+            },
+            fallback_ready={
+                s: r["finance"]["fallback_at"]
+                for s, r in rows.items()
+                if r["finance"]["channel_lost"]
+            },
             peak_gap_rial=rows[adverse]["finance"]["shortfall"],
             earliest_breach=min(
                 (r["finance"]["breach_at"] for r in rows.values() if r["finance"]["breach_at"]),
@@ -259,11 +270,19 @@ def compare(plan, paths, language, veto):
         reversal=len(set(map(tuple, leaders.values()))) > 1,
         constraints=veto,
         threshold=threshold,
-        question=clarify(language, any(x["peak_gap_rial"] for x in summary.values())),
+        question=clarify(
+            language,
+            any(x["peak_gap_rial"] for x in summary.values()),
+            any(
+                "verify_implementation" in reasons
+                for x in summary.values()
+                for reasons in x["blocked"].values()
+            ),
+        ),
     )
 
 
-def clarify(language, funding):
+def clarify(language, funding, uncertain):
     if language == "fa":
         q = (
             "تا موعد پرداخت کدام منبع واقعاً قابل برداشت است؟"
@@ -297,7 +316,22 @@ def clarify(language, funding):
             if funding
             else "Capacity can reverse the preferred action."
         )
+    if uncertain:
+        if language == "fa":
+            q = "اجرای مقررات برای این معامله چگونه تأیید شده است؟"
+            choices = ["سند اجرای معامله", "معافیت معتبر", "فقط اطلاعیه", "نامشخص یا سایر"]
+            why = "زمان اجرا یا تسویه می‌تواند مسیر قابل اتکا را تغییر دهد."
+        else:
+            q = "What confirms implementation for this transaction?"
+            choices = [
+                "Execution record",
+                "Applicable exemption",
+                "Announcement only",
+                "Other or unknown",
+            ]
+            why = "The effective restriction or clearing date may change which path is feasible."
     return dict(
+        topic="implementation" if uncertain else "funding" if funding else "capacity",
         question=q,
         choices=choices,
         reason=why,
