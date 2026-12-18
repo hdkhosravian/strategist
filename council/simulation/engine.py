@@ -15,7 +15,10 @@ def validate(plan):
         plan,
         "cutoff dates unit ratio opening floor loss_limit objective baseline fallback "
         "options worlds signals unknowns",
+        "customers",
     )
+    if "customers" in plan and plan["customers"]["unit"] != plan["unit"]:
+        raise ValueError("Use the common currency")
     dates = [timestamp(t) for t in plan["dates"]]
     if (
         not 1 <= len(dates) <= 52

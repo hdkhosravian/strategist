@@ -81,12 +81,12 @@ def _source(db, case_id, alias):
 
 def _register(store, case_id, alias, now, *, origin, parents, if_version, save_local):
     require_save(save_local)
-    if (origin not in ("observed", "synthetic", "derived") or not isinstance(parents, list)
+    if (origin not in ("observed", "synthetic", "derived", "aggregate") or not isinstance(parents, list)
             or bool(parents) != (origin == "derived")):
         raise ValueError("Only a derivation requires one or more parents")
     db = store.db
     guard_retired(db, case_id, alias)
-    if origin == "observed":
+    if origin in ("observed", "aggregate"):
         guard_origin(db, alias)
     if db.execute("SELECT 1 FROM memory_sources WHERE case_id=? AND source_id=?",
                   (case_id, alias)).fetchone():
@@ -106,7 +106,7 @@ def _register(store, case_id, alias, now, *, origin, parents, if_version, save_l
                   VALUES(?,?,?,?,?)""", (case_id, alias, origin, state, now))
     db.executemany("INSERT INTO memory_edges(case_id,child,parent) VALUES(?,?,?)",
                    [(case_id, alias, p) for p in parents])
-    if blocked:
+    if blocked or origin == "aggregate":
         # Even a restore preceding registration must not turn a simulation into a fresh root.
         from . import revocations
         revocations.remember(db, "quarantine-source", case_id, revocations.source_key(case_id, alias),

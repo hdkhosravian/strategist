@@ -8,7 +8,7 @@ from time import monotonic
 
 from .. import decision, jobs, mandate, revocations, settlement
 from ..policy import key, require_save, timestamp
-from . import engine
+from . import customers, engine
 
 SCHEMA = (
     """CREATE TABLE scenarios (
@@ -71,6 +71,8 @@ def authority(store, case, plan, now):
             and n["recorded"] <= cutoff
         ):
             notes[row["source_id"]] = n
+    if "customers" in plan:
+        customers.permissions(db, ref, plan["customers"], cutoff, now)
     entries = settlement._entries(db, ref)
     rules = [r for r in settlement._active(entries, cutoff, active) if r["kind"] == "notice"]
     veto = []
@@ -127,7 +129,15 @@ def handle(store, case, now, *, action, if_version, plan, **args):
         if len(canonical([plan, args])) > 512000:
             raise ValueError("Reduce scenario size")
         return _operate(store, case, now, action, if_version, plan, args)
-    except (TypeError, KeyError, AttributeError, OverflowError, IndexError, RecursionError):
+    except (
+        ZeroDivisionError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        OverflowError,
+        IndexError,
+        RecursionError,
+    ):
         raise ValueError("Check private scenario inputs and bounds") from None
 
 
@@ -162,6 +172,8 @@ def _operate(store, case, now, action, version, plan, args):
         if expires <= now or args.pop("confirm") != "explore-local" or args:
             raise ValueError("Confirm private scenario and expiry")
         # Validate all branches before issuing a capability. Do not retain the projection.
+        if "customers" in plan:
+            customers.study(plan["customers"])
         engine.simulate(plan, dates, views, rules, deadline)
         sid = "sim-" + token_hex(16)
         db.execute(
@@ -233,6 +245,8 @@ def _operate(store, case, now, action, version, plan, args):
             complete=target == len(dates),
         )
         if result["complete"]:
+            if "customers" in plan:
+                result["customers"] = customers.study(plan["customers"])
             result["comparison"] = engine.compare(plan, paths, case["language"], veto)
     # Recheck after the computation inside the writer transaction. No partial batches.
     end = timestamp(store.clock().isoformat())
