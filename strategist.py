@@ -1,5 +1,7 @@
 """Set up a dedicated local Hermes home and launch the strategy council."""
 import argparse
+from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import shutil
@@ -37,6 +39,52 @@ def check_installation(home):
             raise ValueError(f"Incomplete installation. Missing {rel} in {home}.")
 
 
+def profile_status(home):
+    """Compare only managed files. Never expose settings or follow linked components."""
+    def checked(rel):
+        path = home / rel
+        if any(p.is_symlink() for p in (path, *path.parents)):
+            raise ValueError("Linked profile component")
+        if not path.exists():
+            return None
+        if not path.is_file() or path.stat().st_nlink != 1 or path.stat().st_size > 2**20:
+            raise ValueError("Unsafe profile component")
+        return path.read_bytes()
+
+    marker = checked(Path(MARKER))
+    manifest = json.loads(marker) if marker else {}
+    sources = bundle()
+    if not isinstance(manifest, dict) or (manifest and (manifest.get("format") != 1
+                     or not isinstance(manifest.get("files"), dict))):
+        raise ValueError("Unknown snapshot format")
+    baseline = manifest.get("files", {})
+    rows = {}
+    for rel, source in sources.items():
+        old = baseline.get(str(rel))
+        data = checked(rel)
+        current = sha256(data).hexdigest() if data is not None else None
+        proposed = sha256(source.read_bytes()).hexdigest()
+        if current is None:
+            state = "missing"
+        elif current == proposed:
+            state = "matches"
+        elif not old:
+            state = "unknown-baseline"
+        elif current == old:
+            state = "update"
+        elif old == proposed:
+            state = "owner-edit"
+        else:
+            state = "conflict"
+        rows[str(rel)] = state
+    extra = sum(1 for path in (home / SKILL).rglob("*")
+                if path.relative_to(home) not in sources and (path.is_symlink() or not path.is_dir()))
+    return dict(files=rows, unexpected_skill_files=extra,
+                complete=marker is not None and (home / "workspace").is_dir()
+                and "missing" not in rows.values(),
+                baseline_known=set(baseline) == set(rows))
+
+
 def initialize(home):
     """Create one self-contained snapshot. Never merge secrets or replace a home."""
     if home.exists():
@@ -55,7 +103,10 @@ def initialize(home):
         with dest.open("xb") as stream:
             stream.write(data)
         dest.chmod(0o600)
-    (home / MARKER).touch(mode=0o600, exist_ok=False)
+    manifest = {str(rel): sha256(data).hexdigest() for rel, data in contents.items()}
+    with (home / MARKER).open("x") as stream:
+        json.dump(dict(format=1, files=manifest), stream)
+    (home / MARKER).chmod(0o600)
     print(f"Installed configuration and strategy-council in {home}")
 
 
@@ -63,7 +114,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=Path, default=Path.home() / ".hermes-strategist",
                         help="Dedicated runtime directory outside this checkout")
-    parser.add_argument("command", choices=["init", "case", "advise", "model", "chat", "skills",
+    parser.add_argument("command", choices=["init", "profile-status", "case", "advise", "model", "chat", "skills",
                                             "install-routes", "routes", "show-routes"],
                         help="case reads local JSON requests. advise sends a confirmed brief to Hermes")
     parser.add_argument("--web", action="store_true", help="Allow public web research in this chat")
@@ -73,6 +124,9 @@ def main(argv=None):
     home = args.home.expanduser().resolve()
     if any(home.is_relative_to(base) for base in (ROOT, (Path.home() / ".hermes").resolve())):
         parser.error("Use a separate home outside the repository and the default Hermes home.")
+    if args.command == "profile-status":
+        print(json.dumps(profile_status(home), indent=2))
+        return 0
     if args.command == "init":
         initialize(home)
         return 0

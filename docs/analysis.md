@@ -123,3 +123,5 @@ Here staging wins with worst regret 42. Moving the signal to day 25 removes the 
 ## Keep dependent commitments on one timeline
 
 Use `op="timeline"` with an ordered `steps` array of objects containing `id`, `site`, `start` and `end` plus a `sites` array of candidate site aliases. Timestamps must include their offset. The [S042 example](../review/test_routing.py) checks one lease, installation, certification and invoice sequence. Mixed sites and overlapping steps fail. The longest declared steps are candidates for a bottleneck check. The owner still verifies lead times and missing dependencies. Investigate alternative locations in parallel before the first commitment. No task is dispatched by this calculation.
+
+For the reverse transfer pass `"fee_direction":"owner_pays"`. The fee remains a nonnegative magnitude in the common input unit. Its lower bound covers the partner's shortfall and its upper bound preserves the owner's outside option. The default remains `partner_pays`. Convert all amounts to one unit before use.

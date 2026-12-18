@@ -31,6 +31,10 @@ def _payoffs(response, terms):
 
 
 def partnership(request):
+    request = request.copy()
+    direction = request.pop("fee_direction", "partner_pays")
+    if direction not in ("partner_pays", "owner_pays"):
+        raise ValueError("Choose owner_pays or partner_pays")
     fields = {"owner_margin", "partner_margin", "owner_cost", "fee", "rebate",
               "owner_outside", "partner_outside"}
     if request.keys() != fields | {"op", "unit", "threshold", "responses"}:
@@ -44,6 +48,8 @@ def partnership(request):
     fee = terms["fee"]
     if min(fee, terms["owner_cost"], terms["rebate"]) < 0:
         raise ValueError("Fee, cost and rebate must be nonnegative")
+    if direction == "owner_pays":
+        fee = -fee
     if not isinstance(request["responses"], list) or not request["responses"]:
         raise ValueError("Provide possible responses")
 
@@ -55,6 +61,8 @@ def partnership(request):
             raise ValueError("Duplicate response")
         low = max(Fraction(0), terms["owner_outside"] - owner)
         high = partner - terms["partner_outside"]
+        if direction == "owner_pays":
+            low, high = max(Fraction(0), -high), owner - terms["owner_outside"]
         owners[name], partners[name] = owner + fee, partner - fee
         results[name] = dict(owner=_exact(owners[name]), partner=_exact(partners[name]),
                              min_fee=_exact(low), max_fee=_exact(high), interval_exists=low <= high)

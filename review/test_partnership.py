@@ -16,6 +16,21 @@ def offer(fee=12, rebate=0, success=1, **changes):
 
 
 class PartnershipTests(unittest.TestCase):
+    def test_s047_reverse_fee_and_positive_reservations(self):
+        for unit in ("rial", "تومان"):
+            args = dict(fee_direction="owner_pays", unit=unit, owner_cost=20,
+                        owner_outside=24, partner_outside=28)
+            result = offer(10, **args)
+            row = result["responses"]["coast"]
+            self.assertEqual((row["min_fee"], row["max_fee"]), ("10", "10"))
+            self.assertTrue(result["partner_indifferent"])
+            self.assertEqual(result["status"], "eligible")
+            for fee in (9, 11):
+                self.assertEqual(offer(fee, **args)["status"], "decline")
+            self.assertEqual(offer(10, **dict(args, partner_outside=29))["status"], "decline")
+        with self.assertRaises(ValueError):
+            offer(fee_direction="unknown")
+
     def test_equivalent_names_cannot_create_a_false_tie(self):
         action = dict(name="café", cost=0, outcomes=[dict(paid=10, probability=1)])
         with self.assertRaises(ValueError):

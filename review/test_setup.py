@@ -11,6 +11,20 @@ import strategist
 
 
 class SetupTests(unittest.TestCase):
+    def test_compare_without_replacing_owner_files(self):
+        target = self.home / "config.yaml"
+        target.write_text("owner edits")
+        (self.home / strategist.SKILL / "extra").touch()
+        status = strategist.profile_status(self.home)
+        self.assertEqual(status["files"]["config.yaml"], "owner-edit")
+        self.assertEqual(status["unexpected_skill_files"], 1)
+        self.assertNotIn("owner edits", str(status))
+        target.unlink()
+        self.assertFalse(strategist.profile_status(self.home)["complete"])
+        target.symlink_to(self.home / "SOUL.md")
+        with self.assertRaises(ValueError):
+            strategist.profile_status(self.home)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
