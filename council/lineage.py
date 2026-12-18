@@ -100,7 +100,7 @@ def _register(store, case_id, alias, now, *, origin, parents, if_version, save_l
     if len(set(parents)) != len(parents) or any(row["registered"] > now for row in inputs):
         raise ValueError("Supply distinct existing sources available at registration")
     blocked = origin == "synthetic" or any(
-        p["state"] in ("quarantined", "withdrawn") for p in inputs)
+        p["origin"] == "aggregate" or p["state"] in ("quarantined", "withdrawn") for p in inputs)
     state = "quarantined" if blocked else "registered"
     version = store._advance(case_id, if_version, now)
     db.execute("""INSERT INTO memory_sources(case_id,source_id,origin,state,registered)

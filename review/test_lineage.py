@@ -277,3 +277,19 @@ class SourceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.register(alias)
         self.register("independent")
+
+    def test_aggregate_derivatives_stay_restricted_on_restore(self):
+        import shutil
+        from pathlib import Path
+        path = Path(self.home)/"private/council.sqlite3"
+        backup = shutil.copyfile(path, Path(self.home)/"backup")
+        self.register("member", "aggregate")
+        self.register("summary", "derived", ["member"])
+        self.register("profile", "derived", ["summary"])
+        with self.assertRaises(ValueError):
+            self.admit("summary", kind="belief")
+        shutil.copyfile(backup, path)
+        for alias in ("member", "summary", "profile"):
+            with self.subTest(alias=alias), self.assertRaises(ValueError):
+                self.register(alias)
+        self.register("independent")
