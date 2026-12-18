@@ -122,7 +122,7 @@ with ledger(sys.argv[1]) as s:
     j.check(target - 1)
 
 
-def upgrade(root, *, base=BASE, extension=None):
+def upgrade(root, *, base=BASE, extension=None, target=17):
     prior = root / "prior"
     data = subprocess.check_output(["git", "archive", "--format=zip", base], cwd=ROOT)
     with ZipFile(BytesIO(data)) as archive:
@@ -272,7 +272,7 @@ def upgrade(root, *, base=BASE, extension=None):
         rials_per_toman=10,
         confirm="review-contract",
     )
-    schema = 17 if extension else 16
+    schema = target if extension else 16
     other_version = extension(j, other) if extension else 4
     for _ in range(2):
         j.check(schema)

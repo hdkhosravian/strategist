@@ -127,3 +127,34 @@ class Registry(unittest.TestCase):
             db.execute("""UPDATE improvements SET payload=replace(payload,'"shadow"','"pilot"')""")
         with self.assertRaises(ValueError):
             self.send(action="open", session="new")
+
+    def test_role_ablation_and_false_holds(self):
+        from examples.improvement import warnings
+        rows = warnings()
+        plan = self.send(action="register_warnings", expires=END, confirm="synthetic-only",
+                         observations=rows)
+        stats = self.send(action="score", registration=plan["registration"], observations=rows)
+        self.assertEqual(stats["first"]["missed"], 1)
+        self.assertEqual(stats["second"]["false_holds"], 2)
+        self.assertEqual(stats["first_plus_dates"]["missed"], 0)
+        self.assertEqual(stats["planned"], 4)
+        self.assertEqual(stats["missing"], 1)
+        self.assertEqual(stats["decision"], "retain")
+
+    def test_persian_offset_and_exact_expiry(self):
+        self.send(action="authorize", kind="deadline", source="port",
+                  due="۲۰۲۶-۰۱-۰۱T۰۳:۳۰+03:30", lock=END, expires=END, attempts=1,
+                  confirm="local-review")
+        self.assertFalse(self.send(action="check", available=True)["late"])
+
+    def test_warning_validator_boundary_and_unmatched(self):
+        from examples.improvement import warnings
+        rows = warnings()
+        rows[1].update(expected=True, deadline=rows[1]["available"], second=True)
+        rows[2]["budget_ms"] = 1
+        plan = self.send(action="register_warnings", expires=END, confirm="synthetic-only",
+                         observations=rows)
+        stats = self.send(action="score", registration=plan["registration"], observations=rows)
+        self.assertEqual(stats["first_plus_dates"]["missed"], 1)
+        self.assertEqual(stats["blocked"], 1)
+        self.assertEqual(stats["decision"], "retain")

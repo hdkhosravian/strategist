@@ -55,3 +55,14 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def warnings():
+    def case(name, expiration, expected, first, second, lang):
+        return dict(family=name, language=lang, deadline=expiration, available="2026-03-01T00:00Z",
+                    expected=expected, first=first, second=second, miss_cost=40, hold_cost=25,
+                    first_ms=20, second_ms=25, budget_ms=60, unit="rial")
+    return [case("tax", "2026-02-28T23:59Z", True, False, True, "fa"),
+            case("collection", "2026-03-01T00:00Z", False, False, True, "en"),
+            case("settlement", "2026-03-03T00:00Z", False, False, True, "fa"),
+            case("unresolved", "2026-03-04T00:00Z", False, None, False, "en")]

@@ -25,7 +25,7 @@ def prepare(j, case, version, plan):
     return dict(args, scenario_id=response["scenario_id"])
 
 
-def extend(j, case):
+def extend(j, case, *, interrupt=True):
     # All schema 16 writes use the archived 592ff1f launcher.
     common = dict(case_id=case, save_local=True)
     alias = dict(common, op="lineage", source_id="exception")
@@ -57,7 +57,8 @@ def extend(j, case):
     j.send(**retired, action="register", origin="synthetic", parents=[], if_version=7)
     j.send(**retired, action="forget", if_version=8, confirm="delete-lineage")
     j.check(16)
-    interrupt_upgrade(j, 17)
+    if interrupt:
+        interrupt_upgrade(j, 17)
     for _ in range(2):
         check = j.send(op="settlement", action="review", case_id=case)
         require(check["plans"]["order"]["rule"] == "grandfathered")

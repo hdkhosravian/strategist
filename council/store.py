@@ -178,7 +178,7 @@ class Ledger:
 
     def _improvement(self, op, now, *, case_id, action, **args):
         case = self._case(case_id)
-        _extend(self.db, 18, action in ("authorize", "diagnose"))
+        _extend(self.db, 18, action in ("authorize", "diagnose", "register_warnings"))
         return registry.handle(self, case, now, action=action, **args)
 
     def _scenario(self, op, now, *, case_id, action, **args):

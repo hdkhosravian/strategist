@@ -3,7 +3,8 @@ from datetime import datetime
 import json
 
 from .. import revocations
-from ..policy import key, require_save, timestamp
+from ..policy import key, require_save
+from ..simulation.market import timestamp
 from ..simulation.journal import digest
 
 SCHEMA = (
@@ -104,7 +105,10 @@ def operate(store, case, now, action, if_version, ref, save_local, args):
                        (cid, identity)).fetchone()
     if not record:
         require(not fence)
-        if action == "diagnose":
+        if action == "register_warnings":
+            from .warnings import register
+            row = register(now, **args)
+        elif action == "diagnose":
             from .trial import diagnose
             row = diagnose(now, identity, **args)
         else:
@@ -112,6 +116,8 @@ def operate(store, case, now, action, if_version, ref, save_local, args):
             row = new_review(now, **args)
         row.update(language=case["language"], created=now, purpose=case["purpose"], history=[])
         result = dict(state=row["state"])
+        if row["kind"] == "warnings":
+            result["registration"] = row["registration"]
     else:
         row = json.loads(record["payload"])
         require(fence and fence[0] == "improvement-fence/" + digest([identity, if_version, row]))
@@ -126,6 +132,9 @@ def operate(store, case, now, action, if_version, ref, save_local, args):
             result = dict(result="expired")
         elif action == "status" and not args:
             return row
+        elif row["kind"] == "warnings":
+            from .warnings import step
+            result = step(row, action, args)
         elif row["kind"] == "trial":
             from .trial import step
             result = step(row, action, args)
