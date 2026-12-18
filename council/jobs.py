@@ -204,6 +204,8 @@ def _verified(db, row, receipt, now):
             or [e["state"] for e in history[:2]] != ["leased", "dispatching"]
             or not row["created"] <= times[0] <= times[1] <= receipt["at"] <= now
             or times[-1] > now or receipt["at"] >= row["deadline"]
+            or (row["state"] == "completed" and
+                (history[-1]["state"] != "completed" or receipt["at"] > times[-1]))
             or receipt["route"] != roles.ROUTE
             or any(receipt[k] != row[k] for k in ("attempt", "worker", "role", "route", "digest"))
             or (row["lease"] is not None and receipt["lease"] != row["lease"])

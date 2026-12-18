@@ -79,6 +79,10 @@ def diagnose(now, identity, *, expires, confirm, packet, expected, severity, cau
                 observed=actual, expected=expected, example=content(packet), sessions={})
 
 
+def scope(packet):
+    return [packet[k] for k in ("language", "unit", "direction")]
+
+
 def freeze(row, fixtures):
     require(isinstance(fixtures, list) and 2 <= len(fixtures) <= 64)
     families, seen, languages = [], {row["example"]}, set()
@@ -102,6 +106,7 @@ def freeze(row, fixtures):
                 incumbent=row["incumbent"], patch=row["artifact"]["patch"],
                 controls=["simple", "unchanged"], incomplete="block", stopping="one-batch", candidate=row["candidate"], runtime=row["runtime"],
                 safety=row["safety"], units=sorted({f["packet"]["unit"] for f in fixtures}),
+                scopes=[scope(f["packet"]) for f in fixtures],
                 directions=sorted({f["packet"]["direction"] for f in fixtures}),
                 fixtures=digest(fixtures), families=families, planned=len(fixtures),
                 dependencies=sorted(seen | {digest(name) for name in ancestry}),
@@ -247,7 +252,7 @@ def step(row, action, args):
         arm = row["sessions"][digest(key(args["session"], "session"))]
         require(arm == row["incumbent"] or state == "pilot")
         packet = validate(args["packet"])
-        require(packet["unit"] in row["plan"]["units"] and packet["direction"] in row["plan"]["directions"])
+        require(scope(packet) in row["plan"]["scopes"])
         answer = run(arm, [packet])[0]
         output = digest([row["candidate"], args["session"], packet, arm, answer])
         outputs = row.setdefault("outputs", {})

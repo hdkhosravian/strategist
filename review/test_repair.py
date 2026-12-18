@@ -1,4 +1,5 @@
 """Cross-component audit regressions. Use synthetic journals and mocked delivery only."""
+from contextlib import closing
 from datetime import timedelta
 import hmac
 from pathlib import Path
@@ -73,7 +74,7 @@ class Repair(unittest.TestCase):
         r.now += timedelta(seconds=21)
         r.job("dispatch", payload=test_jobs.bid(), **auth)
         r.job("deliver", payload=test_jobs.bid(), **auth)
-        with sqlite3.connect(Path(r.home) / "private/council.sqlite3") as db:
+        with closing(sqlite3.connect(Path(r.home) / "private/council.sqlite3")) as db, db:
             db.execute("UPDATE job_receipts SET at=(SELECT created FROM jobs)")
         self.assertEqual(r.job("reconcile", job_id=job)["state"], "quarantined")
 
@@ -97,7 +98,7 @@ class Repair(unittest.TestCase):
         r.process.side_effect = lost
         with self.assertRaises((OSError, ValueError)):
             r.invoke("advise", r.approved)
-        with sqlite3.connect(r.home / "revocations.sqlite3") as db:
+        with closing(sqlite3.connect(r.home / "revocations.sqlite3")) as db, db:
             events = db.execute("SELECT action FROM revocations WHERE action='handoff-uncertain'").fetchall()
             self.assertEqual(len(events), 1)
         with self.assertRaises(ValueError):
@@ -282,3 +283,35 @@ class Repair(unittest.TestCase):
         result = r.op("rank", note_ids=r.ids)
         self.assertEqual(result["leading"], [])
         self.assertIn("weekly", result["blockers"])
+
+    def test_receipt_must_precede_reconciliation(self):
+        r = self.fresh(test_jobs.Jobs)
+        auth = r.dispatch()
+        r.job("deliver", payload=test_jobs.bid(), **auth)
+        r.job("reconcile", job_id=auth["job_id"])
+        r.now += timedelta(seconds=2)
+        with closing(sqlite3.connect(Path(r.home) / "private/council.sqlite3")) as db, db:
+            db.execute("UPDATE job_receipts SET at=?", ((r.now-timedelta(seconds=1)).isoformat(timespec="microseconds"),))
+        with self.assertRaises(ValueError):
+            r.job("status", job_id=auth["job_id"])
+
+    def test_unregistered_pilot_combination(self):
+        r = self.fresh()
+        report = compare(r.send, END)
+        r.send(action="approve", receipt=report["receipt"], capability=report["release"],
+               confirm="synthetic-canary")
+        r.send(action="open", session="pilot")
+        unseen = dict(fixtures()[0]["packet"], direction="owner_pays")
+        with self.assertRaises(ValueError):
+            r.send(action="decide", session="pilot", packet=unseen)
+
+    def test_legacy_inventory_returns_block_financial_recommendation(self):
+        from review.test_scenario import Scenario
+        r = self.fresh(Scenario)
+        for world in r.plan["worlds"].values():
+            world["market"]["events"] = [dict(turn=2, returns=1)]
+        r.prepare()
+        result = r.send("run", if_turn=0)
+        self.assertFalse(result["comparison"]["choices"])
+        for branch in result["paths"]["control"].values():
+            self.assertIn("unpriced_return", branch["blocked"])

@@ -285,6 +285,13 @@ def _operate(store, case, now, action, version, plan, args):
     packets = (
         _packets(row, paths) if target > current and action in ("inspect", "simulate_step") else []
     )
+    # Historical receipts attest inventory, not the economics of an
+    # unattributed return. Apply the safety veto after digest verification
+    # so both v3 and v4 receipts stay reproducible.
+    for options in paths.values():
+        for branch in options.values():
+            if any(t["returns"] and "reversals" not in t for t in branch["turns"]):
+                branch["blocked"].append("unpriced_return")
     if action == "simulate_step":
         errors = _rejections(packets, args.get("packets"))
         if errors:
