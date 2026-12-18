@@ -24,7 +24,7 @@ SCHEMA = (
     )""",
     "PRAGMA user_version=17",
 )
-POLICY = "local-market/1"
+POLICY = "local-market/2"
 
 
 def canonical(value):

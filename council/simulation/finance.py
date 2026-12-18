@@ -200,7 +200,7 @@ def project(book, cutoff, until, unit, ratio, opening, floor, cost, first, notic
                     at=at,
                     amount=amount * factor,
                     exposed=exposed,
-                    cleared=at <= end and bool(amount),
+                    cleared=at <= end and amount > 0,
                 )
             )
         add(ref, at, amount)
@@ -225,7 +225,17 @@ def project(book, cutoff, until, unit, ratio, opening, floor, cost, first, notic
         raise ValueError("Unbalanced projection")
     breach = start if result["first_breach"] == "opening" else None
     recovery = None
+    events = {event["id"]: event for event in effects}
     for flow in result["timeline"]:
+        if flow["amount"] < 0:
+            # Earlier obligations consume headroom first, including existing arrears.
+            due = -flow["amount"]
+            headroom = max(0, flow["balance"] + due - result["floor"])
+            funded = min(due, headroom)
+            payment = dict(funded=funded, short_at_due=due - funded, cleared=funded == due)
+            flow.update(payment)
+            if flow["id"] in events:
+                events[flow["id"]].update(payment)
         if flow["balance"] < result["floor"]:
             breach = breach or flow["at"]
             recovery = None

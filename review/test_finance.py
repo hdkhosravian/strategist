@@ -147,3 +147,26 @@ class Liquidity(unittest.TestCase):
         self.assertEqual(states(dict(notice, exempt_cleared=False))[0], "blocked")
         with self.assertRaises(ValueError):
             customs(notice, [trip("a", 1, 1)])
+
+    def test_payroll_shortage_is_not_clearing(self):
+        for window, gap in (
+            (fill(), 0),
+            (fill(7), 20),
+            (fill(volume=12), 8),
+            (fill(access="halt"), 20),
+        ):
+            report = run(asset=sale(window))
+            payroll = report["events"][0]
+            self.assertEqual(payroll["cleared"], gap == 0)
+            self.assertEqual((payroll["funded"], payroll["short_at_due"]), (60 - gap, gap))
+        flows = [
+            *book()["flows"],
+            dict(id="second", kind="payment", amount=7, at=at(8)),
+            dict(id="late", kind="collection", amount=40, at=at(9)),
+        ]
+        result = project(book(flows=flows), at(1), at(14), "toman", 10, 40, 5, 0, at(2))
+        self.assertEqual(result["shortfall"], 320)
+        self.assertEqual([x["short_at_due"] for x in result["events"][:2]], [250, 70])
+        self.assertEqual(result["events"][1]["funded"], 0)
+        self.assertEqual(result["recovered_at"][:10], at(9)[:10])
+        self.assertTrue(result["events"][2]["cleared"])
