@@ -103,9 +103,28 @@ class Journal:
                     require(db.execute("SELECT COUNT(*) FROM " + table).fetchone()[0] == 0)
 
 
-def upgrade(root):
+def interrupt_upgrade(j, target):
+    j.path = ROOT
+    # Crash inside the real migration transaction before PRAGMA user_version.
+    crash = """import os,sys
+from council.store import ledger,_extend
+with ledger(sys.argv[1]) as s:
+    s.db.execute('BEGIN IMMEDIATE')
+    s.db.set_trace_callback(lambda sql: os._exit(73) if 'user_version='+sys.argv[2] in sql else None)
+    _extend(s.db,int(sys.argv[2]),True)
+"""
+    require(
+        subprocess.run(
+            [sys.executable, "-B", "-c", crash, str(j.home), str(target)], cwd=ROOT
+        ).returncode
+        == 73
+    )
+    j.check(target - 1)
+
+
+def upgrade(root, *, base=BASE, extension=None):
     prior = root / "prior"
-    data = subprocess.check_output(["git", "archive", "--format=zip", BASE], cwd=ROOT)
+    data = subprocess.check_output(["git", "archive", "--format=zip", base], cwd=ROOT)
     with ZipFile(BytesIO(data)) as archive:
         archive.extractall(prior)
     j = Journal(prior, root / "upgrade")
@@ -217,19 +236,8 @@ def upgrade(root):
         **held, action="dispatch", scenario="retried", confirm="simulate-dispatch", **route
     )["attempt"]["id"]
     j.check(15)
-    j.path = ROOT
-    # Crash inside the real migration transaction before PRAGMA user_version.
-    crash = """import os,sys
-from council.store import ledger,_extend
-with ledger(sys.argv[1]) as s:
-    s.db.execute('BEGIN IMMEDIATE')
-    s.db.set_trace_callback(lambda sql: os._exit(73) if 'user_version=16' in sql else None)
-    _extend(s.db,16,True)
-"""
-    require(
-        subprocess.run([sys.executable, "-B", "-c", crash, str(j.home)], cwd=ROOT).returncode == 73
-    )
-    j.check(15)
+    if not extension:
+        interrupt_upgrade(j, 16)
     # A separate case opts into the schema without editing the sealed case.
     other = send(
         op="create", language="en", question="Terms?", scope="demo", purpose="sale", save_local=True
@@ -264,8 +272,10 @@ with ledger(sys.argv[1]) as s:
         rials_per_toman=10,
         confirm="review-contract",
     )
+    schema = 17 if extension else 16
+    other_version = extension(j, other) if extension else 4
     for _ in range(2):
-        j.check(16)
+        j.check(schema)
         notes = send(op="view", case_id=ref)["notes"]
         require(len(notes) == 2 and "PRIVATE" not in str(notes) and "provisional" in str(notes))
         require(send(**grant)["status"] == "no_authorized_match")
@@ -290,13 +300,13 @@ with ledger(sys.argv[1]) as s:
     send(**held, action="publish", attempt_id=attempt)
     for _ in range(2):
         require(send(**held, action="reconcile")["budget"]["spent_credits"] == 40)
-    for case, version in ((ref, 8), (other, 4)):
+    for case, version in ((ref, 8), (other, other_version)):
         deleted = send(op="forget", case_id=case, if_version=version, confirm="delete-case")
         require(not any(deleted["inventory"]["remaining_in_case"].values()))
-    j.check(16, empty=True)
+    j.check(schema, empty=True)
     return dict(
-        base=BASE,
-        schemas=[15, 16],
+        base=base,
+        schemas=[schema - 1, schema],
         interrupted_migration="rolled_back",
         reserved=40,
         spent_once=40,
