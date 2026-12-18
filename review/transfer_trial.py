@@ -99,7 +99,9 @@ def evaluate(registry, results, digest=None):
         and Fraction(r["arms"][name]["lower_95"]) > 0 for r in reports.values())
         for name in ("episode", "scoped")}
     return dict(registry_digest=fingerprint, meets_numeric_target=targets,
-                languages=reports, independent_families=len({f for f,_ in expected}),
+                languages=reports, declared_families=len({f for f,_ in expected}),
+                independent_families=0, returned=len(seen), custody_verified=False,
+                bounds_conditional_on_independence=True,
                 release="blocked" if blocked else "inconclusive", retain="current")
 
 

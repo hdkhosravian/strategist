@@ -142,6 +142,7 @@ def _evaluate(history, cutoff):
                   loss=None, baseline_loss=None)
     if _latest(records, "withdraw"):
         state = "withdrawn"
+        result["occurred"] = None
     elif act and act["actual"] != forecast["condition"]:
         state = "inapplicable"
     elif not outcome:
@@ -169,12 +170,34 @@ def _report(db, scope, header, now, *, known_at=None):
                             "withdrawn", "censored"), 0)
     paired = late = 0
     total_loss = paired_loss = baseline_loss = Fraction(0)
-    details, observations = [], []
+    details, observations, transitions = [], [], []
+    initial_eligible = disputed = 0
     for event, entries in groupby(rows, key=lambda row: row["event"]):
         group = list(entries)
         forecast = json.loads(group[0]["forecast"], object_pairs_hook=unique_pairs)
         records = [_unpack(r) for r in group if r["revision"] is not None]
         item = _evaluate(dict(forecast=forecast, records=records), cutoff)
+        first = [next(r for r in records if r["kind"] == k)
+                 for k in ("act",) if _latest(records, k)]
+        resolution = next((r for r in records if r["kind"] in ("resolve", "censor")), None)
+        if resolution:
+            first.append(resolution)
+        initial = _evaluate(dict(forecast=forecast, records=first), cutoff)
+        initial_eligible += initial["state"] == "resolved"
+        contested = False
+        for position, rec in enumerate(records):
+            if "correction" not in rec and rec["kind"] != "withdraw":
+                continue
+            def snapshot(end):
+                value = _evaluate(dict(forecast=forecast, records=records[:end]), rec["recorded"])
+                return dict(state=value["state"], loss=value["loss"])
+            after_result = resolution is not None and resolution["revision"] < rec["revision"]
+            contested |= after_result and "correction" in rec
+            transitions.append(dict(event=event, revision=rec["revision"], at=rec["recorded"],
+                                    reason=rec.get("correction", rec.get("reason")),
+                                    before=snapshot(position), after=snapshot(position + 1),
+                                    post_outcome=after_result, kind=rec["kind"]))
+        disputed += contested
         observations.append((forecast, item))
         states[item["state"]] += 1
         details.append(dict(event=event, state=item["state"], revision=item["revision"],
@@ -191,6 +214,8 @@ def _report(db, scope, header, now, *, known_at=None):
             baseline_loss += _number(item["baseline_loss"])
     total, eligible = len(details), states["resolved"]
     return dict(**calibration.summarize(header["frozen"], observations), header=dict(header), origin=header["origin"], known_at=cutoff, states=states,
+                initial_eligible=initial_eligible, eligibility_delta=eligible-initial_eligible,
+                disputed=disputed, transitions=transitions, evidence_review_required=bool(disputed),
                 total=total, eligible=eligible, coverage=_exact(Fraction(eligible, total)),
                 mean_loss=_exact(total_loss / eligible) if eligible else None,
                 paired=dict(count=paired, forecast=_exact(paired_loss / paired) if paired else None,

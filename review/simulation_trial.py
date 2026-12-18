@@ -26,7 +26,9 @@ def _documents(rows, cutoff):
     for row in rows:
         fields(row, "id at known published parents origin lag")
         alias = key(row["id"], "id")
-        origin = key(row["origin"], "origin")
+        origin = key(row["origin"], "origin").casefold()
+        if instant(row["known"]) < instant(row["published"]):
+            raise ValueError("Public evidence cannot be known before publication")
         parents = row["parents"]
         if alias in seen or not isinstance(parents, list) or set(parents) - seen:
             raise ValueError("Document IDs must be unique and parents previously registered")
@@ -82,10 +84,20 @@ def freeze(registry):
     if registry["origin"] not in ("synthetic", "declared"):
         raise ValueError("Require explicit evaluation origin")
     split = instant(registry["split"])
-    identities = set()
+    identities, ancestry = set(), set()
     past, future = {}, {}
     for item in registry["launches"]:
-        fields(item, "id family organization actor at imitable documents")
+        fields(item, "id family organization actor at imitable documents", "links")
+        links = item.get("links", [])
+        if not isinstance(links, list) or len(links) > 64:
+            raise ValueError("Bound launch relationships")
+        roots = {key(v, "link").casefold() for v in links}
+        # Synthetic v1 document aliases were scoped to each launch.
+        if registry["origin"] == "declared":
+            roots.update(key(d["origin"], "origin").casefold() for d in item["documents"])
+        if roots & ancestry:
+            raise ValueError("Group shared ancestry before registration")
+        ancestry.update(roots)
         for field in ("id", "family", "organization", "actor"):
             token = field, key(item[field], field).casefold()
             if token in identities:
@@ -99,6 +111,7 @@ def freeze(registry):
     training = []
     for alias, row in past.items():
         launch = instant(row["at"])
+        _documents(row["documents"], launch)
         state, day = _result(launch, history[alias], split)
         if state != "eligible":
             raise ValueError("Earlier launches need complete follow-up at split")
@@ -128,24 +141,32 @@ def freeze(registry):
         predictions=predictions,
         frequency=str(rate),
         origins=origins,
-        invalidated=invalidated,
+        invalidated=invalidated,  # legacy name for pre-exposure document purges
+        purged=invalidated,
         digest=digest(["copy-60/1", registry, predictions]),
         level="Exploratory",
     )
 
 
-def score(registry, pin, outcomes, as_of):
+def score(registry, pin, outcomes, as_of, exposed=None):
     locked = freeze(registry)
     if pin != locked["digest"]:
         raise ValueError("Registry or predictions changed. Re-register before scoring")
     observed = _index(outcomes, locked["predictions"])
     at = {r["id"]: instant(r["at"]) for r in registry["launches"]}
     states = dict(censored=0, pending=0, missing=0, eligible=0, abstained=0)
-    pairs = []
+    exposed = [] if exposed is None else exposed
+    if (not isinstance(exposed, list) or len(set(exposed)) != len(exposed)
+            or set(exposed) - locked["predictions"].keys()):
+        raise ValueError("Unknown exposed launch")
+    pairs, eligible = [], []
     for alias, arms in locked["predictions"].items():
         status, day = _result(at[alias], observed.get(alias), instant(as_of))
+        if alias in exposed:
+            continue
         states[status] += 1
         if status == "eligible":
+            eligible.append((arms, day))
             if arms["simulation"] == "abstain":
                 states["abstained"] += 1
             else:
@@ -174,7 +195,12 @@ def score(registry, pin, outcomes, as_of):
             radius = sqrt(2 * log(2 * 4 / 0.05) / n)
             diff = (wins - losses) / n
             bounds = [max(-1, diff - radius), min(1, diff + radius)]
+        all_answers = [(a[arm], day) for a, day in eligible if a[arm] != "abstain"]
+        mistakes = sum(bool(guess) != bool(day) for guess, day in all_answers)
         reports[arm] = dict(
+            assessed=len(all_answers), all_errors=mistakes,
+            abstained=len(eligible)-len(all_answers),
+            loss_if_abstention_costs_one=mistakes+len(eligible)-len(all_answers),
             errors=misses + false,
             misses=misses,
             false_alarms=false,
@@ -193,7 +219,9 @@ def score(registry, pin, outcomes, as_of):
         matched=n,
         planned=len(locked["predictions"]),
         arms=reports,
-        invalidated=locked["invalidated"],
+        invalidated=locked["invalidated"], purged=locked["purged"],
+        exposed=sorted(exposed), invalidated_launches=len(exposed),
+        comparison_valid=not exposed, independent_families=0, custody_verified=False,
         origin=registry["origin"],
         pin=pin,
         analyst="unavailable",

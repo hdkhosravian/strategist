@@ -286,3 +286,7 @@ For verifiable binary forecasts freeze the probability p, decision assumed, as-o
 ## Phase 6 · Improvement
 
 [PR 10](phase-6.md) adds an opt-in schema 18 registry, synthetic arithmetic and warning comparisons, masked grading, reversible local assignments, protected review receipts and read-only installed profile comparison. [Operations](improvement.md) require no service. Role identities are synthetic. Read [the protocol](improvement-trial.md) before planning independent evaluation.
+
+### Cross-phase audit corrections
+
+The transfer evaluator reports the former 3 and 30 label counts as declared families. Both tests now also require zero verified independent families. Bounds and numeric targets remain conditional calculations under the historical registration. The simulation evaluator keeps `invalidated` as a legacy alias of pre-exposure document purges. Use `purged` for these, and `exposed` for launch IDs discovered contaminated after release. The latter invalidate the comparison. Per-arm assessed counts and a one-unit abstention sensitivity supplement the original matched-set scores. The rating reader rejects fields outside the frozen rubric. Public inputs and later variants remain exposed.

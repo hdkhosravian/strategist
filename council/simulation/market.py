@@ -258,8 +258,12 @@ def path(world, option, horizon, *, observations=None, blocked=(), extra=None):
     if reserved > stock:
         raise ValueError("Reservations exceed opening stock")
     events = {}
+    lots = {}
+    named = any("reversals" in e for e in world.get("events", []))
     for row in world.get("events", []):
-        fields(row, "turn", "arrivals returns loss")
+        fields(row, "turn", "arrivals returns reversals loss")
+        if named and "returns" in row:
+            raise ValueError("Do not mix physical-only and attributed returns")
         turn = count(row["turn"], 1, 52)
         if turn in events:
             raise ValueError("Combine simultaneous importer events once")
@@ -274,6 +278,23 @@ def path(world, option, horizon, *, observations=None, blocked=(), extra=None):
         opening = stock
         arrivals = count(event.get("arrivals", 0)) + (extra or {}).get(t, 0)
         returns, loss = count(event.get("returns", 0)), count(event.get("loss", 0))
+        expense = 0
+        reversals = event.get("reversals", [])
+        if not isinstance(reversals, list) or len(reversals) > 64:
+            raise ValueError("Bound the return schedule")
+        for reversal in reversals:
+            fields(reversal, "party sale_turn units refund recovery")
+            party = key(reversal["party"], "party")
+            sale = count(reversal["sale_turn"], 1, t-1), party
+            units = count(reversal["units"], 1)
+            if lots.get(sale, 0) < units:
+                raise ValueError("Return exceeds unreturned units for this sale")
+            lots[sale] -= units
+            returns += units
+            charge = units * (count(reversal["refund"]) + count(reversal["recovery"]))
+            if party == "p0":
+                expense += charge
+        contribution -= expense
         if returns > sold:
             raise ValueError("Return exceeds prior deliveries")
         stock += arrivals + returns - loss
@@ -333,6 +354,8 @@ def path(world, option, horizon, *, observations=None, blocked=(), extra=None):
             unmet = v["new"] + v["backlog"] - allocated[k]
             backlog[k] = unmet if v["active"] and v["wait"] else 0
             lost[k] = unmet - backlog[k]
+        for party, units in allocated.items():
+            lots[t, party] = units
         last = allocated
         contribution += allocated["p0"] * count(option["margin"])
         history.append(
@@ -341,6 +364,7 @@ def path(world, option, horizon, *, observations=None, blocked=(), extra=None):
                 opening=opening,
                 arrivals=arrivals,
                 returns=returns,
+                **(dict(reversals=reversals, owner_outflow=expense) if named else {}),
                 loss=loss,
                 reserved=reserved,
                 guaranteed=held,
@@ -361,7 +385,8 @@ def path(world, option, horizon, *, observations=None, blocked=(), extra=None):
     return dict(
         turns=history,
         contribution=contribution,
-        retained=history[-1]["views"]["p0"]["new"],
+        retained=None,
+        final_requested=history[-1]["views"]["p0"]["new"],
         remaining=history[-1]["views"]["p0"]["new"],
         exposed=exposed,
         copy_turn=min(copied.values(), default=None),

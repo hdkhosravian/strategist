@@ -121,6 +121,8 @@ def read_ratings(lines):
 
 
 def grade(row):
+    if not isinstance(row, dict) or row.keys() - {"id", "status", "critical", "record", *FIELDS}:
+        raise ValueError("Unexpected rating field in rubric v1")
     status = row.get("status")
     if status not in ("completed", "blocked", "unrun"):
         raise ValueError("Invalid status")

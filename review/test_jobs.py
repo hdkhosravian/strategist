@@ -123,7 +123,9 @@ class Jobs(unittest.TestCase):
             self.assertEqual(self.claim(job)["state"], "unknown")
             result = self.job("reconcile", job_id=job)
             self.assertEqual(result["state"], "completed")
-            self.assertEqual(result["result"], dict(unit="تومان", choice="test", advantage="35"))
+            self.assertEqual(result["result"], dict(unit="تومان", choice="test", advantage="35",
+                contract=2, immediate="abstain", loss_limit=False, blocked=None,
+                signals={"positive": "act", "negative": "abstain"}))
             self.assertEqual(result, self.job("reconcile", job_id=job))
             self.assertEqual(calculation.call_count, 1)
         self.assertEqual([e["state"] for e in result["events"]],

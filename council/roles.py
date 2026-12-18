@@ -31,7 +31,10 @@ def calculate(role, payload):
         fields = ("unit", "floor_status", "shortfall", "closing")
     elif role == "decision":
         result = analysis.information(payload)
-        fields = ("unit", "choice", "advantage")
+        summary = {k: result[k] for k in ("unit", "choice", "advantage")}
+        return validate(role, dict(summary, contract=2, immediate=result["now"]["action"],
+                                   blocked=result.get("blocked"), loss_limit="loss_limit" in payload,
+                                   signals={k: v["action"] for k, v in result["signals"].items()}))
     else:
         raise ValueError("Unsupported role")
     return validate(role, {k: result[k] for k in fields})
@@ -63,12 +66,22 @@ def validate(role, result):
                 and (result["floor_status"] == "incomplete"
                      or (result["floor_status"] == "breach") == (result["shortfall"] > 0))):
             return result
-        if (role == "decision" and result.keys() == {"unit", "choice", "advantage"}
+        if (role == "decision" and result.keys() == {"unit", "choice", "advantage", "contract",
+                "immediate", "blocked", "loss_limit", "signals"}
+                and type(result["contract"]) is int and result["contract"] == 2
+                and type(result["loss_limit"]) is bool and isinstance(result["signals"], dict)
+                and result["immediate"] in ("act", "tie", "abstain")
                 and len(text(result["unit"], "unit")) <= 32
                 and result["choice"] in ("now", "test", "tie")):
             value = result["advantage"]
-            if value is None and result["choice"] == "now":
+            if (value is None and result["choice"] == "now" and result["loss_limit"]
+                    and result["blocked"] == "test_cost_exceeds_limit" and not result["signals"]):
                 return result
+            signals = result["signals"]
+            if (result["blocked"] is not None or signals.keys() != {"positive", "negative"}
+                    or not any(signals.values())
+                    or any(v not in (None, "act", "tie", "abstain") for v in signals.values())):
+                raise ValueError("Incomplete decision policy")
             if isinstance(value, str) and re.fullmatch(r"-?[0-9]+(?:[.][0-9]+)?", value):
                 advantage = Decimal(value)
                 expected = "test" if advantage > 0 else ("now" if advantage < 0 else "tie")

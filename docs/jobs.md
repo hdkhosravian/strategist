@@ -77,3 +77,5 @@ Use the returned `pilot_id` for `evaluate` with a separate set of examples. Only
 ## Restore boundaries
 
 Keep the latest [protection file](phase-1.md#recovery-and-compatibility). New dispatches, cancellations and terminal local changes leave opaque job markers. When restoring an older main database, affected existing jobs are quarantined. A lost provider dispatch, settlement, cancellation or stop marker stops restored open simulations. Outstanding unknown work still requires review. This does not reconstruct missing jobs, amounts or provider history. Never use a restore to repeat real work. Older launchers do not understand these new protection events even where the main schema did not change.
+
+Decision receipt contract 2 preserves the original unit, timing choice and advantage, plus immediate act, abstain or tie, the blocking reason, presence of a loss limit and the conditional actions (null for impossible signals). Old compressed decisions lack a complete policy. Recalculate before relying on them. The updated exact receipt assertion retains all three historical values and checks every additional field.

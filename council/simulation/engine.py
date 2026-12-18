@@ -116,10 +116,11 @@ def signals(plan, dates, notes):
             raise ValueError("Invalid signal scope")
         value = count(note["body"])
         locator = key(s["locator"], "locator")
-        tag = (origin, s["entity"], s["kind"], event)
-        if tag in seen:
+        tag = ("origin", origin.casefold(), s["entity"], s["kind"], event)
+        root = ("root", s["source_id"], s["entity"], s["kind"], event)
+        if tag in seen or root in seen:
             raise ValueError("Collapse duplicate origins first")
-        seen.add(tag)
+        seen.update((tag, root))
         audit.append(dict(s, locator=locator, version=note["version"]))
         if s["kind"] == "exception":
             for label in ("authority", "goods", "port"):
@@ -144,8 +145,19 @@ def signals(plan, dates, notes):
 
 def branch(plan, world, opt, dates, views, rules):
     horizon = len(dates)
+    book = world["cash"]
+    refunds = []
+    for event in world["market"].get("events", []):
+        turn = count(event["turn"], 1, 52)
+        if turn <= horizon and "reversals" in event:
+            if len(event["reversals"]) > 64:
+                raise ValueError("Bound the return schedule")
+            cost = sum(count(r["units"], 1) * (count(r["refund"]) + count(r["recovery"]))
+                       for r in event["reversals"] if r["party"] == "p0")
+            if cost:
+                refunds.append(dict(id=f"refund-{turn}", kind="payment", amount=cost, at=dates[turn-1]))
     finance = project(
-        world["cash"],
+        dict(book, flows=book["flows"] + refunds),
         plan["cutoff"],
         dates[-1],
         plan["unit"],
@@ -197,6 +209,10 @@ def branch(plan, world, opt, dates, views, rules):
     # Margins are nonnegative. Before dispatch the full fixed cost is exposed.
     if count(opt["cost"]) > count(plan["loss_limit"]):
         issues.append("loss_limit")
+    if plan["objective"] == "retention":
+        issues.append("missing_renewal_cohort")
+    if result["contribution"] < -count(plan["loss_limit"]) and "loss_limit" not in issues:
+        issues.append("loss_limit")
     payoff = {
         "contribution": result["contribution"],
         "cost": -count(opt["cost"]),
@@ -204,7 +220,7 @@ def branch(plan, world, opt, dates, views, rules):
     }[plan["objective"]]
     platform = campaign(cycles=horizon, **world["platform"]) if "platform" in world else []
     return dict(
-        result, finance=finance, lots=lots, platform=platform, blocked=issues, payoff=payoff
+        result, finance=finance, lots=lots, platform=platform, platform_in_payoff=False, blocked=issues, payoff=payoff
     )
 
 
@@ -228,7 +244,7 @@ def compare(plan, paths, language, veto):
         rows = {k: v[action] for k, v in paths.items()}
 
         def value(state):
-            return rows[state]["payoff"]
+            return rows[state]["payoff"] or 0
 
         adverse = max(rows, key=lambda s: (rows[s]["finance"]["shortfall"], -value(s)))
         good = max(rows, key=value)

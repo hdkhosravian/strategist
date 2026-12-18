@@ -150,21 +150,31 @@ def project(book, cutoff, until, unit, ratio, opening, floor, cost, first, notic
     add("action", timestamp(first), -count(cost))
     shock = book.get("shock")
     outage = fallback = None
+    shared = set()
     if shock is not None:
-        fields(shock, "at until dependency delay_hours surcharge channel", "backup independent")
+        fields(shock, "at until dependency delay_hours surcharge channel", "backup independent correlated")
         begins, expires = timestamp(shock["at"]), timestamp(shock["until"])
         link = key(shock["dependency"], "dependency")
+        linked = shock.get("correlated", [])
+        if not isinstance(linked, list) or len(linked) > 64:
+            raise ValueError("Bound correlated dependencies")
+        shared = {link, *(key(v, "dependency") for v in linked)}
         delay = count(shock["delay_hours"], 0, 87600)
         surcharge = count(shock["surcharge"])
         if not start < begins < expires:
             raise ValueError("Check shock interval")
-        if key(shock["channel"], "channel") == link and begins <= end:
+        if key(shock["channel"], "channel") in shared and begins <= end:
             outage, fallback = begins, expires
             if flag(shock.get("independent", False)):
                 ready = timestamp(shock["backup"])
                 fallback = max(begins, min(ready, expires))
-    for f in book["flows"]:
-        fields(f, "id kind at amount", "dependency independent included committed due")
+    if not isinstance(book["flows"], list) or len(book["flows"]) > 564:
+        raise ValueError("Bound cash flows")
+    reserves = sum(f["kind"] == "reserve" for f in book["flows"])
+    limits, used = {}, {}
+    for f in sorted(book["flows"], key=lambda row: (timestamp(row["at"]), row["id"])):
+        fields(f, "id kind at amount", "dependency independent included committed due "
+               "facility collateral facility_cap collateral_cap")
         ref, kind = key(f["id"], "flow"), f["kind"]
         at = timestamp(f["at"])
         due = timestamp(f.get("due", at))
@@ -173,7 +183,18 @@ def project(book, cutoff, until, unit, ratio, opening, floor, cost, first, notic
             raise ValueError("Duplicate, reserved or backdated cash event")
         seen.add(ref)
         link_id = key(f["dependency"], "dependency") if "dependency" in f else None
-        exposed = shock is not None and link_id == link and begins <= at < expires
+        metadata = {"facility", "collateral", "facility_cap", "collateral_cap"}
+        pools = []
+        if metadata.intersection(f) or kind == "reserve" and reserves > 1:
+            if kind != "reserve" or not metadata <= f.keys():
+                raise ValueError("Multiple reserves need named facilities, collateral and limits")
+            for label in ("facility", "collateral"):
+                pool = label, key(f[label], label)
+                cap = count(f[label + "_cap"], 1)
+                if limits.setdefault(pool, cap) != cap:
+                    raise ValueError("Conflicting funding caps")
+                pools.append(pool)
+        exposed = bool(shared.intersection({link_id, *(name for _, name in pools)})) and begins <= at < expires
         if kind == "reserve":
             if not (
                 flag(f["committed"])
@@ -182,6 +203,10 @@ def project(book, cutoff, until, unit, ratio, opening, floor, cost, first, notic
                 and not exposed
             ):
                 amount = 0
+            for pool in pools:
+                amount = min(amount, limits[pool] - used.get(pool, 0))
+            for pool in pools:
+                used[pool] = used.get(pool, 0) + amount
         elif kind == "collection":
             if exposed:
                 at = timestamp((datetime.fromisoformat(at) + timedelta(hours=delay)).isoformat())

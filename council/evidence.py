@@ -1,6 +1,6 @@
 """Offline inspection of declared source links. No retrieval or inference."""
 import unicodedata
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, unquote_plus
 
 from .policy import key, mechanism, text, timestamp
 
@@ -21,7 +21,12 @@ def _document_identity(document):
         raise ValueError("Use a document URL without credentials or a private record ID")
     default_port = 443 if url.scheme == "https" else 80
     port = default_port if url.port is None else url.port
-    return url.scheme, url.hostname, port, url.path or "/", url.query
+    # Flag conflicting families for conventional tracking aliases. Preserve
+    # every other parameter byte (including order, edition and repeated keys).
+    tracking = {"utm_source", "utm_campaign", "utm_medium", "utm_term", "utm_content"}
+    query = tuple(pair for pair in url.query.split("&") if pair and
+                  unquote_plus(pair.partition("=")[0]).casefold() not in tracking)
+    return url.scheme, url.hostname, port, url.path or "/", query
 
 
 def _validate(record, required, optional=()):
@@ -66,7 +71,7 @@ def assess(request):
     support, dissent = set(), set()
     documents, families, excluded = {}, {}, {}
     for source in request["sources"]:
-        _validate(source, _SOURCE, ("expires", "effective_from"))
+        _validate(source, _SOURCE, ("expires", "effective_from", "ancestor", "content_sha256"))
         ref = key(source["id"], "id")
         family = key(source["family"], "family")
         if ref in ids:
@@ -75,6 +80,13 @@ def assess(request):
         for field in ("issuer", "document", "locator", "excerpt", "limitations"):
             text(source[field], field)
         identity = _document_identity(source["document"])
+        for label in ("ancestor", "content_sha256"):
+            if label in source:
+                value = key(source[label], label).casefold()
+                if label == "content_sha256" and (len(value) != 64 or set(value) - set("0123456789abcdef")):
+                    raise ValueError("Invalid content digest")
+                if documents.setdefault((label, value), family) != family:
+                    raise ValueError("Confirm one origin family for related records")
         if documents.setdefault(identity, family) != family:
             raise ValueError("Conflicting origin families for one document")
         if source["stance"] not in ("supports", "contradicts"):

@@ -77,6 +77,10 @@ def partnership(request):
         status = "resolve_tie"
     else:
         status = "eligible"
-    return dict(unit=unit, responses=results, best_responses=responses, status=status,
+    return dict(unit=unit, fee_direction=direction, decision_authorized=False,
+                owner_indifferent=terms["owner_outside"] in possible,
+                selection_required=(len(responses) > 1 or best == terms["partner_outside"]
+                                    or terms["owner_outside"] in possible),
+                responses=results, best_responses=responses, status=status,
                 owner_if_signed=[_exact(value) for value in possible],
                 partner_indifferent=best == terms["partner_outside"])

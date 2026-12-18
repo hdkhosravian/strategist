@@ -24,7 +24,23 @@ SCHEMA = (
     )""",
     "PRAGMA user_version=17",
 )
-POLICY = "local-market/3"
+POLICY = "local-market/4"
+
+
+def historical_digest(paths):
+    """Verify v3 receipt bytes only. Never return the old demand proxy as retention."""
+    legacy = {}
+    for world, branches in paths.items():
+        legacy[world] = {}
+        for action, result in branches.items():
+            old = dict(result)
+            old.pop("platform_in_payoff")
+            old["retained"] = old.pop("final_requested")
+            if old["payoff"] is None:
+                old["payoff"] = old["retained"]
+                old["blocked"] = [v for v in old["blocked"] if v != "missing_renewal_cohort"]
+            legacy[world][action] = old
+    return digest(legacy)
 
 
 def canonical(value):
@@ -183,9 +199,9 @@ def _operate(store, case, now, action, version, plan, args):
             return jobs.RefusedJob("Scenario clock or consent expired")
     notes, rules, veto, limits, dependencies = authority(store, case, plan, now)
     views, audit = engine.signals(plan, dates, notes)
-    binding = digest(
-        [
-            POLICY,
+    def bind(policy):
+        return digest([
+            policy,
             ref,
             version,
             case["purpose"],
@@ -196,8 +212,9 @@ def _operate(store, case, now, action, version, plan, args):
             limits,
             veto,
             sorted(dependencies),
-        ]
-    )
+        ])
+    binding = bind(POLICY)
+    legacy = row is not None and row["binding"] == bind("local-market/3")
     if action == "prepare":
         require_save(args.pop("save_local"))
         expires = timestamp(args.pop("expires_at"))
@@ -228,7 +245,7 @@ def _operate(store, case, now, action, version, plan, args):
             decision_authorized=False,
             blockers=veto,
         )
-    if binding != row["binding"]:
+    if not legacy and binding != row["binding"]:
         raise ValueError("Scenario or current permissions changed")
     if action in ("cancel", "run", "simulate_step"):
         turn = args.pop("if_turn")
@@ -253,7 +270,7 @@ def _operate(store, case, now, action, version, plan, args):
     pending = []
     for t in range(1, target + 1):
         paths = engine.simulate(plan, dates[:t], views, rules, deadline)
-        receipt = digest(paths)
+        receipt = historical_digest(paths) if legacy else digest(paths)
         if t <= current:
             if history[t - 1]["turn"] != t or history[t - 1]["digest"] != receipt:
                 raise ValueError("Cannot reproduce committed transition")
@@ -276,7 +293,7 @@ def _operate(store, case, now, action, version, plan, args):
             rejected=[],
             assumptions=dict(
                 unknowns=plan["unknowns"],
-                policies=POLICY,
+                policies=POLICY, receipt_policy="local-market/3" if legacy else POLICY,
                 calendar="UTC",
                 unit=plan["unit"],
                 simultaneous="sealed_requests",

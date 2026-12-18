@@ -1,5 +1,5 @@
 """Capacity and time vetoes for a single resource."""
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .policy import key, timestamp
 
@@ -7,12 +7,12 @@ from .policy import key, timestamp
 def capacity(request):
     fields = {"hours", "fixed", "onboarding", "support", "active", "target", "months"}
     if request.keys() != fields | {"op"} or any(
-            type(request[k]) is not int or request[k] < 0 for k in fields):
+            type(request[k]) is not int or not 0 <= request[k] <= 10**15 for k in fields):
         raise ValueError("Provide nonnegative whole hours, account counts and months")
     onboarding, support = request["onboarding"], request["support"]
     available = request["hours"] - request["fixed"]
     active, target = request["active"], request["target"]
-    if not onboarding or not request["months"] or active * support > available:
+    if request["months"] > 1200 or not onboarding or not request["months"] or active * support > available:
         raise ValueError("Check existing load, positive onboarding time and horizon")
     # New accounts need support from next month, even beyond the horizon.
     sustainable = available // support if support else None
@@ -31,7 +31,7 @@ def capacity(request):
 
 
 def _windows(items):
-    if not isinstance(items, list):
+    if not isinstance(items, list) or len(items) > 128:
         raise ValueError("Provide a list of intervals")
     windows = []
     for item in items:
@@ -45,7 +45,7 @@ def _windows(items):
 
 
 def calendar(request):
-    if request.keys() != {"op", "required", "protected"}:
+    if request.keys() - {"travel_minutes"} != {"op", "required", "protected"}:
         raise ValueError("Missing or unexpected calendar fields")
     required = _windows(request["required"])
     protected = _windows(request["protected"])
@@ -55,7 +55,20 @@ def calendar(request):
                  for i, (start, end) in enumerate(required)
                  for j, (left, right) in enumerate(protected)
                  if start < right and left < end]
-    return dict(clear=not conflicts, conflicts=conflicts)
+    travel = request.get("travel_minutes", 0)
+    if type(travel) is not int or not 0 <= travel <= 10080:
+        raise ValueError("Use whole travel minutes up to one week")
+    gap = timedelta(minutes=travel)
+    violations = []
+    for i, (start, end) in enumerate(required):
+        for j, (left, right) in enumerate(required + protected):
+            if j <= i:
+                continue
+            if (datetime.fromisoformat(left) - datetime.fromisoformat(end) < gap
+                    and datetime.fromisoformat(start) - datetime.fromisoformat(right) < gap):
+                violations.append([i, j])
+    return dict(clear=not conflicts, conflicts=conflicts, protected_clear=not conflicts,
+                plan_clear=not violations, plan_conflicts=violations, capacity=1)
 
 
 def timeline(request):

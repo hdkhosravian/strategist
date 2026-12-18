@@ -89,7 +89,8 @@ class Transfer(unittest.TestCase):
                 arms["scoped"]["counterexample"] = True
                 results.append(dict(identity, arms=arms))
         output = evaluate(registry, results)
-        self.assertEqual(output["independent_families"], 3)
+        self.assertEqual(output["declared_families"], 3)
+        self.assertEqual(output["independent_families"], 0)
         for language in output["languages"].values():
             self.assertEqual((language["missing"],language["matched"]), (1,2))
             self.assertEqual(language["arms"]["episode"]["harmed"], 1)
@@ -131,7 +132,8 @@ class Transfer(unittest.TestCase):
         def run():
             return evaluate(registry, results, digest=digest)
         report = run()
-        self.assertEqual(report["independent_families"], 30)
+        self.assertEqual(report["declared_families"], 30)
+        self.assertEqual(report["independent_families"], 0)
         self.assertEqual(report["meets_numeric_target"], {"episode": False, "scoped": True})
         self.assertEqual(report["retain"], "current")
         self.assertFalse(evaluate(registry, results)["meets_numeric_target"]["scoped"])
