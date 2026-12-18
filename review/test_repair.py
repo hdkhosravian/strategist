@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from review import test_jobs, test_outcomes, test_handoff, test_registry
+from examples.improvement import compare, fixtures, propose, warnings
 
 START, END = test_registry.START, test_registry.END
 
@@ -115,3 +116,140 @@ class Repair(unittest.TestCase):
         with self.assertRaises(ValueError):
             r.invoke("advise", r.approved)
         r.process.assert_called_once()
+    def test_terminal_lineage_across_edit_expiry_and_cancel(self):
+        for terminal in ("edit", "cancel", "expiry", "invalidate"):
+            with self.subTest(terminal=terminal):
+                r = self.fresh()
+                compare(r.send, END)
+                if terminal == "edit":
+                    from council.store import ledger
+                    with ledger(r.home) as store, store.db:
+                        store._advance(r.common["case_id"], 1, START)
+                    r.common["if_version"] = 2
+                elif terminal == "expiry":
+                    r.now = END
+                    r.send(action="status")
+                elif terminal == "cancel":
+                    r.send(action="cancel")
+                else:
+                    r.send(action="invalidate", family="reverse")
+                r.send(action="withdraw")
+                with patch("council.registry.trial.run", return_value=[True]) as worker:
+                    with self.assertRaises(ValueError):
+                        propose(lambda **kw: r.send(ref="alias", **kw), "2026-03-01T00:00Z")
+                    worker.assert_not_called()
+
+    def test_sibling_contamination_and_cancelled_withdrawal(self):
+        for action in ("invalidate", "withdraw"):
+            r = self.fresh()
+            compare(r.send, END)
+            other = lambda **kw: r.send(ref="other", **kw)
+            report = compare(other, END)
+            if action == "withdraw":
+                r.send(action="cancel")
+                r.send(action="withdraw")
+            else:
+                r.send(action="invalidate", family="reverse")
+            with self.assertRaises(ValueError):
+                other(action="approve", receipt=report["receipt"], confirm="synthetic-canary")
+
+    def test_warning_aliases_registration_and_coverage(self):
+        r = self.fresh()
+        data = warnings()
+        def register(ref):
+            return r.send(ref=ref, action="register_warnings", observations=data,
+                          confirm="synthetic-only", expires=END)["registration"]
+        first = register("trial")
+        self.assertNotEqual(first, register("other"))
+        metrics = r.send(action="score", registration=first, observations=data)
+        self.assertEqual(metrics["coverage"]["second"]["completed"], 4)
+        r.send(action="withdraw")
+        for item in data:
+            item["family"] += "2"
+        with self.assertRaises(ValueError):
+            register("another")
+
+    def test_family_normalization_and_status_mask(self):
+        r = self.fresh()
+        candidate = propose(r.send, END)["candidate"]
+        data = fixtures()
+        data[1]["family"] = data[0]["family"].upper()
+        with self.assertRaises(ValueError):
+            r.send(action="freeze", fixtures=data, candidate=candidate)
+        reg = r.send(action="freeze", fixtures=fixtures(), candidate=candidate,
+                     reviewers=["r1", "r2", "judge"])
+        r.send(action="evaluate", fixtures=fixtures(), registration=reg["registration"])
+        status = r.send(action="status")
+        self.assertNotIn("allocation", status)
+        self.assertNotIn("expected", str(status))
+
+    def test_late_review_and_prospective_effect(self):
+        r = self.fresh()
+        r.grant("feed")
+        item = dict(action="check", available=True, source="port", origin="notice",
+                    stage="settlement", occurred=END, published=START, known=START, value=1)
+        with self.assertRaises(ValueError):
+            r.send(**item)
+        item.update(stage="announcement", occurred=START, effective=END)
+        self.assertEqual(r.send(**item)["result"], "notice")
+        self.assertEqual(r.send(**dict(item, origin="NOTICE"))["result"], "duplicate")
+        self.assertEqual(r.send(**dict(item, origin="other", value=2))["result"], "conflict")
+        self.assertIn("conflict", str(r.send(action="status")))
+        r.send(action="ack", receipt=1)
+        r.now = END
+        self.assertEqual(r.send(action="status")["disposition"]["acknowledged"], 1)
+        with self.assertRaises(ValueError):
+            r.send(action="not-a-command", unexpected=True)
+
+    def test_weekly_veto_and_currency(self):
+        r = self.fresh()
+        report = compare(r.send, END)
+        approval = dict(action="approve", receipt=report["receipt"], confirm="synthetic-canary")
+        fields = dict(r.common, op="weekly", action="open", authority="signed",
+                      minutes={"2026-01-05": 840}, limit_minutes=720, confirm="set-weekly-limit")
+        from council.store import ledger
+        from datetime import datetime
+        fields.pop("ref")
+        with ledger(r.home, clock=lambda: datetime.fromisoformat(START.replace("Z", "+00:00"))) as s:
+            s.execute(fields)
+        with self.assertRaises(ValueError):
+            r.send(**approval)
+        r = self.fresh()
+        report = compare(r.send, END)
+        r.send(**dict(approval, receipt=report["receipt"]))
+        r.send(action="open", session="pilot")
+        with self.assertRaises(ValueError):
+            r.send(action="decide", session="pilot", packet=dict(fixtures()[0]["packet"], unit="EUR"))
+
+    def test_scoped_review_persists_case_state_and_exhaustion(self):
+        r = self.fresh()
+        scope = dict(goods="grain", port="north", transaction="A")
+        r.send(action="authorize", kind="feed", source="agency", due=START, lock=END,
+               expires=END, attempts=1, scope=scope, confirm="local-review")
+        event = dict(action="check", source="agency", origin="document", stage="execution",
+                     occurred=START, known=START, published=START, value=1, available=True)
+        with self.assertRaises(ValueError):
+            r.send(**event, scope=dict(scope, transaction="B"))
+        receipt = r.send(**event, scope=scope)
+        self.assertIn("presented", receipt)
+        with self.assertRaises(ValueError):
+            r.send(**event, scope=scope)
+        from council.store import ledger
+        from datetime import datetime
+        with ledger(r.home, clock=lambda: datetime.fromisoformat(START.replace("Z", "+00:00"))) as s:
+            view = dict(op="view", case_id=r.common["case_id"])
+            self.assertEqual(s.execute(view)["reviews"], {"pending": 1})
+            r.send(action="ack", receipt=1)
+            self.assertEqual(s.execute(view)["reviews"], {"acknowledged": 1})
+
+    def test_presentation_crosses_lock(self):
+        from council.store import ledger
+        from datetime import datetime
+        r = self.fresh()
+        r.grant()
+        clocks = iter(datetime.fromisoformat(t.replace("Z", "+00:00"))
+                      for t in (START, "2026-01-06T00:00Z"))
+        with ledger(r.home, clock=clocks.__next__) as s:
+            receipt = s.execute(dict(r.common, action="check", available=True))
+        self.assertEqual((receipt["result"], receipt["seconds_left"]), ("remedy", 0))
+        self.assertLess(receipt["reviewed"], receipt["presented"])

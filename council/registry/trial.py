@@ -68,17 +68,19 @@ def freeze(row, fixtures):
                 and type(item["expected"]) is bool)
         links = item.get("links", [])
         require(isinstance(links, list) and len(links) <= 16)
-        group = {key(v, "ancestry") for v in [item["family"], *links]}
+        group = {key(v, "ancestry").casefold() for v in [item["family"], *links]}
         require(not ancestry.intersection(group))
         ancestry.update(group)
         packet = validate(item["packet"])
-        family = digest(key(item["family"], "family"))
+        family = digest(key(item["family"], "family").casefold())
         require(family not in families and content(packet) not in seen)
         families.append(family)
         languages.add(packet["language"])
         seen.add(content(packet))
     require(len(languages) == 2)
     return dict(protocol="synthetic-paired-v1", candidate=row["candidate"], runtime=row["runtime"],
+                safety=row["safety"], units=sorted({f["packet"]["unit"] for f in fixtures}),
+                directions=sorted({f["packet"]["direction"] for f in fixtures}),
                 fixtures=digest(fixtures), families=families, planned=len(fixtures),
                 dependencies=sorted(seen | {digest(name) for name in ancestry}),
                 threshold=1, allowed_losses=0, timeout_seconds=4, model=None, spend=0)
@@ -141,8 +143,8 @@ def step(row, action, args):
         row.update(state="rolled-back")
         return dict(state=row["state"])
     if action == "invalidate":
-        require(set(args) == {"family"} and digest(args["family"]) in row["plan"]["families"])
-        row.update(state="invalidated", contaminated=digest(args["family"]), sessions={})
+        require(set(args) == {"family"} and digest(key(args["family"], "family").casefold()) in row["plan"]["families"])
+        row.update(state="invalidated", contaminated=digest(key(args["family"], "family").casefold()), sessions={})
         for field in ("report", "allocation", "scores", "receipt", "outputs"):
             row.pop(field, None)
         return dict(state=row["state"])
@@ -191,11 +193,13 @@ def step(row, action, args):
         arm = row["sessions"][digest(key(args["session"], "session"))]
         require(arm == "baseline" or state == "pilot")
         packet = validate(args["packet"])
+        require(packet["unit"] in row["plan"]["units"] and packet["direction"] in row["plan"]["directions"])
         answer = run(arm, [packet])[0]
         output = digest([row["candidate"], args["session"], packet, arm, answer])
         outputs = row.setdefault("outputs", {})
         require(len(outputs) < 128 or output in outputs)
         outputs[output] = arm
+        row["session_inputs"] = sorted(set(row.get("session_inputs", [])) | {content(packet)})
         return dict(arm=arm, eligible=answer, output=output)
     if action == "replay":
         require(state == "rolled-back" and set(args) == {"session", "packet", "output"})

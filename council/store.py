@@ -348,6 +348,8 @@ class Ledger:
         if type(if_version) is not int or self._case(case_id)["version"] != if_version:
             raise ValueError("Stale or invalid version. Read the case and reconcile before retrying.")
         if self.db.execute("PRAGMA user_version").fetchone()[0] >= 18:
+            from .registry.lineage import preserve
+            preserve(self.db, case_id, now, if_version)
             removed = self.db.execute("DELETE FROM improvements WHERE case_id=?", (case_id,))
             if removed.rowcount:
                 revocations.remember(self.db, "invalidate-improvements", case_id, None, now, if_version)
@@ -506,7 +508,13 @@ class Ledger:
             notes.append(item)
         if query is not None:
             notes = focus(notes, query, limit if limit is not None else 5)
-        return {**({"corrections_missing": True} if missing else {}),
+        reviews = {}
+        if (op == "view" and known_at is None and valid_at is None
+                and not getattr(self, "clock_fault", False)
+                and self.db.execute("PRAGMA user_version").fetchone()[0] >= 18):
+            reviews = registry.review_counts(self.db, case, now)
+        return {**({"reviews": reviews} if reviews else {}),
+                **({"corrections_missing": True} if missing else {}),
                 "case_id": case_id, "current_version": case["version"],
                 "language": case["language"], "question": case["question"],
                 "known_at": cutoff, "valid_at": effective, "notes": notes}

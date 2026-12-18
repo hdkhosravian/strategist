@@ -6,16 +6,22 @@ FIELDS = set("family language deadline available expected first second miss_cost
              "first_ms second_ms budget_ms unit".split())
 
 
-def register(now, *, observations, expires, confirm):
+def register(now, identity, *, observations, expires, confirm):
     expires = timestamp(expires)
     require(now < expires and confirm == "synthetic-only")
     require(isinstance(observations, list) and 1 <= len(observations) <= 128)
-    families, units = set(), set()
+    families, units, dependencies = set(), set(), set()
     for item in observations:
-        require(isinstance(item, dict) and set(item) == FIELDS)
+        require(isinstance(item, dict) and set(item) - {"links"} == FIELDS)
         require(item["language"] in ("fa", "en") and item["unit"] in ("rial", "toman", "USD", "EUR"))
         units.add(item["unit"])
-        families.add(digest(key(item["family"], "family")))
+        links = item.get("links", [])
+        require(isinstance(links, list) and len(links) <= 16)
+        ancestry = {digest(key(n, "source").casefold()) for n in [item["family"], *links]}
+        require(not ancestry.intersection(dependencies))
+        dependencies.update(ancestry)
+        families.add(digest(key(item["family"], "family").casefold()))
+        dependencies.add(digest(["warning", timestamp(item["deadline"]), timestamp(item["available"])]))
         for k in ("deadline", "available"):
             timestamp(item[k])
         for k in ("first", "second", "expected"):
@@ -23,7 +29,8 @@ def register(now, *, observations, expires, confirm):
         for k in ("miss_cost", "hold_cost", "first_ms", "second_ms", "budget_ms"):
             require(type(item[k]) is int and 0 < item[k] <= 10**12)
     require(len(units) == 1 and len(families) == len(observations))
-    plan = dict(fixtures=digest(observations), families=sorted(families), planned=len(families),
+    plan = dict(identity=identity, expires=expires, dependencies=sorted(dependencies),
+                fixtures=digest(observations), families=sorted(families), planned=len(families),
                 protocol="synthetic-warnings-v1", arms=list(ARMS), unit=units.pop())
     return dict(state="registered", kind="warnings", plan=plan, expires=expires,
                 registration=digest(plan))
@@ -32,21 +39,42 @@ def register(now, *, observations, expires, confirm):
 def score(data):
     report = dict(planned=len(data), missing=0, blocked=0, completed=0, decision="retain",
                   independent_families=0, inference="synthetic only")
+    report["coverage"] = {}
+    report["unique_rescues"] = {"first": [], "second": []}
     for arm in ARMS:
+        report["coverage"][arm] = dict(completed=0, missing=0, blocked=0, misses=0,
+                                        false_holds=0, cost=0, ms=0)
         report[arm] = dict(missed=0, false_holds=0, loss=0, ms=0, wins=0, losses=0, ties=0,
                            en=0, fa=0, severe_misses=[])
     for item in data:
         a, b, expected = (item[k] for k in ("first", "second", "expected"))
+        x, y = item["first_ms"], item["second_ms"]
+        late = timestamp(item["available"]) > timestamp(item["deadline"])
+        both = None if None in (a, b) else a or b
+        combined = None if a is None else a or late
+        for arm, answer, elapsed in zip(ARMS, (a, b, both, combined, late), (x, y, x+y, x+1, 1)):
+            coverage = report["coverage"][arm]
+            if answer is None or expected is None:
+                coverage["missing"] += 1
+            elif elapsed > item["budget_ms"]:
+                coverage["blocked"] += 1
+            else:
+                coverage["completed"] += 1
+                coverage["ms"] += elapsed
+                miss, hold = expected and not answer, answer and not expected
+                coverage["misses"] += miss
+                coverage["false_holds"] += hold
+                coverage["cost"] += item["miss_cost"] * miss + item["hold_cost"] * hold
         if None in (a, b, expected):
             report["missing"] += 1
             continue
-        x, y = item["first_ms"], item["second_ms"]
         # A fixed one millisecond allowance is a synthetic cost assumption.
         if max(x + y, x + 1) > item["budget_ms"]:
             report["blocked"] += 1
             continue
         report["completed"] += 1
-        late = timestamp(item["available"]) > timestamp(item["deadline"])
+        if expected and a != b:
+            report["unique_rescues"]["first" if a else "second"].append(digest(item["family"]))
         base = item["miss_cost"] if expected and not a else item["hold_cost"] if a and not expected else 0
         for arm, answer, elapsed in zip(ARMS, (a, b, a or b, a or late, late), (x, y, x+y, x+1, 1)):
             stats = report[arm]
@@ -65,7 +93,7 @@ def score(data):
 
 def step(row, action, args):
     if action == "invalidate":
-        require(set(args) == {"family"} and digest(args["family"]) in row["plan"]["families"])
+        require(set(args) == {"family"} and digest(key(args["family"], "family").casefold()) in row["plan"]["families"])
         row.update(state="invalidated")
         row.pop("report", None)
         return dict(state="invalidated")

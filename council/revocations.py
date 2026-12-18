@@ -59,7 +59,7 @@ def _apply(db, event):
     if action in ("clock", "handoff-uncertain"):
         # These checks read protection directly, even on a pre-acceptance restore.
         return
-    if action == "improvement-withdrawal":
+    if action in ("improvement-withdrawal", "contaminated") or action.startswith("dependency/"):
         # Separate identity fences remove all matching snapshots during recovery.
         return
     if action == "invalidate-improvements":
