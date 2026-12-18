@@ -68,8 +68,10 @@ def rehearse(root, language):
     require(send(action="decide", session="existing", packet=packet)["eligible"])
     output = send(action="decide", session="new", packet=packet)
     require(not output["eligible"])
-    require(send(action="audit", language="fa", contrary=False,
-                 provider_changed=True)["state"] == "rolled-back")
+    audit = dict(action="audit_outputs", required=["annex"])
+    require(send(**audit, language="en", outputs=[["annex"]] * 4)["state"] == "pilot")
+    incident = send(**audit, language="fa", outputs=[["annex"], ["annex"], [], []])
+    require(incident["state"] == "rolled-back" and incident["pattern"] == "procedure-associated")
     send(action="decide", session="new", packet=packet, reject=True)
     replay = send(action="replay", session="new", packet=packet, output=output["output"])
     require(not replay["original"] and replay["restored"])

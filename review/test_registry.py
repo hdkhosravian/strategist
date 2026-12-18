@@ -253,3 +253,24 @@ with ledger(sys.argv[1], clock=lambda: datetime.fromisoformat('2026-01-02T00:00+
         self.send(**dict(item, published=self.now))
         delayed = dict(item, published="2026-01-02T00:00Z", value=2)
         self.assertEqual(self.send(**delayed)["result"], "superseded")
+
+    def test_crossed_provider_audit(self):
+        from examples.improvement import compare
+        report = compare(self.send, END)
+        self.send(action="approve", receipt=report["receipt"], confirm="synthetic-canary")
+        args = dict(action="audit_outputs", language="fa", required=["annex"],
+                    outputs=[["annex"], ["annex"], ["annex"], []])
+        result = self.send(**args)
+        self.assertEqual(result["state"], "rolled-back")
+        self.assertEqual(result["pattern"], "interaction-or-unknown")
+
+    def test_overlapping_sources(self):
+        from examples.improvement import fixtures, propose
+        candidate = propose(self.send, END)["candidate"]
+        data = fixtures()
+        data[0].update(links=["source-a", "parent"])
+        data[1].update(links=["parent"])
+        with self.assertRaises(ValueError):
+            self.send(action="freeze", fixtures=data, candidate=candidate)
+        data[1]["links"] = ["source-b"]
+        self.send(action="freeze", fixtures=data, candidate=candidate)

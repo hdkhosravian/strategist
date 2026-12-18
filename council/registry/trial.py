@@ -62,8 +62,15 @@ def diagnose(now, identity, *, expires, confirm, packet, expected, severity, cau
 def freeze(row, fixtures):
     require(isinstance(fixtures, list) and 2 <= len(fixtures) <= 64)
     families, seen, languages = [], {row["example"]}, set()
+    ancestry = set()
     for item in fixtures:
-        require(set(item) == {"family", "packet", "expected"} and type(item["expected"]) is bool)
+        require(isinstance(item, dict) and set(item) - {"links"} == {"family", "packet", "expected"}
+                and type(item["expected"]) is bool)
+        links = item.get("links", [])
+        require(isinstance(links, list) and len(links) <= 16)
+        group = {key(v, "ancestry") for v in [item["family"], *links]}
+        require(not ancestry.intersection(group))
+        ancestry.update(group)
         packet = validate(item["packet"])
         family = digest(key(item["family"], "family"))
         require(family not in families and content(packet) not in seen)
@@ -89,6 +96,31 @@ def compare(fixtures):
                 wins=sum(p["gain"] == 1 for p in pairs), losses=sum(p["gain"] == -1 for p in pairs),
                 ties=sum(p["gain"] == 0 for p in pairs), critical=sum(b and not item["expected"]
                 for b, item in zip(after, fixtures)), inference="synthetic only")
+
+
+def audit_outputs(row, *, required, outputs, language):
+    """Old/old, old/new, new/old, new/new. Each output lists cited evidence IDs."""
+    require(language in ("fa", "en") and isinstance(outputs, list) and len(outputs) == 4)
+
+    def identifiers(values):
+        require(isinstance(values, list) and len(values) <= 32)
+        return {key(v, "evidence") for v in values}
+
+    needed = identifiers(required)
+    require(needed)
+    missing = [bool(needed - identifiers(values)) for values in outputs]
+    if missing == [False, False, True, True]:
+        pattern = "procedure-associated"
+    elif missing == [False, True, False, True]:
+        pattern = "provider-associated"
+    elif not any(missing):
+        pattern = "preserved"
+    else:
+        pattern = "interaction-or-unknown"
+    if any(missing[2:]):
+        row.update(state="rolled-back", incident=dict(language=language, pattern=pattern,
+                                                      missing=missing, attribution="unknown"))
+    return dict(state=row["state"], pattern=pattern, missing=missing)
 
 
 def step(row, action, args):
@@ -173,6 +205,9 @@ def step(row, action, args):
         original = run(arm, [packet])[0]
         require(args["output"] == digest([row["candidate"], session, packet, arm, original]))
         return dict(original=original, restored=run("baseline", [packet])[0], diagnostic_only=True)
+    if action == "audit_outputs":
+        require(state == "pilot")
+        return audit_outputs(row, **args)
     if action == "audit":
         require(state == "pilot" and set(args) == {"language", "contrary", "provider_changed"})
         require(args["language"] in ("fa", "en") and type(args["contrary"]) is bool

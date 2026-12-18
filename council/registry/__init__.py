@@ -151,7 +151,7 @@ def operate(store, case, now, action, if_version, ref, save_local, args):
         result = dict(result="expired")
     # Always leave room for rollback, withdrawal and expiry even after repeated reads.
     if len(row["history"]) >= 512:
-        require(action in ("rollback", "invalidate", "audit", "cancel", "withdraw"))
+        require(action in ("rollback", "invalidate", "audit", "audit_outputs", "cancel", "withdraw"))
         row["history"] = row["history"][-511:]
     row["history"].append([now, action, row["state"]])
     row["updated"] = end
