@@ -220,7 +220,7 @@ def _operate(store, run_id, now, action, *, case_id, task_id, selection=None, **
                 return jobs.RefusedJob(str(exc))
         adapter.dispatch(db, row, now, **args)
     elif action in ("ack", "publish"):
-        adapter.observe(db, row, now, acknowledgement=action == "ack", **args)
+        return task_id, adapter.observe(db, row, now, acknowledgement=action == "ack", **args)
     elif args or action not in ("status", "reconcile", "cancel"):
         raise ValueError("Invalid simulation task request")
     elif action == "reconcile":
@@ -289,6 +289,8 @@ def handle(store, now, *, action, run_id, **args):
             refresh(db, now)
         elif action != "status" or args:
             task_id = _operate(store, run_id, now, action, **args)
+            if action in ("ack", "publish"):
+                task_id, observation = task_id
             if isinstance(task_id, jobs.RefusedJob):
                 from .revocations import remember
                 remember(db, "provider-boundary", None, None, now, None)
@@ -297,6 +299,8 @@ def handle(store, now, *, action, run_id, **args):
         from .revocations import remember
         remember(db, "provider-boundary", None, None, now, None)
     result = {"simulation": True, "budget": _budget(db, _run(db, run_id))}
+    if action in ("ack", "publish"):
+        result["observation"] = observation
     if check:
         result["check"] = check
     if task_id:

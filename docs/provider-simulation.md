@@ -31,7 +31,7 @@ The first successful simulated dispatch opts into **schema 6**. Use the same ide
 All following actions require the run, case and task IDs. Both `ack` and `publish` additionally require `attempt_id` from `attempt.id`. They advance the offline fixture. No data leaves the journal.
 
 1. Optionally `ack` the dispatch. The state stays `unknown`. Call `reconcile` before publishing a receipt to reproduce an outage. The slot, calls and credits remain reserved.
-2. Use `publish` to make the scripted provider record available. Repeating publication cannot replace a receipt. The scenario is fixed at dispatch. No caller-supplied result, price or usage record is accepted.
+2. Use `publish` to make the scripted provider record available. Duplicate acknowledgements and publications return `observation=duplicate` without changing the original record. Reconcile the original attempt after a lost response. The scenario is fixed at dispatch. No caller-supplied result, price or usage record is accepted.
 3. Call `reconcile`. A matching terminal record settles once. A missing or mismatched receipt retains the reservation. Acknowledgement alone never provides an answer. The response always identifies independent review as missing.
 
 | Fixture | Simulated billing | Eligible outcome |

@@ -263,15 +263,22 @@ def _bind(db, case, record, now):
 
 
 def _check_sources(db, scope, now):
-    if db.execute("PRAGMA user_version").fetchone()[0] < 10:
-        return
     rows = db.execute("""SELECT forecast FROM forecasts WHERE case_id=? AND cohort=?
         UNION ALL SELECT record FROM forecast_records JOIN forecasts USING(case_id,event)
         WHERE case_id=? AND cohort=?""", (*scope, *scope))
     for row in rows:
         record = json.loads(row[0], object_pairs_hook=unique_pairs)
         for item in (record, record.get("baseline", {})):
-            if "evidence_id" in item and not db.execute("""SELECT 1 FROM memory_sources s
+            if "source" not in item:
+                continue
+            lineage.guard_retired(db, scope[0], item["source"])
+            if "evidence_id" not in item:
+                if lineage.enabled(db) and db.execute("""SELECT 1 FROM memory_sources
+                        WHERE case_id=? AND source_id=? AND origin!='observed'""",
+                        (scope[0], item["source"])).fetchone():
+                    raise ValueError("Unbound citation has non-observed ancestry")
+                continue
+            if not db.execute("""SELECT 1 FROM memory_sources s
                 JOIN revisions r ON s.note_id=r.note_id WHERE s.case_id=? AND s.source_id=?
                 AND s.note_id=? AND s.state='admitted' AND r.recorded<=?
                 AND (r.valid_until IS NULL OR r.valid_until>?)""",

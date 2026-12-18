@@ -366,3 +366,21 @@ class Outcomes(unittest.TestCase):
         self.call(**scope, action="forget", if_version=2, confirm="delete-lineage")
         with self.assertRaises(ValueError):
             self.freeze(if_version=3, origin="observed")
+
+    def test_quarantined_late_declaration_invalidates_an_unbound_citation(self):
+        from pathlib import Path
+        import shutil
+        self.freeze(origin="observed")
+        self.now += timedelta(days=1)
+        self.act()
+        self.resolve()
+        path = Path(self.home)/"private/council.sqlite3"
+        backup = shutil.copyfile(path, Path(self.home)/"backup")
+        self.call(op="lineage", action="register", source_id="prior-sales", case_id=self.case,
+                  origin="synthetic", parents=[], if_version=1, save_local=True)
+        for restored in (False, True):
+            if restored:
+                shutil.copyfile(backup, path)
+            for op in ("report", "history", "status"):
+                with self.assertRaises(ValueError):
+                    self.forecast(op, **({} if op == "report" else {"event": "buyer"}))

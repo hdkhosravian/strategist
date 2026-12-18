@@ -264,3 +264,16 @@ class SourceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.register(alias)
         self.register("replacement")
+
+    def test_quarantine_survives_restore_before_registration_even_without_erasure(self):
+        import shutil
+        from pathlib import Path
+        path = Path(self.home)/"private/council.sqlite3"
+        backup = shutil.copyfile(path, Path(self.home)/"backup")
+        self.register("customer", "synthetic")
+        self.register("copy", "derived", ["customer"])
+        shutil.copyfile(backup, path)
+        for alias in ("copy", "customer"):
+            with self.assertRaises(ValueError):
+                self.register(alias)
+        self.register("independent")

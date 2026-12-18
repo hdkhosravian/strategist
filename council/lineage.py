@@ -44,7 +44,7 @@ def guard_origin(db, alias):
 def guard_retired(db, case_id, alias):
     from .revocations import source_key
     if db.execute("""SELECT 1 FROM protection.revocations WHERE case_id=?
-                     AND action IN ('delete-lineage','withdraw-source') AND target=? LIMIT 1""",
+                     AND action IN ('delete-lineage','withdraw-source','quarantine-source') AND target=? LIMIT 1""",
                   (case_id, source_key(case_id, alias))).fetchone():
         raise ValueError("Use a fresh source identifier")
 
@@ -104,6 +104,11 @@ def _register(store, case_id, alias, now, *, origin, parents, if_version, save_l
                   VALUES(?,?,?,?,?)""", (case_id, alias, origin, state, now))
     db.executemany("INSERT INTO memory_edges(case_id,child,parent) VALUES(?,?,?)",
                    [(case_id, alias, p) for p in parents])
+    if blocked:
+        # Even a restore preceding registration must not turn a simulation into a fresh root.
+        from . import revocations
+        revocations.remember(db, "quarantine-source", case_id, revocations.source_key(case_id, alias),
+                             now, version)
     return dict(source_id=alias, state=state, version=version)
 
 

@@ -77,15 +77,20 @@ def observe(db, task, now, *, attempt_id, acknowledgement=False):
                   (attempt_id, now)).fetchone():
         raise ValueError("Clock precedes observed receipt")
     if acknowledgement:
-        db.execute("""UPDATE simulation_attempts SET acknowledged=coalesce(acknowledged,?)
+        if attempt["acknowledged"]:
+            return "duplicate"
+        db.execute("""UPDATE simulation_attempts SET acknowledged=?
                       WHERE id=?""", (now, attempt_id))
-        return
+        return "recorded"
+    if db.execute("SELECT 1 FROM simulation_receipts WHERE attempt_id=?", (attempt_id,)).fetchone():
+        return "duplicate"
     outcome = attempt["scenario"]
     calls, credits = _usage(task, outcome)
     db.execute("""INSERT INTO simulation_receipts
         (attempt_id,task_id,route,digest,observed,outcome,calls,credits)
-        VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(attempt_id) DO NOTHING""",
+        VALUES(?,?,?,?,?,?,?,?)""",
         (attempt_id, task["id"], task["route"], task["digest"], now, outcome, calls, credits))
+    return "recorded"
 
 
 def lookup(db, task, now, *, settled=False):

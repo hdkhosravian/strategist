@@ -155,6 +155,14 @@ class ProviderRecovery(SimulationCase):
         self.assertEqual(result["independent_review"], "missing")
         return result["attempt"]["id"]
 
+    def test_duplicate_provider_publication_is_flagged_without_losing_usage(self):
+        attempt = self.send()
+        for action in ("ack", "publish"):
+            for state in ("recorded", "duplicate"):
+                self.assertEqual(self.step(action, attempt_id=attempt)["observation"], state)
+        for _ in range(2):
+            self.assertEqual(self.step("reconcile")["budget"]["spent_credits"], 20)
+
     def test_rollback_after_ack_retains_unknown_reservation(self):
         attempt = self.send()
         self.now += timedelta(seconds=10)
