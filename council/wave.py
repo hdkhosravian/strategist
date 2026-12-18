@@ -48,7 +48,7 @@ def _finish(store, case_id, wave_id, ticket, output):
     job_id, lease, request, pid, started = ticket
     with db:
         db.execute("BEGIN IMMEDIATE")
-        now = timestamp(store.clock().isoformat())
+        now = store.observe("wave")
         jobs.refresh(db, now)
         case = store._case(case_id)
         row = jobs._get(db, case, job_id)
@@ -100,7 +100,7 @@ def run(store, *, case_id, if_version, assignments, save_local):
         if case["version"] != if_version:
             raise ValueError("Stale case version")
         _extend(db, 14, True)
-        now = timestamp(store.clock().isoformat())
+        now = store.observe("wave")
         jobs.refresh(db, now)
         provider_sim.refresh(db, now)
         tickets = []
@@ -140,7 +140,7 @@ def run(store, *, case_id, if_version, assignments, save_local):
     # Snapshot all outcomes together. Never present a prior receipt as new work.
     with db:
         db.execute("BEGIN IMMEDIATE")
-        now = timestamp(store.clock().isoformat())
+        now = store.observe("wave")
         jobs.refresh(db, now)
         case = store._case(case_id)
         rows = [jobs.handle(db, case, now, action="status", job_id=item["job_id"])

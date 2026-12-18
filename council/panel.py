@@ -79,7 +79,7 @@ def run(store, *, case_id, if_version, panel, records, constraints, save_local):
     db = store.db
     with db:
         db.execute("BEGIN IMMEDIATE")
-        now = timestamp(store.clock().isoformat())
+        now = store.observe("panel")
         case = store._case(case_id)
         jobs.refresh(db, now)
         audit = []

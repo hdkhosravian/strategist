@@ -56,6 +56,9 @@ def source_key(case_id, alias):
 
 def _apply(db, event):
     case, target, action = event["case_id"], event["target"], event["action"]
+    if action in ("clock", "handoff-uncertain"):
+        # These checks read protection directly, even on a pre-acceptance restore.
+        return
     if action == "improvement-withdrawal":
         # Separate identity fences remove all matching snapshots during recovery.
         return

@@ -118,7 +118,9 @@ This is optional. Configure a trusted Hermes v1.0.4 installation and an eligible
 
 Add `"receipt": true` to the advise request to print a local receipt to stderr after the subprocess exits. It records the requested route, start time, case version, expiry, omitted categories, exit code and SHA-256 and length of the UTF-8 prompt supplied to Hermes. Protect this metadata. It cannot verify delivery, the final provider or Hermes-added context.
 
-This check runs at dispatch. A previously delivered prompt cannot be recalled by deleting the local record. Confirmation is local and repeatable until expiry, so avoid resubmitting a request after an uncertain result. The tests exercise the real Hermes argument parser and stdin reader when available, with gateway execution mocked.
+This check runs at dispatch. A previously delivered prompt cannot be recalled by deleting the local record. Under the journal writer lock the controller rebuilds the selection, binds the executable path, config bytes and route overrides, and consumes each reviewed digest once. That commit is local acceptance. The protection file records possible delivery even if the child never starts, acknowledgement is lost or the case is then deleted. No lock spans the child response. After uncertainty, reconcile externally before considering a new approval. No real handoff was exercised in the audit.
+
+The protection file also carries a UTC high-water mark across refusals, restarts and main-only restores. A backward clock hides cross-case recall and blocks new knowledge and grants. Revocation and erasure remain available at the high-water mark. Correct the system clock and wait until the protected instant before resuming. Never lower the mark or restore both files. Prior reads from versions without clock tracking cannot be reconstructed. The tests exercise the real Hermes argument parser and stdin reader when available, with gateway execution mocked.
 
 ## Optional worker storage
 

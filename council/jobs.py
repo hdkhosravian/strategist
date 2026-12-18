@@ -156,6 +156,10 @@ def _check_input(row, payload):
 
 def _dispatch(db, row, now, *, worker, lease, payload):
     _authorize(row, worker, lease, ("leased",))
+    issued = db.execute("""SELECT at FROM job_events WHERE job_id=? AND attempt=?
+                           AND state='leased'""", (row["id"], row["attempt"])).fetchone()
+    if not issued or not row["created"] <= issued[0] <= now < row["lease_until"]:
+        raise ValueError("Invalid lease chronology")
     _check_input(row, payload)
     _transition(db, row["id"], now, "dispatching")
     return {}
@@ -192,8 +196,15 @@ def _deliver(db, row, now, *, worker, lease, payload):
     return {}
 
 
-def _verified(row, receipt):
-    if (not receipt or receipt["route"] != roles.ROUTE
+def _verified(db, row, receipt, now):
+    history = db.execute("""SELECT at,state FROM job_events WHERE job_id=? AND attempt=?
+                            ORDER BY seq""", (row["id"], row["attempt"])).fetchall()
+    times = [entry["at"] for entry in history]
+    if (not receipt or len(times) < 2 or times != sorted(times)
+            or [e["state"] for e in history[:2]] != ["leased", "dispatching"]
+            or not row["created"] <= times[0] <= times[1] <= receipt["at"] <= now
+            or times[-1] > now or receipt["at"] >= row["deadline"]
+            or receipt["route"] != roles.ROUTE
             or any(receipt[k] != row[k] for k in ("attempt", "worker", "role", "route", "digest"))
             or (row["lease"] is not None and receipt["lease"] != row["lease"])
             or not row["created"] <= receipt["at"] < row["lease_until"]):
@@ -209,7 +220,7 @@ def _reconcile(db, row, now):
     blocked = reason in ("cancelled", "stale", "expired")
     if receipt:
         try:
-            checked = _verified(row, receipt)
+            checked = _verified(db, row, receipt, now)
         except (ValueError, TypeError):
             _transition(db, row["id"], now, "quarantined", "invalid_receipt")
         else:
@@ -281,7 +292,7 @@ def _apply(db, case, now, action, job_id, args):
     receipt = _receipt(db, row)
     extra["receipt"] = receipt is not None
     if row["state"] == "completed":
-        verified = _verified(row, receipt)
+        verified = _verified(db, row, receipt, now)
         if verified.get("floor_status") == "incomplete":
             _transition(db, row["id"], now, "quarantined", "incomplete_schedule")
             return _apply(db, case, now, "status", job_id, {})

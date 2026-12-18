@@ -84,13 +84,13 @@ def _send(db, board, now, action, *, token, source, target=""):
                (uuid4().hex, board["id"], author[0], action, target, source, now))
 
 
-def handle(db, case, now, *, board_id, action, **args):
+def handle(db, case, now, *, board_id, action, clock_fault=False, **args):
     board = db.execute("SELECT * FROM boards WHERE id=? AND case_id=?",
                        (key(board_id, "board_id"), case["id"])).fetchone()
     if not board:
         raise ValueError("Unknown board for this case")
     state = board["closed"]
-    if not state and (case["version"] != board["version"] or now < board["created"]):
+    if not state and (clock_fault or case["version"] != board["version"] or now < board["created"]):
         state = "stale"
     if not state and db.execute(
             "SELECT 1 FROM board_messages WHERE board=? AND at>? LIMIT 1", (board_id, now)

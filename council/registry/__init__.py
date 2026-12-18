@@ -182,6 +182,8 @@ def operate(store, case, now, action, if_version, ref, save_local, args):
             result = review(row, now, action, args)
     check_dependencies(db, cid, row)
     end = timestamp(store.clock().isoformat())
+    if action in ("cancel", "withdraw", "rollback", "invalidate"):
+        end = max(now, end)
     require(end >= now)
     if end >= row["expires"] and row["state"] != "revoked":
         row = dict(state="expired", expires=row["expires"], history=[])

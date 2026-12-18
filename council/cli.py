@@ -1,6 +1,6 @@
 """Local case commands accept one JSON object over stdin, never case text in argv."""
-from datetime import datetime, timezone
 import hmac
+from hashlib import sha256
 import json
 import os
 import re
@@ -10,7 +10,8 @@ import sqlite3
 import sys
 
 from .analysis import compare_rates, information, regret
-from .brief import prepare
+from .brief import prepare, project
+from . import revocations
 from .cash import calculate
 from .evidence import assess, research_plan
 from .intake import interview
@@ -37,14 +38,30 @@ def _advise(home, request):
     if not hermes:
         raise ValueError("Install Hermes and make its executable available on PATH")
     with ledger(home) as store:
-        preview = _preview(store, request)
+        preview = _preview(home, store, request)
     if not hmac.compare_digest(preview["digest"], digest):
         raise ValueError("The selection or route changed. Review a new preview.")
     command = [hermes, "chat", "--cli", "--safe-mode", "--oneshot", "--quiet",
                "--provider", preview["provider"], "--model", preview["model"],
                "--toolsets", "clarify", "--query-file", "-"]
     env = dict(os.environ, HERMES_HOME=str(home), PYTHONIOENCODING="utf-8")
-    started = datetime.now(timezone.utc).isoformat()
+    # Acceptance is the irreversible local boundary. A lost response must
+    # never license another attempt, even after restoring an older journal.
+    with ledger(home) as store, store.db:
+        db = store.db
+        db.execute("BEGIN IMMEDIATE")
+        started = store.observe("advise")
+        cid = request["case_id"]
+        fields = request.copy()
+        fields.pop("case_id")
+        view = store._view("recall", started, case_id=cid, mechanisms=fields.pop("mechanisms", None))
+        current = _bind(home, project(view, **fields))
+        if current["digest"] != digest or shutil.which("hermes") != hermes:
+            raise ValueError("Selection or route changed before acceptance")
+        if db.execute("""SELECT 1 FROM protection.revocations WHERE action='handoff-uncertain'
+                         AND case_id=? AND target=?""", (cid, digest)).fetchone():
+            raise ValueError("Already accepted. Delivery is uncertain. Do not retry.")
+        revocations.remember(db, "handoff-uncertain", cid, digest, started, current["case_version"])
     result = subprocess.run(command, input=preview["prompt"].encode("utf-8"),
                             cwd=home / "workspace", env=env, check=False)
     if receipt:
@@ -56,9 +73,16 @@ def _advise(home, request):
     return result.returncode
 
 
-def _preview(store, fields):
+def _bind(home, preview):
+    route = [preview["digest"], shutil.which("hermes"),
+             sha256((home / "config.yaml").read_bytes()).hexdigest(),
+             {k: v for k, v in os.environ.items() if k.endswith(("_BASE_URL", "_API_BASE"))}]
+    return dict(preview, digest=sha256(json.dumps(route, sort_keys=True).encode()).hexdigest())
+
+
+def _preview(home, store, fields):
     try:
-        return prepare(store, **fields)
+        return _bind(home, prepare(store, **fields))
     except TypeError as exc:
         raise ValueError("Missing or unexpected preview fields") from exc
 
@@ -107,7 +131,7 @@ def run(home, stream, *, advise=False):
             with ledger(home) as store:
                 if request.get("op") == "preview":
                     request.pop("op")
-                    result = _preview(store, request)
+                    result = _preview(home, store, request)
                 else:
                     result = store.execute(request)
         except sqlite3.Error as exc:

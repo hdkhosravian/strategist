@@ -131,6 +131,33 @@ class Ledger:
         self.db = db
         self.clock = clock
 
+    def observe(self, op, action=None):
+        """Under the writer lock. The latest time survives a main-file restore."""
+        now = timestamp(self.clock().isoformat())
+        last = self.db.execute("""SELECT recorded FROM protection.revocations
+            WHERE action='clock' ORDER BY serial DESC LIMIT 1""").fetchone()
+        if last:
+            floor = last[0]
+        else:
+            # Bootstrap existing journals from recorded knowledge, never effective dates.
+            floor = self.db.execute("""SELECT max(at) FROM (
+                SELECT max(recorded) at FROM revisions UNION ALL SELECT max(created) FROM cases
+            )""").fetchone()[0] or now
+        if not last or now > floor:
+            revocations.remember(self.db, "clock", None, None, max(now, floor), None)
+        self.clock_fault = now < floor
+        if self.clock_fault:
+            # A fault must never prevent revocation or create earlier evidence.
+            if op in ("view", "recall"):
+                return now
+            if (op in ("forget", "inventory") or op == "board" and action != "open"
+                    or action in ("cancel", "revoke", "withdraw", "forget", "rollback", "invalidate")
+                    or op in ("job", "reader", "provider_sim") and action in ("status", "list", "pending")
+                    or op == "provider_sim" and action == "start"):
+                return floor
+            raise ValueError("Clock rollback. Correct the clock before continuing.")
+        return now
+
     def execute(self, request):
         if not isinstance(request, dict):
             raise ValueError("Expected one JSON request")
@@ -156,8 +183,9 @@ class Ledger:
         if (op == "record" and "note_id" in args) or (op == "revise" and not args.get("note_id")):
             raise ValueError("Use revise with a note_id or record without one")
         with self.db:
-            self.db.execute("BEGIN" if op in ("view", "recall", "inventory") else "BEGIN IMMEDIATE")
-            now = timestamp(self.clock().isoformat())
+            self.db.execute("BEGIN IMMEDIATE")
+            now = self.observe(op, args.get("action"))
+            self.db.execute("SAVEPOINT request")
             try:
                 if op in ("record", "revise"):
                     lineage.guard_manual(self.db, args)
@@ -170,9 +198,12 @@ class Ledger:
                     result = jobs.recoverable(self.db, commands[op], op, now, args)
                 else:
                     result = commands[op](op, now, **args)
-            except TypeError as exc:
-                raise ValueError("Missing or unexpected request fields") from exc
-        if isinstance(result, (reader.ClosedRequest, jobs.RefusedJob)):
+            except (TypeError, ValueError) as exc:
+                # A refusal rolls back the operation but not the observed clock.
+                self.db.execute("ROLLBACK TO request")
+                result = exc if isinstance(exc, ValueError) else ValueError("Missing or unexpected request fields")
+            self.db.execute("RELEASE request")
+        if isinstance(result, ValueError):
             raise result
         return result
 
@@ -263,9 +294,11 @@ class Ledger:
     def _board(self, op, now, *, case_id, action, **args):
         case = self._case(case_id)
         _extend(self.db, 7, action == "open")
+        if "clock_fault" in args:
+            raise ValueError("Unexpected board field")
         if action == "open":
             return review_board.start(self.db, case, now, **args)
-        return review_board.handle(self.db, case, now, action=action, **args)
+        return review_board.handle(self.db, case, now, action=action, clock_fault=self.clock_fault, **args)
 
     def _provider_sim(self, op, now, args):
         if args.get("action") == "pending" and args.keys() == {"action", "case_id"}:
@@ -450,7 +483,7 @@ class Ledger:
                     r.version=(SELECT max(y.version) FROM revisions y WHERE y.note_id=n.id)))
              ORDER BY r.recorded DESC, n.id
         """, {"scope": case["scope"], "purpose": case["purpose"], "cutoff": cutoff,
-              "effective": effective, "case_id": case_id, "now": now, "recall": op == "recall"})
+              "effective": effective, "case_id": case_id, "now": now, "recall": op == "recall" and not getattr(self, "clock_fault", False)})
         missing = revocations.missing_revisions(self.db, case_id)
         blocked = (settlement.suspended(self.db, now, case["scope"], case["purpose"], case_id)
                    if op == "recall" else set())
