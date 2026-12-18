@@ -43,6 +43,7 @@ def notice(row, now, *, source, origin, stage, occurred, published, known, value
         if published < previous["published"]:
             return "superseded"
         if fact == previous["fact"]:
+            previous.update(published=published, known=max(known, previous["known"]))
             return "duplicate"
         if published == previous["published"]:
             return "conflict"
@@ -68,6 +69,8 @@ def review(row, now, action, args):
         return dict(result="unknown")
     if row["kind"] == "feed":
         result = notice(row, now, **args)
+        if result != "conflict":
+            row["successful"] = now
         if result in ("conflict", "duplicate", "superseded"):
             return dict(result=result)
     else:
@@ -95,6 +98,7 @@ def handle(store, case, now, *, action, if_version, ref, save_local, **args):
 
 def operate(store, case, now, action, if_version, ref, save_local, args):
     require_save(save_local)
+    key(action, "action")
     require(type(if_version) is int and if_version == case["version"] and now >= case["created"])
     db, cid = store.db, case["id"]
     identity = digest([cid, key(ref, "ref")])
@@ -145,7 +149,10 @@ def operate(store, case, now, action, if_version, ref, save_local, args):
     if end >= row["expires"] and row["state"] != "revoked":
         row = dict(state="expired", expires=row["expires"], history=[])
         result = dict(result="expired")
-    require(len(row["history"]) < 512)
+    # Always leave room for rollback, withdrawal and expiry even after repeated reads.
+    if len(row["history"]) >= 512:
+        require(action in ("rollback", "invalidate", "audit", "cancel", "withdraw"))
+        row["history"] = row["history"][-511:]
     row["history"].append([now, action, row["state"]])
     row["updated"] = end
     db.execute("INSERT OR REPLACE INTO improvements VALUES(?,?,?,?)",

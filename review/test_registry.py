@@ -204,3 +204,52 @@ class Registry(unittest.TestCase):
         self.send(action="withdraw")
         with self.assertRaises(ValueError):
             self.send(action="replay", session="pilot", packet=packet, output="fake")
+
+    def test_concurrent_checks_and_interrupted_publication(self):
+        import subprocess
+        import sys
+        import json
+        from concurrent.futures import ThreadPoolExecutor
+
+        self.grant()
+        script = """
+import json, os, sys
+from datetime import datetime
+from council.store import ledger
+with ledger(sys.argv[1], clock=lambda: datetime.fromisoformat('2026-01-02T00:00+00:00')) as s:
+    if sys.argv[2] == 'before':
+        s.db.set_trace_callback(lambda q: os._exit(73) if q == 'COMMIT' else None)
+    s.execute(json.load(sys.stdin))
+    os._exit(74)
+"""
+        request = dict(self.common, action="check", available=True)
+        for when, code in (("before", 73), ("after", 74)):
+            result = subprocess.run([sys.executable, "-B", "-c", script, str(self.home), when],
+                                    input=json.dumps(request).encode())
+            self.assertEqual(result.returncode, code)
+            self.now = "2026-01-02T00:00Z"
+            self.assertEqual(len(self.send(action="status")["receipts"]), int(when == "after"))
+        self.common["ref"] = "concurrent"
+        self.grant()
+        with ThreadPoolExecutor(2) as pool:
+            outcomes = list(pool.map(lambda _: self.send(action="check", available=True)["result"], range(2)))
+        self.assertCountEqual(outcomes, ["reminder", "duplicate"])
+
+    def test_expiry_while_checking(self):
+        self.grant()
+        clocks = iter([datetime.fromisoformat(t.replace("Z", "+00:00")) for t in (START, END)])
+        with ledger(self.home, clock=lambda: next(clocks)) as store:
+            result = store.execute(dict(self.common, action="check", available=True))
+            self.assertEqual(result, {"result": "expired"})
+        with self.assertRaises(ValueError):
+            self.send(action="check", available=True)
+
+    def test_newer_duplicate_fences_out_of_order_revision(self):
+        self.grant("feed")
+        self.now = "2026-01-03T00:00Z"
+        item = dict(action="check", available=True, source="port", origin="notice",
+                    stage="enforcement", published=START, known=self.now, occurred=START, value=1)
+        self.send(**item)
+        self.send(**dict(item, published=self.now))
+        delayed = dict(item, published="2026-01-02T00:00Z", value=2)
+        self.assertEqual(self.send(**delayed)["result"], "superseded")
