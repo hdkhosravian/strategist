@@ -58,3 +58,9 @@ Hermes children inherit capabilities and can see project context. A clean conver
 For a payment dispute, cite the affected buyer, term and amendment scope before using runway. Preserve both the original observation and the challenge. A local calculation panel can compare declared records and show an explicit reconstruction. Report a reconstruction as such. Independent advice needs an actual separate assignment, verified recipient and reply. A PID, three slot reservations, a route label, billing event or operator-entered objection alone cannot prove it. Withhold synthesis while a required return is missing. Recalculate a material warning even if the submission failed its schema.
 
 After a change of objective, retire the old ranking, ask which limits still bind, recheck current evidence and retain the prior explanation privately. A new audience needs fresh recipients and a reviewed minimal brief. Never forward the earlier thread. Returning to private mode cannot erase copies already released. A volunteer specialist gets no tools by default. Require a recurring gap, disjoint comparisons, owner review and retirement criteria. Use arithmetic for a conversion error.
+
+### Changing a procedure
+
+Keep a proposed correction separate from active instructions. Compare missed warnings and false holds on matched families. Preserve rare dissent when removing a role would lose a material check. A critical omission stops a pilot. Keep source permissions, routing and approval under owner control. Never treat a procedure as authorization.
+
+حذف یک نقش را با مواردی بسنج که فقط همان نقش خطر را دیده است. نتیجه تمرین ساختگی مجوز تغییر رویه نیست.

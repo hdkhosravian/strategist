@@ -48,7 +48,7 @@ python3 -B examples/forecast_review.py
 python3 -B examples/lineage_review.py
 ```
 
-The [simulation rehearsal](phase-5.md) requires the trusted 592ff1f Git object and schema 16 launcher. Read [ADR 0010](adr/0010-simulation.md) before opting into schema 17. Preserve the current protection file and keep plans outside the repository. Never give actors or solvers access to evaluation material. Compare the synthetic loss with the [independent evidence requirements](simulation-trial.md). Keep the live gates open and do not start Phase 6 without authorization.
+The [simulation rehearsal](phase-5.md) requires the trusted 592ff1f Git object and schema 16 launcher. Read [ADR 0010](adr/0010-simulation.md) before opting into schema 17. Preserve the current protection file and keep plans outside the repository. Never give actors or solvers access to evaluation material. Compare the synthetic loss with the [independent evidence requirements](simulation-trial.md). Keep the live gates open. Phase 6 authorization covers offline engineering only.
 
 The Phase 4 replay requires a1570d1 in the trusted checkout. It kills a disposable migration process, reopens the journal and runs two synthetic six-month decisions. Read [ADR 0009](adr/0009-experience.md) before any migration. Keep the two [phase decisions](phase-4.md) separate. Run the pinned interpreter's review.phase0 and current suite, then the companion and controlled Chromium checks. Never infer live experience or external authorization from those runs.
 
@@ -76,3 +76,7 @@ Keep credentials, personal material, browser state, private source documents and
 ## Report and resume
 
 Keep progress updates brief. Record the branch, base and verified commit links, changes, test results, assumptions, remaining gaps and next acceptance test. Do not mark an unverified claim complete. Continue approved work while useful steps remain. If a real blocker requires owner input, state the precise decision or missing prerequisite, what was already verified and what can resume afterward. Avoid asking for permission already granted.
+
+## Phase 6 continuation
+
+Read [the evidence register](phase-6.md), [ADR 0011](adr/0011-improvement.md), [operations](improvement.md) and [evaluation protocol](improvement-trial.md). Inspect council/registry and the protected restore tests. Run `python3 -B -m review.phase6` from the repository root with the trusted 71119a4 object available. Run `python3 -B examples/improvement.py` in addition to the earlier checks. Preserve the latest protection file. Keep all earlier empirical gates open. No production release or subsequent phase is authorized.

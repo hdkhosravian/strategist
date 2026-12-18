@@ -282,3 +282,7 @@ For each case, prewrite the visible brief, hidden facts, what questions release 
 **A small pilot cannot certify superiority.** With 8 wins in 12 independent, untied decisions, a two-sided exact sign test against equal win probability gives p ≈ 0.388. Even that calculation assumes independence, which translations and near-duplicates violate. Use the pilot to find failures. Expand the prospective set before making general performance claims. Keep the simpler route when the benefit is unclear.
 
 For verifiable binary forecasts freeze the probability p, decision assumed, as-of time, horizon and outcome definition before resolution. Score (p − y)² when the event resolves and compare to a preselected base rate on matched questions. Record coverage, unresolved questions and conditional forecasts invalidated by a different action. Never score unobserved alternative histories as failures. Separately track decision reversals, actual downside, time spent and the owner's assessment at review. Update a reusable lesson only after examining competing explanations.
+
+## Phase 6 · Improvement
+
+[PR 10](phase-6.md) adds an opt-in schema 18 registry, synthetic arithmetic and warning comparisons, masked grading, reversible local assignments, protected review receipts and read-only installed profile comparison. [Operations](improvement.md) require no service. Role identities are synthetic. Read [the protocol](improvement-trial.md) before planning independent evaluation.

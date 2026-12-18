@@ -34,6 +34,10 @@ Run `python3 -B examples/lineage_review.py` to trace [source dependencies](docs/
 
 Use `python3 -B review/benchmark.py` to verify the 100-case archive, or add `--brief S071` to see one opening without its solution.
 
+## Rehearse a change offline
+
+Run `python3 -B examples/improvement.py` for a disposable negotiation comparison. Read the [operating guide](docs/improvement.md) and [Phase 6 evidence](docs/phase-6.md) before enabling schema 18. Trials and owner-invoked reviews never start a monitor or update an installed skill.
+
 ## Run Hermes locally
 
 Install [Hermes Agent](https://github.com/NousResearch/hermes-agent#quick-install) with the `hermes` executable on your PATH. The launcher uses Python 3.10+ and the standard library. The configuration was checked against [Hermes v1.0.4](https://github.com/NousResearch/hermes-agent/releases/tag/v1.0.4).

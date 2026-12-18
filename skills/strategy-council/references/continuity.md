@@ -50,3 +50,9 @@ When the owner asks for a reusable record, provide a minimal handoff in the conv
 - **Review** — what was expected by when, actual outcome if observed, which assumption to revise and which previous record this replaces.
 
 At resumption, recheck permissions, dates and the one assumption most likely to have expired before treating a prior decision as active.
+
+### Review recovery
+
+Check current authority, source, purpose and decision window before a manual review. Give the actual remaining time. After lock, discuss remedies only within a valid grant. A local receipt cannot establish external delivery. Treat outages as unknown and collapse translations to the original notice. Do not start monitoring.
+
+در بازبینی دیرهنگام، زمان واقعی باقی‌مانده را بگو. پس از پایان مهلت فقط راه جبران را در محدوده مجوز بررسی کن. قطع دسترسی نشانه نبود رویداد نیست.
