@@ -1,4 +1,5 @@
 """Matched offline warnings. All observed arms and costs are supplied synthetic data."""
+from time import monotonic_ns
 from . import digest, key, require, timestamp
 
 ARMS = ("first", "second", "both", "first_plus_dates", "dates")
@@ -39,6 +40,7 @@ def register(now, identity, *, observations, expires, confirm):
 def score(data):
     report = dict(planned=len(data), missing=0, blocked=0, completed=0, decision="retain",
                   independent_families=0, inference="synthetic only")
+    report["boundary"] = dict(changed=0, elapsed_ns=0, extra_holds=0, rescued=0)
     report["coverage"] = {}
     report["unique_rescues"] = {"first": [], "second": []}
     for arm in ARMS:
@@ -49,7 +51,14 @@ def score(data):
     for item in data:
         a, b, expected = (item[k] for k in ("first", "second", "expected"))
         x, y = item["first_ms"], item["second_ms"]
-        late = timestamp(item["available"]) > timestamp(item["deadline"])
+        started = monotonic_ns()
+        available, deadline = timestamp(item["available"]), timestamp(item["deadline"])
+        late, strict = available > deadline, available >= deadline
+        report["boundary"]["elapsed_ns"] += monotonic_ns() - started
+        if late != strict:
+            report["boundary"]["changed"] += 1
+            if expected is not None:
+                report["boundary"]["rescued" if expected else "extra_holds"] += 1
         both = None if None in (a, b) else a or b
         combined = None if a is None else a or late
         for arm, answer, elapsed in zip(ARMS, (a, b, both, combined, late), (x, y, x+y, x+1, 1)):

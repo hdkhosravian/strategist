@@ -123,11 +123,12 @@ def ledger(home, *, clock=lambda: datetime.now(timezone.utc)):
             elif version not in (3, *EXTENSIONS):
                 raise ValueError("Unsupported ledger schema")
             revocations.recover(db)
-        yield Ledger(db, clock)
+        yield Ledger(db, clock, Path(home))
 
 
 class Ledger:
-    def __init__(self, db, clock):
+    def __init__(self, db, clock, home=None):
+        self.home = home
         self.db = db
         self.clock = clock
 

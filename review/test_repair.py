@@ -151,7 +151,7 @@ class Repair(unittest.TestCase):
             else:
                 r.send(action="invalidate", family="reverse")
             with self.assertRaises(ValueError):
-                other(action="approve", receipt=report["receipt"], confirm="synthetic-canary")
+                other(action="approve", receipt=report["receipt"], capability=report["release"], confirm="synthetic-canary")
 
     def test_warning_aliases_registration_and_coverage(self):
         r = self.fresh()
@@ -204,7 +204,7 @@ class Repair(unittest.TestCase):
     def test_weekly_veto_and_currency(self):
         r = self.fresh()
         report = compare(r.send, END)
-        approval = dict(action="approve", receipt=report["receipt"], confirm="synthetic-canary")
+        approval = dict(action="approve", receipt=report["receipt"], capability=report["release"], confirm="synthetic-canary")
         fields = dict(r.common, op="weekly", action="open", authority="signed",
                       minutes={"2026-01-05": 840}, limit_minutes=720, confirm="set-weekly-limit")
         from council.store import ledger
@@ -216,7 +216,7 @@ class Repair(unittest.TestCase):
             r.send(**approval)
         r = self.fresh()
         report = compare(r.send, END)
-        r.send(**dict(approval, receipt=report["receipt"]))
+        r.send(**dict(approval, receipt=report["receipt"], capability=report["release"]))
         r.send(action="open", session="pilot")
         with self.assertRaises(ValueError):
             r.send(action="decide", session="pilot", packet=dict(fixtures()[0]["packet"], unit="EUR"))

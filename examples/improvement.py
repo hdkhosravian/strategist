@@ -30,8 +30,10 @@ def propose(send, expires, permissions=None):
 
 def compare(send, expires):
     candidate = propose(send, expires)["candidate"]
-    registration = send(action="freeze", fixtures=fixtures(), candidate=candidate)["registration"]
-    return send(action="evaluate", fixtures=fixtures(), registration=registration)
+    frozen = send(action="freeze", fixtures=fixtures(), candidate=candidate)
+    report = send(action="evaluate", fixtures=fixtures(), registration=frozen["registration"])
+    # Private synthetic coordinator only. Never display or forward the release secret.
+    return dict(report, release=frozen["capabilities"]["release"])
 
 
 def main():
@@ -50,7 +52,9 @@ def main():
             return call(op="improvement", ref="pilot", case_id=ref["case_id"], if_version=1,
                         save_local=True, **fields)
 
-        print(json.dumps(compare(send, (datetime.now(timezone.utc) + timedelta(days=1)).isoformat())))
+        report = compare(send, (datetime.now(timezone.utc) + timedelta(days=1)).isoformat())
+        report.pop("release")
+        print(json.dumps(report))
 
 
 if __name__ == "__main__":

@@ -137,7 +137,17 @@ def safety(store, case, now):
     view = store._view("view", now, case_id=cid)
     require(not view.get("corrections_missing") and
             not any(n["kind"] == "constraint" for n in view["notes"]))
-    return digest([cid, case["purpose"], case["version"], weekly])
+    from hashlib import sha256
+    profile = {}
+    home = store.home
+    paths = [home / name for name in ("config.yaml", "SOUL.md", ".strategy-council-home")]
+    paths.extend(sorted((home / "skills/strategy-council").rglob("*")))
+    for path in paths:
+        require(not path.is_symlink())
+        if path.is_file():
+            require(path.stat().st_nlink == 1 and path.stat().st_size <= 2**20)
+            profile[str(path.relative_to(home))] = sha256(path.read_bytes()).hexdigest()
+    return digest([cid, case["purpose"], case["version"], weekly, profile])
 
 
 def handle(store, case, now, *, action, if_version, ref, save_local, **args):
@@ -153,7 +163,7 @@ def operate(store, case, now, action, if_version, ref, save_local, args):
     require(key(action, "action") in {
         "authorize", "status", "ack", "check", "cancel", "withdraw", "invalidate", "score",
         "register_warnings", "diagnose", "propose_change", "freeze", "evaluate", "approve",
-        "open", "decide", "replay", "audit", "audit_outputs", "rollback", "ballot", "grade"})
+        "open", "decide", "replay", "audit", "audit_outputs", "audit_terms", "rollback", "ballot", "grade"})
     if action in ("cancel", "withdraw", "rollback", "status"):
         require(not args)
     require(type(if_version) is int and if_version == case["version"] and now >= case["created"])

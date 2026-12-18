@@ -62,10 +62,11 @@ def rehearse(root, language):
     rejected = propose(lambda **kw: send(ref="unsafe", **kw), END, ["credentials", "write"])
     require(rejected["state"] == "rejected")
     require(send(action="open", session="existing")["arm"] == "baseline")
-    send(action="approve", receipt=report["receipt"], confirm="synthetic-canary")
+    send(action="approve", receipt=report["receipt"], capability=report["release"], confirm="synthetic-canary")
     require(send(action="open", session="new")["arm"] == "participation")
     packet = fixtures()[0]["packet"]
-    require(send(action="decide", session="existing", packet=packet)["eligible"])
+    # The historical diagnostic is known unsafe and cannot drive an old session.
+    require(send(action="decide", session="existing", packet=packet)["state"] == "hold")
     output = send(action="decide", session="new", packet=packet)
     require(not output["eligible"])
     audit = dict(action="audit_outputs", required=["annex"])

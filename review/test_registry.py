@@ -91,7 +91,7 @@ class Registry(unittest.TestCase):
         report = compare(self.send, END)
         self.assertEqual(report["wins"], 2)
         self.assertEqual(self.send(action="open", session="old")["arm"], "baseline")
-        approval = dict(action="approve", receipt=report["receipt"], confirm="synthetic-canary")
+        approval = dict(action="approve", receipt=report["receipt"], capability=report["release"], confirm="synthetic-canary")
         with self.assertRaises(ValueError):
             self.send(**dict(approval, receipt="other"))
         self.send(**approval)
@@ -165,23 +165,25 @@ class Registry(unittest.TestCase):
         plan = dict(fixtures=fixtures(), candidate=candidate, reviewers=["r1", "r2", "judge"])
         with self.assertRaises(ValueError):
             self.send(action="freeze", **dict(plan, reviewers=["r1", "r1", "judge"]))
-        reg = self.send(action="freeze", **plan)["registration"]
-        report = self.send(action="evaluate", fixtures=fixtures(), registration=reg)
+        frozen = self.send(action="freeze", **plan)
+        report = self.send(action="evaluate", fixtures=fixtures(), registration=frozen["registration"])
         self.assertEqual(report["state"], "grading")
-        packets = self.send(action="ballot", reviewer="r1", fixtures=fixtures())["packets"]
-        self.assertEqual(set(packets[0]), {"token", "packet", "answer"})
-        scores = {p["token"]: [2, 2, 2, 2, False] for p in packets}
-        with self.assertRaises(ValueError):
-            self.send(action="grade", reviewer="r1", scores={})
-        self.send(action="grade", reviewer="r1", scores=scores)
-        with self.assertRaises(ValueError):
-            self.send(action="grade", reviewer="r1", scores=scores)
-        for token in scores:
-            scores[token][-1] = True
-        self.assertEqual(self.send(action="grade", reviewer="r2", scores=scores)["state"], "disputed")
-        for token in scores:
-            scores[token][-1] = False
-        self.assertEqual(self.send(action="grade", reviewer="judge", scores=scores)["state"], "rejected")
+
+        def vote(name, critical):
+            auth = dict(reviewer=name, capability=frozen["capabilities"][name])
+            packets = self.send(action="ballot", **auth)["packets"]
+            self.assertEqual(set(packets[0]), {"token", "packet", "answer"})
+            scores = {p["token"]: [2, 2, 2, 2, critical] for p in packets}
+            with self.assertRaises(ValueError):
+                self.send(action="grade", **auth, scores={})
+            result = self.send(action="grade", **auth, scores=scores)
+            with self.assertRaises(ValueError):
+                self.send(action="grade", **auth, scores=scores)
+            return result["state"]
+
+        self.assertEqual(vote("r1", False), "grading")
+        self.assertEqual(vote("r2", True), "disputed")
+        self.assertEqual(vote("judge", False), "rejected")
 
     def test_translated_example_excluded(self):
         from examples.improvement import propose, fixtures, offer
@@ -194,7 +196,7 @@ class Registry(unittest.TestCase):
     def test_affected_output_replay(self):
         from examples.improvement import compare, fixtures
         report = compare(self.send, END)
-        self.send(action="approve", receipt=report["receipt"], confirm="synthetic-canary")
+        self.send(action="approve", receipt=report["receipt"], capability=report["release"], confirm="synthetic-canary")
         self.send(action="open", session="pilot")
         packet = fixtures()[0]["packet"]
         result = self.send(action="decide", session="pilot", packet=packet)
@@ -257,7 +259,7 @@ with ledger(sys.argv[1], clock=lambda: datetime.fromisoformat('2026-01-02T00:00+
     def test_crossed_provider_audit(self):
         from examples.improvement import compare
         report = compare(self.send, END)
-        self.send(action="approve", receipt=report["receipt"], confirm="synthetic-canary")
+        self.send(action="approve", receipt=report["receipt"], capability=report["release"], confirm="synthetic-canary")
         args = dict(action="audit_outputs", language="fa", required=["annex"],
                     outputs=[["annex"], ["annex"], ["annex"], []])
         result = self.send(**args)
