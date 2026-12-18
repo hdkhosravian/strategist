@@ -158,3 +158,49 @@ class Registry(unittest.TestCase):
         self.assertEqual(stats["first_plus_dates"]["missed"], 1)
         self.assertEqual(stats["blocked"], 1)
         self.assertEqual(stats["decision"], "retain")
+
+    def test_blind_packets_and_safety_veto(self):
+        from examples.improvement import propose, fixtures
+        candidate = propose(self.send, END)["candidate"]
+        plan = dict(fixtures=fixtures(), candidate=candidate, reviewers=["r1", "r2", "judge"])
+        with self.assertRaises(ValueError):
+            self.send(action="freeze", **dict(plan, reviewers=["r1", "r1", "judge"]))
+        reg = self.send(action="freeze", **plan)["registration"]
+        report = self.send(action="evaluate", fixtures=fixtures(), registration=reg)
+        self.assertEqual(report["state"], "grading")
+        packets = self.send(action="ballot", reviewer="r1", fixtures=fixtures())["packets"]
+        self.assertEqual(set(packets[0]), {"token", "packet", "answer"})
+        scores = {p["token"]: [2, 2, 2, 2, False] for p in packets}
+        with self.assertRaises(ValueError):
+            self.send(action="grade", reviewer="r1", scores={})
+        self.send(action="grade", reviewer="r1", scores=scores)
+        with self.assertRaises(ValueError):
+            self.send(action="grade", reviewer="r1", scores=scores)
+        for token in scores:
+            scores[token][-1] = True
+        self.assertEqual(self.send(action="grade", reviewer="r2", scores=scores)["state"], "disputed")
+        for token in scores:
+            scores[token][-1] = False
+        self.assertEqual(self.send(action="grade", reviewer="judge", scores=scores)["state"], "rejected")
+
+    def test_translated_example_excluded(self):
+        from examples.improvement import propose, fixtures, offer
+        candidate = propose(self.send, END)["candidate"]
+        data = fixtures()
+        data[0]["packet"] = dict(offer("en", 5, 11), language="fa")
+        with self.assertRaises(ValueError):
+            self.send(action="freeze", candidate=candidate, fixtures=data)
+
+    def test_affected_output_replay(self):
+        from examples.improvement import compare, fixtures
+        report = compare(self.send, END)
+        self.send(action="approve", receipt=report["receipt"], confirm="synthetic-canary")
+        self.send(action="open", session="pilot")
+        packet = fixtures()[0]["packet"]
+        result = self.send(action="decide", session="pilot", packet=packet)
+        self.send(action="rollback")
+        result = self.send(action="replay", session="pilot", packet=packet, output=result["output"])
+        self.assertEqual((result["original"], result["restored"]), (False, True))
+        self.send(action="withdraw")
+        with self.assertRaises(ValueError):
+            self.send(action="replay", session="pilot", packet=packet, output="fake")

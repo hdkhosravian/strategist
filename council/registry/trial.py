@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 
-from . import digest, require, timestamp, key
+from . import ballots, digest, require, timestamp, key
 
 RULES = ("baseline", "participation")
 CAUSES = ("input", "evidence", "arithmetic", "unit", "date", "retrieval", "procedure",
@@ -14,7 +14,7 @@ WORKER = Path(__file__).with_name("participant.py")
 
 
 def runtime():
-    files = [WORKER, Path(__file__), WORKER.parents[1] / "partnership.py",
+    files = [WORKER, WORKER.with_name("ballots.py"), Path(__file__), WORKER.parents[1] / "partnership.py",
              WORKER.parents[1] / "analysis.py"]
     return digest([sys.version, *[path.read_text(encoding="utf-8") for path in files]])
 
@@ -43,6 +43,10 @@ def run(arm, packets):
     return answers
 
 
+def content(packet):
+    return digest({k: v for k, v in packet.items() if k != "language"})
+
+
 def diagnose(now, identity, *, expires, confirm, packet, expected, severity, cause, alternative):
     expires = timestamp(expires)
     require(confirm == "synthetic-only" and expires > now and type(expected) is bool)
@@ -52,7 +56,7 @@ def diagnose(now, identity, *, expires, confirm, packet, expected, severity, cau
     require(actual != expected)
     return dict(kind="trial", state="diagnosed", identity=identity, expires=expires,
                 runtime=runtime(), severity=severity, cause=cause, alternative=alternative,
-                observed=actual, expected=expected, example=digest(packet), sessions={})
+                observed=actual, expected=expected, example=content(packet), sessions={})
 
 
 def freeze(row, fixtures):
@@ -62,10 +66,10 @@ def freeze(row, fixtures):
         require(set(item) == {"family", "packet", "expected"} and type(item["expected"]) is bool)
         packet = validate(item["packet"])
         family = digest(key(item["family"], "family"))
-        require(family not in families and digest(packet) not in seen)
+        require(family not in families and content(packet) not in seen)
         families.append(family)
         languages.add(packet["language"])
-        seen.add(digest(packet))
+        seen.add(content(packet))
     require(len(languages) == 2)
     return dict(protocol="synthetic-paired-v1", candidate=row["candidate"], runtime=row["runtime"],
                 fixtures=digest(fixtures), families=families, planned=len(fixtures),
@@ -106,13 +110,16 @@ def step(row, action, args):
     if action == "invalidate":
         require(set(args) == {"family"} and digest(args["family"]) in row["plan"]["families"])
         row.update(state="invalidated", contaminated=digest(args["family"]), sessions={})
-        row.pop("report", None)
+        for field in ("report", "allocation", "scores", "receipt", "outputs"):
+            row.pop(field, None)
         return dict(state=row["state"])
     require(runtime() == row["runtime"] and digest(row["artifact"]) == row["candidate"])
     if action == "freeze":
+        reviewers = ballots.roster(args.pop("reviewers")) if "reviewers" in args else []
         require(state == "proposed" and set(args) == {"fixtures", "candidate"}
                 and args["candidate"] == row["candidate"])
         plan = freeze(row, args["fixtures"])
+        plan["reviewers"] = reviewers
         row.update(plan=plan, registration=digest(plan), state="registered")
         return dict(registration=row["registration"])
     require(digest(row["plan"]) == row["registration"])
@@ -126,7 +133,12 @@ def step(row, action, args):
         eligible = report["wins"] and not report["losses"] and not report["critical"]
         row.update(state="shadow" if eligible else "rejected", report=report,
                    receipt=digest([row["registration"], report]))
+        if eligible and row["plan"]["reviewers"]:
+            ballots.assign(row)
+            return dict(state=row["state"])
         return dict(report, state=row["state"], receipt=row["receipt"])
+    if state in ("grading", "disputed"):
+        return ballots.ballot(row, action, args)
     require(state in ("shadow", "pilot", "rolled-back"))
     require(row["receipt"] == digest([row["registration"], row["report"]]))
     if action == "approve":
@@ -145,7 +157,22 @@ def step(row, action, args):
         require(set(args) == {"session", "packet"})
         arm = row["sessions"][digest(key(args["session"], "session"))]
         require(arm == "baseline" or state == "pilot")
-        return dict(arm=arm, eligible=run(arm, [validate(args["packet"])])[0])
+        packet = validate(args["packet"])
+        answer = run(arm, [packet])[0]
+        output = digest([row["candidate"], args["session"], packet, arm, answer])
+        outputs = row.setdefault("outputs", {})
+        require(len(outputs) < 128 or output in outputs)
+        outputs[output] = arm
+        return dict(arm=arm, eligible=answer, output=output)
+    if action == "replay":
+        require(state == "rolled-back" and set(args) == {"session", "packet", "output"})
+        session = key(args["session"], "session")
+        packet = validate(args["packet"])
+        arm = row["outputs"][args["output"]]
+        require(arm == "participation" and row["sessions"][digest(session)] == arm)
+        original = run(arm, [packet])[0]
+        require(args["output"] == digest([row["candidate"], session, packet, arm, original]))
+        return dict(original=original, restored=run("baseline", [packet])[0], diagnostic_only=True)
     if action == "audit":
         require(state == "pilot" and set(args) == {"language", "contrary", "provider_changed"})
         require(args["language"] in ("fa", "en") and type(args["contrary"]) is bool

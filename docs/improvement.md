@@ -19,3 +19,9 @@ Use open with a session ID to pin the current arm. decide takes session and pack
 ## Warning and role comparisons
 
 Use register_warnings with confirm=synthetic-only, expires and observations as in `examples.improvement.warnings()`. Send score with the same observations and returned registration. One matched family supplies two explicit synthetic warning decisions, independent expected label, ISO deadline and availability, one common currency, loss weights, sequential timings and budget. Null means missing. Compare each role, their union, dates alone and the first role plus dates on common coverage. Equality counts as on time in the date rule. Test contracts requiring strictly earlier arrival separately. The one millisecond validator cost is assumed. Synthetic results cannot retire a role.
+
+## Masked review and replay
+
+To require manual synthetic grading, add reviewers (an array of three distinct opaque labels for two graders and a judge) to freeze. After a successful comparison, ballot takes reviewer and the original fixtures. Give each grader only their shuffled packets. Each grade takes reviewer and scores mapping every token to [evidence, mechanism, revision, usefulness, critical]. The four integers range from zero to two and critical is boolean. A dispute requires the judge's complete grade. A critical flag from any ballot vetoes the trial. A candidate needs at least seven points with no zero on every adjudicated item. Labels only simulate assignments. The owner can see the mapping and impersonate any role. Never grant reviewers journal access or claim independent review.
+
+After rollback use replay with the exact session, packet and output digest from decide to compare the original pilot answer with the restored baseline. Diagnostic replay cannot reopen a suspended pin. Withdrawal, invalidation and expiry block replay.

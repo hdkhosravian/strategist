@@ -66,10 +66,13 @@ def rehearse(root, language):
     require(send(action="open", session="new")["arm"] == "participation")
     packet = fixtures()[0]["packet"]
     require(send(action="decide", session="existing", packet=packet)["eligible"])
-    require(not send(action="decide", session="new", packet=packet)["eligible"])
+    output = send(action="decide", session="new", packet=packet)
+    require(not output["eligible"])
     require(send(action="audit", language="fa", contrary=False,
                  provider_changed=True)["state"] == "rolled-back")
     send(action="decide", session="new", packet=packet, reject=True)
+    replay = send(action="replay", session="new", packet=packet, output=output["output"])
+    require(not replay["original"] and replay["restored"])
     require(send(action="open", session="later")["arm"] == "baseline")
     require(config.read_text() == "# owner edit")
     send(ref="alarm", **GRANT)
