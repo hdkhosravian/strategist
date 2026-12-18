@@ -159,6 +159,10 @@ def propose(view):
     )
 
 
+def copy_eligible(public_since, lag, now):
+    return now >= public_since + count(lag, 1, 1000)
+
+
 def path(world, option, horizon, *, observations=None, blocked=(), extra=None):
     """Rebuild a deterministic prefix from the same opening, including all prior shortages."""
     fields(world, "stock policy actors", "reserved guarantees events priority")
@@ -219,7 +223,7 @@ def path(world, option, horizon, *, observations=None, blocked=(), extra=None):
             if (
                 "copy_lag" in actor
                 and view["observations"]["public_since"] is not None
-                and t >= launch + count(actor["copy_lag"])
+                and copy_eligible(launch, actor["copy_lag"], t)
             ):
                 copied.setdefault(slot, t)
             matched = actor.get("match", False) and view["observations"]["cut"]
