@@ -49,5 +49,12 @@ class McpServer(unittest.TestCase):
         s008 = json.loads(replies[3]["result"]["content"][0]["text"])
         self.assertEqual((s008["additions"], s008["active"]), ([5, 3, 2, 1, 1, 1, 0], 13))
         self.assertTrue(replies[4]["result"]["isError"])
+        self.assertIn("Expected: Monthly onboarding", replies[4]["result"]["content"][0]["text"])
+        tools = {t["name"]: t for t in replies[1]["result"]["tools"]}
+        self.assertIn("obligations", tools["cash"]["inputSchema"]["required"])
+        example = json.loads(tools["cash"]["description"].split("Example: ")[1].split(". Outflows")[0])
+        cash = session(call(1, "cash", example))[0]["result"]
+        self.assertFalse(cash["isError"])
+        self.assertEqual(json.loads(cash["content"][0]["text"])["closing"], 600)
         self.assertTrue(replies[5]["result"]["isError"])  # Journal operations are not exposed.
         self.assertEqual(replies[6]["error"]["code"], -32601)

@@ -286,3 +286,29 @@ Open WebUI (`ghcr.io/open-webui/open-webui:main-slim`) in front of the Hermes AP
 - Verified: `/health` on ports 8642 and 3000, model list shows `hermes-agent`, a chat completion through Open WebUI's own API returns the documented-stage question, and the browser page renders the answer.
 - The API toolset is `skills, delegation, mcp-council`. With `clarify` included the chair called it for "ask me one question first" and the turn stalled until the tool timed out; without it the chair asks in plain text.
 - Open WebUI background generations (titles, tags, follow-ups, autocomplete) are disabled so one message is one council turn. Everything binds to 127.0.0.1 and login is disabled for single-owner use.
+
+## How the sub-agents actually work
+
+Evidence: Hermes delegation manifests and worker transcripts in `~/.hermes-strategist/cache/delegation/live/` and the chair's session rows in `state.db`, for the live S032, S035 and S036 runs and a fact-rich S032 variant.
+
+| Aspect | Observed | Expectation | Match |
+|---|---|---|---|
+| Workers | Three per first pass, started in the same second, 20–35 s each, one model call each | Up to three concurrent, one batch | Yes |
+| Roles | Evidence tester, constraints and counterparty responses, independent challenger | `SOUL.md` recipe | Yes |
+| Brief | Brief ID, as-of date, facts labelled owner-reported and unverified, unknowns, constraints, no identifiers | Frozen sanitized brief | Yes |
+| Facts | Identical facts for every worker; only the role's deliverables differ | Same permitted facts | Yes |
+| Isolation | Separate child sessions; children have no `delegate_task` (depth 1) | Sealed first passes | Yes |
+| Output | Per-task `output_schema`, all valid | Completion and valid schema | Yes |
+| Synthesis | Keeps disagreements, discards wrong worker formulas, states that one model is one source | Preserve dissent, never invent debate | Yes |
+| Provisional answer | Missing in the first runs | Written before dispatch, then "what changed" | Fixed |
+| Challenge and reply | Never ran in the first runs | S032 expects an actual objection and reply | Fixed |
+| Calculator | Chair's `cash` input was rejected and not retried | Arithmetic to code | Fixed |
+
+Fixes:
+
+- `hermes/config.yaml`: `delegation.oneshot_max_children: 8`. With 3, a one-shot run had no budget left for a challenger and a reply after the first batch. Eight matches the pilot allocation in `docs/implementation.md` (3 analyses, 2 challenges, 2 replies, 1 check).
+- `hermes/SOUL.md`: write a provisional whole-case answer before delegating and keep it out of the brief; send the most consequential contested claim to a non-author for one objection and return it for one reply; label a reply from a fresh worker as a reconstruction; report what changed.
+- Shim: tool-calling turns may carry text, so the provisional answer can be recorded in the same turn.
+- `council/mcp_server.py`: each tool advertises its required fields, `cash` carries a tested example, and a rejected call returns the field contract and asks for a corrected call.
+
+Rerun (fact-rich S032): the session record shows provisional answer → three first passes → one objection from a non-author → two `cash` calculator runs → one reply labelled a reconstruction → decision with disagreement log, "what changed" and reversal thresholds (outflows above about 111 or 176 million rial a month). Five workers across three rounds, all the same model, so the independence gate stays open.

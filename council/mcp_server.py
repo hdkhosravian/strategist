@@ -26,6 +26,29 @@ TOOLS = {
     "report_growth": (cli.report_growth, "Comparable growth after exclusions and coverage checks. Fields as in docs/source-review.md."),
     "quote_review": (cli.quote_review, "Executable price from a signed quote or checkout. Fields as in docs/source-review.md."),
 }
+# Required top-level fields per tool, advertised in each input schema.
+REQUIRED = {
+    "cash": ["opening_at", "as_of", "unit", "opening", "floor", "rials_per_toman", "obligations"],
+    "information": ["unit", "prior", "positive_if_strong", "positive_if_weak", "strong_payoff",
+                    "weak_payoff", "test_cost", "delay_cost"],
+    "compare_rates": ["assignment", "groups"],
+    "partnership": ["unit", "owner_margin", "partner_margin", "owner_cost", "fee", "rebate", "threshold",
+                    "owner_outside", "partner_outside", "responses"],
+    "capacity": ["hours", "fixed", "onboarding", "support", "active", "target", "months"],
+    "calendar": ["required", "protected"],
+    "timeline": ["steps", "sites"],
+    "regret": ["unit", "loss_limit", "options"],
+    "evidence": ["claim", "as_of", "scope", "jurisdiction", "unit", "stage", "period", "sources"],
+    "research_plan": ["subject_fa", "subject_en", "topic", "period"],
+}
+EXAMPLES = {
+    "cash": ' Example: {"opening_at":"2026-12-19T00:00Z","as_of":"2026-12-19T00:01Z","unit":"rial",'
+            '"opening":300,"floor":0,"rials_per_toman":10,"obligations":[{"id":"invoice","unit":"rial",'
+            '"total":400,"events":[{"id":"paid","at":"2027-02-08T12:00Z","amount":400,"stage":"projected"}]},'
+            '{"id":"costs","unit":"rial","total":-100,"events":[{"id":"jan","at":"2027-01-19T12:00Z",'
+            '"amount":-100,"stage":"projected"}]}]}. Outflows are negative totals with negative events; '
+            'event amounts must sum to the obligation total or the schedule is reported incomplete.',
+}
 PROTOCOL = "2024-11-05"
 
 
@@ -47,8 +70,10 @@ def handle(message):
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": [{"name": name, "description": text,
-                             "inputSchema": {"type": "object", "additionalProperties": True}}
+        result = {"tools": [{"name": name, "description": text + EXAMPLES.get(name, ""),
+                             "inputSchema": {"type": "object", "additionalProperties": True,
+                                             "required": REQUIRED.get(name, []),
+                                             "properties": {field: {} for field in REQUIRED.get(name, [])}}}
                             for name, (_, text) in TOOLS.items()]}
     elif method == "tools/call":
         params = message.get("params") or {}
@@ -56,7 +81,11 @@ def handle(message):
             output = encode_result(call(params.get("name"), params.get("arguments") or {}))
             result = {"content": [{"type": "text", "text": output}], "isError": False}
         except (ValueError, TypeError, KeyError, RecursionError) as exc:
-            result = {"content": [{"type": "text", "text": f"Rejected input: {exc}"}], "isError": True}
+            # Return the field contract so the caller can correct the request and call again.
+            hint = (TOOLS[params.get("name")][1] + EXAMPLES.get(params.get("name"), "")
+                    if params.get("name") in TOOLS else "Unknown tool.")
+            result = {"content": [{"type": "text", "text": f"Rejected input: {exc}. Expected: {hint} "
+                                   "Correct the fields and call again."}], "isError": True}
     else:
         return {"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": "Method not found"}}
     return {"jsonrpc": "2.0", "id": ident, "result": result}
