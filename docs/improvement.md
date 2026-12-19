@@ -1,5 +1,7 @@
 # Local improvement operations
 
+The first explicit enrollment opts the journal into schema 18 ([ADR 0011](adr/0011-improvement.md), [ADR 0012](adr/0012-repair.md)). Older launchers cannot open it. Participation and warning evaluations need Linux with `libseccomp.so.2`.
+
 Use a disposable home outside the checkout. Run `python3 -B strategist.py --home PATH init`, create a synthetic case as in [the journal guide](local-journal.md), then send one JSON object per invocation to `python3 -B strategist.py --home PATH case`.
 
 Every request here needs `op="improvement"`, case_id, if_version, save_local=true and a fresh opaque ref per grant or trial. Use that same ref throughout. Keep identity names free of personal information. No background job runs.

@@ -1,5 +1,7 @@
 # Explore a decision locally
 
+Preparing a scenario opts the journal into schema 17 ([ADR 0010](adr/0010-simulation.md)). Older launchers cannot open it.
+
 Run `python3 -B examples/scenario.py` from the checkout for a disposable launch decision. It uses the real launcher with invented inputs. The example prints only the owner comparison. Read [ADR 0010](adr/0010-simulation.md) before upgrading an existing home. Retain the latest protection file. No model or real action is involved.
 
 Use one private JSON object per `python3 -B strategist.py --home HOME case` invocation after [initialization](local-journal.md). Start with the [example plan](../examples/scenario.py). Keep plans, packets and reports out of Git and away from recipients.

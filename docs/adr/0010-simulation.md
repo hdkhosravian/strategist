@@ -1,5 +1,7 @@
 # ADR 0010 · Private, deterministic decision scenarios
 
+> **Superseded in part.** [ADR 0012](0012-repair.md) overrides conflicting operational details below. Where rollback or retry advice differs, follow ADR 0012: never auto-retry a dispatched digest, never downgrade data files and run earlier software only in a separate new home.
+
 PR 09 implements the [plan](../plan/Strategist-Plan.md#simulating-competitors-and-people) for one trusted operator. A participant is a bounded policy inside a local calculation. No simulated actor is a reviewer, worker, provider or specialist. The offline provider double tests delivery and usage. Its receipts cannot validate behavior. A transcript or a bundle of agents cannot enforce stock, knowability or contractual time.
 
 ## Importer and response clocks

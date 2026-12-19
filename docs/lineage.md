@@ -1,5 +1,7 @@
 # Tracing sources before memory reuse
 
+Run `python3 -B examples/lineage_review.py` for a disposable rehearsal of S030 quarantine and the S023 warranty review.
+
 [ADR 0006](adr/0006-source-lineage.md) covers a private, single-owner journal. Use synthetic fixtures first. The first successful registration upgrades the journal to schema 10. Test on a protected copy because older launchers reject the new schema. No model or browser is invoked.
 
 ## Register aliases before writing a note

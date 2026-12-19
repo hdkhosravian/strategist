@@ -1,5 +1,7 @@
 # ADR 0001 · Review source coverage before using a number
 
+> **Rollback.** The stricter rule in [ADR 0012](0012-repair.md) applies: do not switch an upgraded journal back to an older launcher; run earlier software only in a separate new home. The controlled demonstration below used a simulated extension interface, so stories S082–S090 remain blocked on an authorized device.
+
 **Status** · Implementation decision for the offline research pilot. The [controlled device demonstration](../phase-2.md) passed. Real-source validation remains open.
 
 ## Context

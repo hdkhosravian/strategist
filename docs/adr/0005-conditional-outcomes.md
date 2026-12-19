@@ -1,5 +1,7 @@
 # ADR 0005 · Conditional forecasts and outcome eligibility
 
+> **Superseded in part.** [ADR 0012](0012-repair.md) overrides conflicting operational details below. Where rollback or retry advice differs, follow ADR 0012: never auto-retry a dispatched digest, never downgrade data files and run earlier software only in a separate new home.
+
 **Scope** · PR 08, [S024 and S025](../plan/Strategist-Plan.md). One private case, binary events and explicit local writes. Follow [continuity](../../skills/strategy-council/references/continuity.md). General journal notes remain narrative records. They do not silently become scored forecasts.
 
 ## Decision

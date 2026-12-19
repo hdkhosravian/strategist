@@ -1,5 +1,7 @@
 # Conditional forecast journal
 
+Run `python3 -B examples/forecast_review.py` for a disposable conditional renewal example.
+
 [ADR 0005](adr/0005-conditional-outcomes.md) covers binary events that must occur by a deadline. Use an initialized [private journal](local-journal.md). The first successful freeze upgrades to schema 9 in one transaction. Earlier launchers reject it. Test on a private copy first.
 
 This local record is separate from narrative notes. Forecast operations do not edit the brief, send prompts, run a provider or schedule reviews. Use opaque aliases for populations, events, sources, rules and actions. They are case-sensitive. These records remain private until the case is deleted. Copies and backups have separate lifecycles.

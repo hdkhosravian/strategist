@@ -1,5 +1,7 @@
 # ADR 0002 · Recover interrupted worker jobs before retry
 
+> **Superseded in part.** [ADR 0012](0012-repair.md) overrides conflicting operational details below. Where rollback or retry advice differs, follow ADR 0012: never auto-retry a dispatched digest, never downgrade data files and run earlier software only in a separate new home.
+
 **Scope** · PR 06, offline execution controller. See the [plan](../plan/Strategist-Plan.md), [implementation notes](../implementation.md) and [local source decision](0001-local-source-review.md). This decision covers one trusted owner and one private journal. Remote providers remain outside this milestone.
 
 ## Decision

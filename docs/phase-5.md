@@ -1,6 +1,6 @@
 # Phase 5 · Simulation
 
-**Formal exit open.** PR 09 has local engineering evidence under declared assumptions. The comparison lost to a simple baseline on fabricated histories. No independent market observations, blinded analyst replies or predictive calibration were obtained. No release or Phase 6 work is authorized.
+**Formal exit open.** PR 09 has local engineering evidence under declared assumptions. The comparison lost to a simple baseline on fabricated histories. No independent market observations, blinded analyst replies or predictive calibration were obtained. No release was authorized. Phase 6 offline engineering was later authorized separately, and the post-audit register in [Phase 6](phase-6.md) records this comparative gate as failed.
 
 The starting [main checkpoint](https://github.com/hdkhosravian/strategist/commit/592ff1f73678f63235a220aac2d8cb67171b8071) matched tree `fe5bf111c3b356f826f95b192fec2d5e5fc8cf7a`. [The plan](plan/Strategist-Plan.md), [formatted plan](plan/Strategist-Plan.pdf) and [kit](plan/Strategist-Evaluation.zip) describe the historical baseline. The [register test](../review/test_phase5.py) checks exactly twelve class B stories including the original brief, expected behavior, change, critical failure, role, intervention and reference. Class B means an original engineering gap. At the starting checkpoint the provider double covered dispatch and the archived arithmetic covered fixed scenarios. Neither implemented strategic interaction. The original cases and all variants remain development material.
 
