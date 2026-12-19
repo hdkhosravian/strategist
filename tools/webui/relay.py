@@ -50,11 +50,28 @@ def prepare(body):
 def safe(text):
     """Make model and web-derived text inert before the chat renders it.
 
-    Worker findings can quote web pages. Raw HTML and markdown images would let a page make
-    the browser fetch an attacker's URL, so tags are escaped and images become plain links.
+    Worker findings and answers can quote web pages. Raw HTML and markdown images would let
+    a page make the browser fetch an attacker's URL, so "<" is escaped (no tag can form) and
+    every "!" directly before "[" is removed (no image can form, however many are stacked).
     """
-    text = str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    return re.sub(r"!\[", "[", text)
+    return re.sub(r"!+(?=\[)", "", str(text).replace("<", "&lt;"))
+
+
+class AnswerFilter:
+    """Applies `safe` to a stream, holding back trailing "!" that may precede "[" next chunk."""
+
+    def __init__(self):
+        self.held = ""
+
+    def feed(self, text):
+        text = self.held + text
+        kept = text.rstrip("!")
+        self.held = text[len(kept):]
+        return safe(kept)
+
+    def flush(self):
+        rest, self.held = self.held, ""
+        return rest
 
 
 def role_of(goal):
@@ -259,6 +276,7 @@ class Relay(BaseHTTPRequestHandler):
         self.end_headers()
         self.close_connection = True
         watcher = Watcher(activity)
+        answer = AnswerFilter()
         labels = {}
         try:
             with self.forward(data) as upstream:
@@ -296,8 +314,9 @@ class Relay(BaseHTTPRequestHandler):
                         if delta.get("content"):
                             if not state["answer"]:
                                 open_answer()
-                            # Images in the answer are turned into links for the same reason.
-                            chunk({"content": re.sub(r"!\[", "[", delta["content"])})
+                            cleaned = answer.feed(delta["content"])
+                            if cleaned:
+                                chunk({"content": cleaned})
                         if choice.get("finish_reason"):
                             meta.update(id=item.get("id", meta["id"]))
         except (OSError, urllib.error.URLError) as error:
@@ -307,6 +326,8 @@ class Relay(BaseHTTPRequestHandler):
             watcher.stop.set()
         if not state["answer"]:
             open_answer()
+        if answer.held:
+            chunk({"content": answer.flush()})
         chunk({}, "stop")
         with write_lock:
             self.wfile.write(b"data: [DONE]\n\n")
