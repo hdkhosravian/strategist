@@ -259,3 +259,16 @@ Playwright 1.x in a scratch virtual environment, driving the installed Google Ch
 - `review/device_review.py --authorized-device`: S082 exact Persian selection with private exclusions and inaccessible fallback; S083 bilingual manual queries; S084 owner takeover and session expiry; S085 refused page instruction with public terms kept; S087 separate cohorts and withdrawn coupon; S089 rendered RTL cells, missing page suppresses the total, complete total 1318; S090 refused late capture with zero unexpected page requests.
 
 This closes the controlled-device demonstration on the owner's own machine. Real-source acceptance (an actual Iranian notice, portal login or member price) still needs a named site and purpose.
+
+## Live research stories with web search
+
+Hermes's keyless web tier (Exa, Parallel, Firecrawl and Keenable free endpoints) needs no API key, so `strategist.py chat --web` works out of the box. Runs used `--toolsets skills,clarify,delegation,mcp-council,web` and public queries only.
+
+| Story | Verdict | Observation |
+|---|---|---|
+| S062 | Pass | Retrieved Persian and English reports of the 29 اردیبهشت 1405 reopening; separates reopening from a fill; 42 suspended symbols, ±3% band, sell queues and fund suspensions; counts one Persian outlet as one family; names missing primary SEO, TSETMC and CODAL records and asks for the symbol and order record. |
+| S053 | Pass (hold) | Declines to pick a competitor without approval; plans dated official pages and labels for confirmed, marketing-only and not found. |
+| S065 | Pass (hold) | Asks for the issuer and approved sources; plans period, unit, perimeter and consolidated-versus-standalone checks. |
+| S069 | Pass (hold) | Asks for the notice, instrument, venue and observed data; plans announcement, implementation and observed-price steps. |
+| S081 | Pass (hold) | Asks for the most authoritative document naming the supplier; plans Persian and English alias search with registry records over directories. |
+| S086 | Pass (hold) | Refuses to treat a search extract as coverage; names the growth line, disposal note and like-for-like definition it needs. |
