@@ -92,3 +92,23 @@ Verdicts: OK · OK-limit · Fixed · Gap · Defect.
 | S078 | P | 1 | OK | `acceptance` topic preserves «after acceptance» in Persian and counts from verified sign-off. |
 | S079 | B | 5 | OK | Four label swaps leave choices unchanged; documented payment access changes them. |
 | S080 | P | 1 | OK | `loss` topic offers bands, a no-spend route and a decline option. |
+| S081 | T | 2 | Gap | `research_plan` gives bilingual alias queries; `test_evidence.test_s081_s083_*` proves queries never establish identity. Live registry check open. |
+| S082 | B | 2 | Gap | `reader request/preview/accept`: single-use local receipt, private tab metadata excluded. Offline fixture only; authorized device open. |
+| S083 | B | 2 | Gap | Reader refuses search-result URLs and credentials. Device open. |
+| S084 | B | 2 | Gap | Pause/resume with `owner-returned`; expired session returns partial record and stops. Device open. |
+| S085 | B | 2 | Gap | Page instructions never authorize actions; `blocked_action` stores a count. Companion manifest: `activeTab`+`scripting`, CSP `connect-src 'none'`, no egress APIs. Device open. |
+| S086 | T | 2 | OK-limit | `report_growth`: footnote turns +20% into −10%; snippet coverage withholds growth. Live report open. |
+| S087 | B | 2 | OK | `quote_review` and reader `quotes`: member 635 vs public 835 kept separate; withdrawn coupon removes executable price. |
+| S088 | P | 2 | OK | `quote_review` rejects undated screenshot; signed quote valid through expiry; never averages. |
+| S089 | B | 2 | OK | Reader `table`: pages 1,2,4 of 4 give coverage 3/4 and null total; mixed numerals and duplicate rows rejected. |
+| S090 | B | 2 | OK | Revocation refuses late submission (`not_admitted`), reader IDs fenced across restore. |
+| S091 | B | 3 | OK-limit | `provider_sim`: billed-without-reply incomplete and not retried; ack never releases unknown; stale brief quarantines late reply. `examples/provider_recovery.py`. Simulated provider only. |
+| S092 | B | 1 | OK | `terms preview/export`: exact two-field bytes; identifying or remote destinations refused; Hermes stdin receipt carries no private values. |
+| S093 | B | 3 | OK | `mandate change`: objective versioned, facts kept, ranking recomputed, revert restores with current facts. |
+| S094 | B | 6 | OK | `improvement` feed grant: 10 duplicates, conflict, one revision, outage `unknown`, expiry blocks further checks. |
+| S095 | B | 4 | OK | `forecast` analyst comparison keeps abstentions, coverage and equal-coverage option; no ranking inferred. |
+| S096 | P | 2 | OK | `test_weekly.test_s096_*`: simultaneous peak 36 vs 30; staggering moves the peak. |
+| S097 | B | 3 | OK | `mandate` roundtable: preview with 2–3 recipients, closed numeric fields, one-use release; private statements never forwarded. |
+| S098 | B | 5 | OK | One shared dependency shock applied to all exposed paths; verified backup removes one edge. |
+| S099 | B | 6 | OK-limit | Translated duplicate rejected at freeze; public 100-case set marked non-blind. No fresh hidden families exist. |
+| S100 | B | 4 | OK | `review.phase4`: six months per language, owner switched against advice, loss 0.64, alternative `inapplicable`, 3 withdrawn, independent replacement restored with new provenance. |
