@@ -111,3 +111,10 @@ test("a short final reply after tool work asks for the full report", () => {
   assert.equal(needsReport(tools.slice(0, 2), { content: "ok", tool_calls: [] }), false);
   assert.equal(needsReport(tools, { content: "", tool_calls: [{ name: "t", arguments: {} }] }), false);
 });
+
+test("usage is estimated from prompt and reply size", () => {
+  const result = completion("m", { content: "x".repeat(350), tool_calls: [] }, [], 7000);
+  assert.equal(result.usage.prompt_tokens, 2000);
+  assert.equal(result.usage.completion_tokens, Math.ceil((350 + 2) / 3.5));
+  assert.equal(result.usage.estimated, true);
+});

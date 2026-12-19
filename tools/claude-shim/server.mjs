@@ -127,7 +127,7 @@ export const REPORT_PROMPT = "\n\nYour last reply was short, but this run did su
   "its figure, unit, date and source, the gaps, and your conclusion. Do not call tools and do not refer to earlier text.";
 
 // Map Claude's structured reply to an OpenAI chat completion. Drop any tool not offered.
-export function completion(model, reply, names = []) {
+export function completion(model, reply, names = [], promptChars = 0) {
   const allowed = new Set(names);
   const calls = (reply.tool_calls ?? []).filter((c) => allowed.has(String(c.name))).map((c) => ({
     id: "call_" + randomUUID().replace(/-/g, "").slice(0, 24),
@@ -142,7 +142,12 @@ export function completion(model, reply, names = []) {
     created: Math.floor(Date.now() / 1000),
     model,
     choices: [{ index: 0, message, finish_reason: calls.length ? "tool_calls" : "stop" }],
-    usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+    // Estimated (about 3.5 characters per token) so Hermes can budget context and summaries.
+    usage: (() => {
+      const prompt = Math.ceil(promptChars / 3.5);
+      const done = Math.ceil((String(reply.content ?? "").length + JSON.stringify(reply.tool_calls ?? []).length) / 3.5);
+      return { prompt_tokens: prompt, completion_tokens: done, total_tokens: prompt + done, estimated: true };
+    })(),
   };
 }
 
@@ -223,7 +228,7 @@ export function server() {
           const retry = await ask(MODELS[model], system, prompt + REPORT_PROMPT, []);
           if (String(retry.content ?? "").length > String(reply.content ?? "").length) reply = { content: retry.content, tool_calls: [] };
         }
-        const result = completion(model, reply, names);
+        const result = completion(model, reply, names, system.length + prompt.length);
         if (!body.stream) return send(res, 200, result);
         // Minimal stream: one delta chunk carrying the whole message, then the finish chunk.
         const { message, finish_reason } = result.choices[0];

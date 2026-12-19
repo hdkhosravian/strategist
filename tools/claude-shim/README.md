@@ -41,5 +41,5 @@ HERMES_HOME=~/.hermes-strategist hermes chat --cli --skills strategy-council \
 
 - Prompts still go to Anthropic through Claude Code. Use synthetic cases only.
 - Every turn is a fresh `claude -p` call with the whole transcript, so long sessions cost more of the weekly allowance and take about 10–70 seconds per turn.
-- Token usage is reported as zero to Hermes. Hermes cannot enforce a spending ceiling on this route.
+- Token usage is estimated from character counts (about 3.5 characters per token) so Hermes can budget context and analyst summaries. It is not a billing figure, and Hermes cannot enforce a spending ceiling on this route.
 - Delegated workers use the same model. They are not independent providers.
