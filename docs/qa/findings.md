@@ -245,6 +245,8 @@ Issue register addition:
 |---|---|---|---|
 | 15 | The chair could not reach the deterministic calculators and did arithmetic in prose (S006, S008) | Fixed: `council/mcp_server.py`, `strategist.py chat --calculators`, SKILL rule; reruns pass | 9dd0a25 |
 | 16 | `advise` loopback route could be remapped through `localhost` or sent through an HTTP proxy | Fixed: literal loopback only, proxy-free probe, `NO_PROXY` for Hermes | 62134a9, cb2d2f5 |
+| 18 | Research T stories S053, S062, S065, S069, S081, S086 not run live | Owner action: configure a Hermes web search provider and use `strategist.py chat --web`; offline evidence, report and quote checks pass | `docs/hermes.md` |
+| 19 | B stories need journal operations that the chair cannot call | By design: journal writes require owner confirmations through `strategist.py case`; covered by offline tests and phase rehearsals | Steps 1–6 |
 | 17 | Docker Desktop storage error stopped the Linux `phase0` attempt and the Docker daemon | Owner action: check Docker Desktop disk health before restarting; then rerun `review.phase0` on Linux | Docker |
 
 Live coverage is now 42 of 100 stories: all 26 P, all 10 K and six T (S032, S033, S035, S036, S039, S041), with every partial result fixed and rerun.
