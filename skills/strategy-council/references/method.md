@@ -44,7 +44,7 @@ Do not answer while a decisive driver is not covered. Send targeted follow-up re
 
 ## 5 · Integrate: make the analysts work with each other
 
-Send each analyst the compiled ledger and ask three things: what in the others' findings changes your own conclusion, which chain of cause and effect links the drivers (for example currency → input costs → project margin → cash need), and what you now disagree with. Give the model owner the agreed inputs and have them run the numbers through the council calculators, not in prose:
+Run this as its own delegation round; do not fold it into your synthesis. Send each analyst the compiled ledger and ask three things: what in the others' findings changes your own conclusion, which chain of cause and effect links the drivers (for example currency → input costs → project margin → cash need), and what you now disagree with. Give the model owner the agreed inputs and have them run the numbers through the council calculators, not in prose:
 
 - at least three scenarios over the decision horizon: a base case, an adverse case and a shock case built from the tail events;
 - money in both nominal and real terms whenever the horizon is longer than a few months and inflation is material, so that a nominal gain that loses purchasing power is shown as a loss;
