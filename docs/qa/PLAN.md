@@ -13,8 +13,8 @@ Check every development story S001–S100 against the plan, the phase registers,
 | Unit of work | Stories S001→S100 in numeric order. Related audit rows (R01–R14, A01–A39 in `review/repairs/ledger.csv`) are checked with the story they touch. |
 | Defects | Failing regression test first, then the minimal fix, then the full suite, then one commit per fix on `qa/story-audit`. No push without approval. |
 | Concurrency | One worker at a time. No parallel agents. |
-| Usage stop | Pause after each 20-story block and after the Hermes step. The owner reads `/usage` and decides whether to continue. Stop at 92% weekly usage. |
-| Live model | Claude Code subscription through headless `claude -p`. No Anthropic API billing. No credential is written to the repository or to any config file. |
+| Usage stop | Originally a pause after each 20-story block. After block 2 the owner asked for continuous work without pauses. The 92% weekly-usage limit still applies and is enforced by the owner. |
+| Live model | Claude Code subscription through headless `claude -p` behind `tools/claude-shim`. No Anthropic API billing. No credential is written to the repository or to any config file. |
 | Data | Synthetic story briefs only. No personal data in prompts. |
 
 ## Per-story checklist
