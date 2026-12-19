@@ -25,7 +25,8 @@ HOME = Path(os.environ.get("STRATEGIST_HOME", Path.home() / ".hermes-strategist"
 UPSTREAM = os.environ.get("HERMES_API", "http://127.0.0.1:8642")
 PORT = int(os.environ.get("RELAY_PORT", "8643"))
 LIVE = HOME / "cache/delegation/live"
-START, END = "<!--council-activity-->", "<!--/council-activity-->"
+# Invisible markers around the analyst panels (the chat would show an HTML comment as text).
+START, END = "\u2063\u2062\u2063", "\u2063\u2064\u2063"
 ICONS = {"skill_view": "📚", "skills_list": "📚", "web_search": "🔍", "web_extract": "📄",
          "delegate_task": "👥", "tool_search": "🧰", "tool_describe": "🧰"}
 
@@ -54,7 +55,8 @@ def safe(text):
     a page make the browser fetch an attacker's URL, so "<" is escaped (no tag can form) and
     every "!" directly before "[" is removed (no image can form, however many are stacked).
     """
-    return re.sub(r"!+(?=\[)", "", str(text).replace("<", "&lt;"))
+    text = re.sub(r"[\u2062-\u2064]", "", str(text))  # Never let content forge the markers.
+    return re.sub(r"!+(?=\[)", "", text.replace("<", "&lt;"))
 
 
 class AnswerFilter:

@@ -32,7 +32,7 @@ The relay (`tools/webui/relay.py`) turns Hermes's hidden activity into chat cont
 - every analyst's full findings in a collapsible block, taken from that worker's own session;
 - then a rule and the chair's answer.
 
-The activity is wrapped in `<!--council-activity-->` markers and removed from the history before the next turn, so the model is not fed its own progress log.
+The analyst panels are wrapped in invisible marker characters and removed from the history before the next turn, so the model is not fed its own progress log.
 
 ## Standing permissions
 
