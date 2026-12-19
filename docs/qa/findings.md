@@ -219,3 +219,7 @@ All runs after the shim and skill fixes, one model, one-shot, no delegation unle
 | S096 | Pass | Simultaneous peak 36 over 30; staggered peak 24; checks that the 30 hours are free and the cost of the move. |
 
 Live coverage: 32 of the 100 stories ran through Hermes and Claude Code (all 26 P stories, S007, and T stories S032, S033, S035, S036, S039), plus repeat runs. No critical failure was observed; every partial result led to a fix that was rerun.
+
+## Linux `review.phase0` with Hermes
+
+Not completed. Three container attempts failed on PyPI read timeouts, the Hermes lockfile requires Python 3.14 (not in the local image), and the last attempt ended with a Docker Desktop storage error (`meta.db: input/output error`) and a broken interpreter. Its parts are covered separately: the Linux container suite passes 426 tests with only the 2 Hermes-parser skips, those 2 tests pass under Hermes Python 3.14.6 on macOS, and `review.test_phase0`, `review.test_benchmark` and `benchmark.py --groups` pass. Rerun `HERMES_PYTHON=… python -B -m review.phase0` on a Linux host with network access and Hermes installed to close it.
