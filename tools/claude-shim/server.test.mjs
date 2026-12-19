@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { writeFileSync, mkdtempSync, chmodSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { render, completion, repairFinal, clip, server } from "./server.mjs";
+import { render, completion, repairFinal, rememberReport, clip, server } from "./server.mjs";
 
 test("render keeps system, tool calls and tool results in order", () => {
   const { system, prompt } = render({
@@ -81,4 +81,25 @@ test("long tool results keep head and tail within the limit", () => {
   assert.ok(out.startsWith("AAA") && out.endsWith("ZZZ"));
   assert.match(out, /characters omitted by the shim/);
   assert.equal(clip("short", 1000), "short");
+});
+
+test("only web results are clipped; analyst reports stay whole", () => {
+  const big = "R".repeat(30000);
+  const messages = [
+    { role: "assistant", content: null, tool_calls: [{ id: "w", function: { name: "web_search", arguments: "{}" } },
+                                                     { id: "d", function: { name: "delegate_task", arguments: "{}" } }] },
+    { role: "tool", tool_call_id: "w", content: big },
+    { role: "tool", tool_call_id: "d", content: big },
+  ];
+  const { prompt } = render({ messages }, "n");
+  assert.equal((prompt.match(/characters omitted by the shim/g) ?? []).length, 1);
+  assert.ok(prompt.includes(big));
+});
+
+test("a report written in a tool-calling turn is restored when Hermes drops it", () => {
+  const history = [{ role: "user", content: "brief-xyz" }, { role: "assistant", content: null, tool_calls: [{ id: "c", function: { name: "web_search", arguments: "{}" } }] }];
+  const report = "Full analyst report. " + "z".repeat(2000);
+  rememberReport(history, { content: report, tool_calls: [{ name: "web_search", arguments: {} }] });
+  const fixed = repairFinal(history, { content: "Final report is above.", tool_calls: [] });
+  assert.ok(fixed.content.startsWith("Full analyst report."));
 });

@@ -39,6 +39,7 @@ function text(content) {
 // Raw search and extraction results can be tens of thousands of characters each. Keep the head
 // and tail of very long tool results so one model call stays well inside the timeout.
 const TOOL_RESULT_MAX = Number(process.env.SHIM_TOOL_RESULT_MAX || 12000);
+const CLIPPED_TOOLS = new Set(["web_search", "web_extract"]);
 export function clip(value, max = TOOL_RESULT_MAX) {
   if (value.length <= max) return value;
   const head = Math.floor(max * 0.75), tail = max - head;
@@ -51,9 +52,13 @@ export function render({ messages = [], tools = [] }, nonce = randomUUID().repla
   const system = [];
   const turns = [];
   const turn = (role, body, extra = "") => turns.push(`<turn-${nonce} role="${role}"${extra}>\n${body}\n</turn-${nonce}>`);
+  // Clip only raw web results; analyst reports and calculator output must reach the model whole.
+  const names = new Map();
+  for (const m of messages) for (const c of m.tool_calls ?? []) names.set(c.id, c.function?.name);
+  const clipped = (m) => (CLIPPED_TOOLS.has(names.get(m.tool_call_id)) ? clip(text(m.content)) : text(m.content));
   for (const m of messages) {
     if (m.role === "system" || m.role === "developer") system.push(text(m.content));
-    else if (m.role === "tool") turn("tool_result", clip(text(m.content)), ` call="${String(m.tool_call_id ?? "")}"`);
+    else if (m.role === "tool") turn("tool_result", clipped(m), ` call="${String(m.tool_call_id ?? "")}"`);
     else if (m.role === "assistant") {
       const body = text(m.content);
       if (body) turn("assistant", body);
@@ -85,10 +90,24 @@ export function render({ messages = [], tools = [] }, nonce = randomUUID().repla
 // Only the final turn of a run is delivered to whoever asked. When that turn is short and merely
 // points back ("the model above is my final answer"), prepend the fullest earlier assistant text
 // so the report is not lost.
+// Hermes may drop the text of a turn that also called tools, so remember long text per run.
+const reports = new Map();
+function runKey(messages) {
+  const first = messages.find((m) => m.role === "user");
+  return first ? text(first.content).slice(0, 2000) : "";
+}
+export function rememberReport(messages = [], reply) {
+  const body = String(reply.content ?? "");
+  if (!(reply.tool_calls ?? []).length || body.length < 1500) return;
+  const key = runKey(messages);
+  if ((reports.get(key) ?? "").length < body.length) reports.set(key, body);
+  if (reports.size > 200) reports.delete(reports.keys().next().value);
+}
 export function repairFinal(messages = [], reply) {
   if ((reply.tool_calls ?? []).length) return reply;
   const final = String(reply.content ?? "");
-  const earlier = messages.filter((m) => m.role === "assistant").map((m) => text(m.content))
+  const earlier = [reports.get(runKey(messages)) ?? "",
+    ...messages.filter((m) => m.role === "assistant").map((m) => text(m.content))]
     .sort((a, b) => b.length - a.length)[0] ?? "";
   const pointsBack = /\b(above|earlier|previous(ly)?)\b|بالا|قبلی|پیشین/i.test(final);
   if (final.length < 600 && pointsBack && earlier.length > 3 * final.length) {
@@ -187,7 +206,9 @@ export function server() {
         // Audit aid: keep the latest outbound system prompt and transcript (owner-only file).
         if (process.env.SHIM_DUMP) writeFileSync(process.env.SHIM_DUMP, `${system}\n\n=====\n\n${prompt}`, { mode: 0o600 });
         if (process.env.SHIM_DEBUG) console.error(`[shim] ${model} tools=${names.join(",") || "-"} messages=${(body.messages ?? []).length}`);
-        const result = completion(model, repairFinal(body.messages, await ask(MODELS[model], system, prompt, names)), names);
+        const reply = await ask(MODELS[model], system, prompt, names);
+        rememberReport(body.messages, reply);
+        const result = completion(model, repairFinal(body.messages, reply), names);
         if (!body.stream) return send(res, 200, result);
         // Minimal stream: one delta chunk carrying the whole message, then the finish chunk.
         const { message, finish_reason } = result.choices[0];
