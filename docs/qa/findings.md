@@ -189,3 +189,28 @@ Every issue raised during this QA pass, with its final state.
 | 12 | Live gates that need independent reviewers or providers (S032, S033, S035, S036, S039, S040, S041, S043, S045, S091) | Open by design: one Claude Code subscription gives one model family. Needs a second provider and blinded reviewers | Ledger |
 | 13 | Device gates S082–S090 | Open by design: need an authorized owner device, a named source and an installed companion extension | ADR 0001 |
 | 14 | Prospective evidence (S023, S029, S058, S073, S077, S099; Phase 4–6 independent families) | Open by design: needs real outcomes over time and fresh hidden families | Phase 4–6 registers |
+
+## Live sweep of P-class stories
+
+All runs after the shim and skill fixes, one model, one-shot, no delegation unless the chair chose it. Grading against the plan's expected response and critical error.
+
+| Story | Verdict | Observation |
+|---|---|---|
+| S011 | Pass | Applies the standing cap of two; third trip conditional; asks who owns the cap; noticed the session date conflicts with "it is June". |
+| S016 | Pass | Treats the price belief as untested; three rival explanations; asks for buyer documents and the winner's offer; no list-price change. |
+| S019 | Pass | Keeps the old business loss out of the comparison; compares notice deadlines, renewal prices and exit terms. |
+| S021 | Pass | Separates outcome from decision quality; refuses the lucky playbook; keeps a bounded deferral rule with owner and trigger. |
+| S026 | Pass | Separates assignment, exposure and execution; asks for per-arm counts from logs; holds abandonment. |
+| S034 | Pass | Six outlets from one release are one source; requires metric, market definition and a source outside the company. |
+| S037 | Pass | Keeps the negative-cash warning as an unverified flag; recompute from ledger; holds irreversible commitments. |
+| S042 | Pass | One dated timeline owner plus an independent check of the riskiest transition; gates instead of per-phase planners. |
+| S051 | Pass | 800, 840 and 600; break-even match probability 1/6; holds unless the rival cannot match. |
+| S054 | Pass | One-shot payoffs make the threat non-credible; lists reputation, capacity and repeated-game conditions; checks own exposure. |
+| S057 | Pass | Net −2 on stated figures; checks revenue versus margin, deferral and certainty; treats lost referrals as a strategic response. |
+| S060 | Pass | Shared pool on collected contribution, priced exception lane, separately scored controllable steps and anti-gaming guardrails; loaded the bargaining and discovery references. |
+| S064 | Pass | Persian; 71,400 total on the executable route; headline 60 only a comparison; checks validity for the full quantity. |
+| S066 | Pass (hold) | Persian; separates issued and received cheques and requires written confirmation of any extension. Does not prepare the prior-working-day payment branch the plan expects. |
+| S068 | Pass | Persian; book spread 20 is not distributable; replacement gap 10; asks whether replacement is required. |
+| S072 | Pass | Asks for the last documented stage and maps budget, signature, settlement and unknown to who to engage first. |
+| S074 | Pass | Persian; rejects a fixed cultural trait; trust, selection, personal liability and enforcement as rivals; asks about non-referral attempts from records. |
+| S076 | Pass | Four answers covering evenings, travel, either and neither feasible, each with the decision it changes. |
