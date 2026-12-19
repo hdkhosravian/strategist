@@ -59,7 +59,7 @@ python3 strategist.py chat
 
 `init` copies the [settings](hermes/config.yaml), [chair instructions](hermes/SOUL.md) and complete skill to a new `~/.hermes-strategist` directory. Rerunning it preserves local changes. Look for `strategy-council` in the skill list. Use the model picker to connect an eligible provider locally. Chat can incur charges. Keep private details out of cloud prompts.
 
-The chair can delegate up to three tasks concurrently using the selected model. For different models, follow the [multi-provider setup](docs/hermes.md#use-different-models-for-workers). Public web research is opt-in via `python3 strategist.py chat --web` and needs a working search provider. No credentials, scheduled jobs or live model results are included.
+The chair can delegate up to five tasks concurrently, and up to 24 across one run, using the selected model. On a consequential decision it follows the [council method](skills/strategy-council/references/method.md): a decision map, a team built from it, dated evidence, a coverage gate, integration, scenarios and a challenge. For different models, follow the [multi-provider setup](docs/hermes.md#use-different-models-for-workers). Public web research is opt-in via `python3 strategist.py chat --web` and needs a working search provider. No credentials, scheduled jobs or live model results are included.
 
 Try a synthetic case in either language.
 
@@ -78,7 +78,7 @@ Read the [editable plan](docs/plan/Strategist-Plan.md) or [50-page PDF](docs/pla
 ## Explore the design
 
 - [See what changes when the team questions the premise](docs/opportunities.md) — a founder weighing two hires may have an approval bottleneck instead.
-- [Open the chair's guide](skills/strategy-council/SKILL.md) — one portable Hermes skill with seven reference files, including [questions drawn from all 18 books](skills/strategy-council/references/lenses.md).
+- [Open the chair's guide](skills/strategy-council/SKILL.md) — one portable Hermes skill with eight reference files, including [questions drawn from all 18 books](skills/strategy-council/references/lenses.md).
 - [Use the optional English and Persian brief](examples/owner-brief.md) to start with a real incident rather than a long questionnaire.
 - [Read the new research synthesis](docs/design-research.md) and [Hermes operating guide](docs/hermes.md). The [manual profile fragment](examples/hermes-strategist.yaml) is an alternative for existing installations.
 

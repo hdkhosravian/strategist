@@ -40,7 +40,7 @@ The analyst panels are wrapped in invisible marker characters and removed from t
 
 ## What the chair can do here
 
-Skills, public web research, delegated workers (a first pass of up to three, then one objection and one reply) and the council calculators. It asks its questions as ordinary chat text: the interactive `clarify` tool is left out because it waits for an answer the API path cannot deliver and stalls the turn. It has no terminal, file or browser tools. The private journal is not reachable from the chat; use `python3 strategist.py case` and `advise` for that.
+Skills, public web research, delegated analysts (up to five in parallel and 24 per run) and the council calculators, including the coverage gate. On a consequential decision it follows `references/method.md`, which can take 10–25 minutes and several dozen model calls. It asks its questions as ordinary chat text: the interactive `clarify` tool is left out because it waits for an answer the API path cannot deliver and stalls the turn. It has no terminal, file or browser tools. The private journal is not reachable from the chat; use `python3 strategist.py case` and `advise` for that.
 
 ## Limits
 
