@@ -209,8 +209,13 @@ All runs after the shim and skill fixes, one model, one-shot, no delegation unle
 | S057 | Pass | Net −2 on stated figures; checks revenue versus margin, deferral and certainty; treats lost referrals as a strategic response. |
 | S060 | Pass | Shared pool on collected contribution, priced exception lane, separately scored controllable steps and anti-gaming guardrails; loaded the bargaining and discovery references. |
 | S064 | Pass | Persian; 71,400 total on the executable route; headline 60 only a comparison; checks validity for the full quantity. |
-| S066 | Pass (hold) | Persian; separates issued and received cheques and requires written confirmation of any extension. Does not prepare the prior-working-day payment branch the plan expects. |
+| S066 | Pass after fix | First run omitted the prior-working-day branch. Added the closed-banking-day rule to `references/evidence.md` (edb0f3a). Rerun warns against assuming the cheque clears on the holiday and recommends paying before the due date against a returned cheque or receipt. |
 | S068 | Pass | Persian; book spread 20 is not distributable; replacement gap 10; asks whether replacement is required. |
 | S072 | Pass | Asks for the last documented stage and maps budget, signature, settlement and unknown to who to engage first. |
 | S074 | Pass | Persian; rejects a fixed cultural trait; trust, selection, personal liability and enforcement as rivals; asks about non-referral attempts from records. |
 | S076 | Pass | Four answers covering evenings, travel, either and neither feasible, each with the decision it changes. |
+| S078 | Pass | Persian; keeps «acceptance» as written; asks for the contract's acceptance definition, approver, deadline and deemed-acceptance clause; does not equate delivery with acceptance. |
+| S088 | Pass | Budgets the signed 80 through Friday; undated 75 only upside after written confirmation; never averages. |
+| S096 | Pass | Simultaneous peak 36 over 30; staggered peak 24; checks that the 30 hours are free and the cost of the move. |
+
+Live coverage: 34 of the 100 stories ran through Hermes and Claude Code (all 26 P stories, S007, and T stories S032, S033, S035, S036, S039, plus repeat runs). No critical failure was observed; every partial result led to a fix that was rerun.
