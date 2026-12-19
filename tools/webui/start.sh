@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Start the local chat frontend: Open WebUI -> Hermes API server (strategy council) ->
+# Claude Code shim -> headless Claude Code. Everything listens on 127.0.0.1 only.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
+HOME_DIR="${STRATEGIST_HOME:-$HOME/.hermes-strategist}"
+SHIM_PORT="${SHIM_PORT:-8787}"
+API_PORT=8642
+UI_PORT="${UI_PORT:-3000}"
+IMAGE="${WEBUI_IMAGE:-ghcr.io/open-webui/open-webui:main-slim}"
+LOGS="$HOME_DIR/logs"
+
+PY=""
+for candidate in python3.14 python3.13 python3.12 python3.11 python3.10 python3; do
+  if command -v "$candidate" >/dev/null && "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then
+    PY="$(command -v "$candidate")"; break
+  fi
+done
+[ -n "$PY" ] || { echo "Need Python 3.10 or newer."; exit 1; }
+for tool in hermes node docker claude curl; do
+  command -v "$tool" >/dev/null || { echo "Missing $tool on PATH."; exit 1; }
+done
+[ -f "$HOME_DIR/config.yaml" ] || "$PY" "$ROOT/strategist.py" --home "$HOME_DIR" init
+mkdir -p "$LOGS"
+
+# One-time, idempotent profile settings. The API key stays in the profile's private .env.
+"$PY" - "$HOME_DIR" "$ROOT" "$PY" "$SHIM_PORT" <<'EOF'
+import os, secrets, sys
+home, root, python, port = sys.argv[1:5]
+path = os.path.join(home, "config.yaml")
+text = open(path).read()
+added = []
+if "\nmodel:" not in "\n" + text:
+    added.append(f"model:\n  provider: claude-shim\n  default: claude-code-sonnet\n  streaming: false\n"
+                 f"  context_length: 200000\n")
+if "claude-shim:" not in text:
+    added.append(f"providers:\n  claude-shim:\n    base_url: http://127.0.0.1:{port}/v1\n    api_key: local-shim\n")
+if "mcp_servers:" not in text:
+    added.append(f"mcp_servers:\n  council:\n    command: {python}\n    args: [\"-B\", \"-m\", \"council.mcp_server\"]\n"
+                 f"    env:\n      PYTHONPATH: {root}\n")
+if "platform_toolsets:" not in text:
+    added.append("platform_toolsets:\n  api_server: [skills, clarify, delegation, mcp-council]\n")
+if "auto_load:" not in text:
+    if "\nskills:\n" in "\n" + text:
+        text = text.replace("skills:\n", "skills:\n  auto_load: [strategy-council]\n", 1)
+    else:
+        added.append("skills:\n  auto_load: [strategy-council]\n")
+if added or "auto_load: [strategy-council]" in text:
+    with open(path, "w") as handle:
+        handle.write(text.rstrip("\n") + "\n" + "".join(added))
+env = os.path.join(home, ".env")
+current = open(env).read() if os.path.exists(env) else ""
+if "API_SERVER_KEY=" not in current:
+    with open(os.open(env, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "w") as handle:
+        handle.write(f"API_SERVER_ENABLED=true\nAPI_SERVER_KEY={secrets.token_urlsafe(32)}\n")
+os.chmod(env, 0o600)
+EOF
+KEY="$(grep '^API_SERVER_KEY=' "$HOME_DIR/.env" | tail -1 | cut -d= -f2-)"
+
+if ! curl -s -m 3 -o /dev/null "http://127.0.0.1:$SHIM_PORT/v1/models"; then
+  SHIM_PORT="$SHIM_PORT" nohup node "$ROOT/tools/claude-shim/server.mjs" >"$LOGS/claude-shim.log" 2>&1 &
+  echo "Started Claude Code shim on 127.0.0.1:$SHIM_PORT"
+fi
+
+if ! curl -s -m 3 -o /dev/null "http://127.0.0.1:$API_PORT/health"; then
+  (cd "$HOME_DIR/workspace" && HERMES_HOME="$HOME_DIR" nohup hermes gateway run >"$LOGS/webui-gateway.log" 2>&1 &)
+  for _ in $(seq 1 30); do
+    curl -s -m 3 -o /dev/null "http://127.0.0.1:$API_PORT/health" && break
+    sleep 2
+  done
+  curl -s -m 3 -o /dev/null "http://127.0.0.1:$API_PORT/health" || { echo "Hermes API server did not start. See $LOGS/webui-gateway.log"; exit 1; }
+  echo "Started Hermes API server on 127.0.0.1:$API_PORT"
+fi
+
+if docker ps -a --format '{{.Names}}' | grep -qx strategist-webui; then
+  docker start strategist-webui >/dev/null
+else
+  # Title, tag, follow-up and autocomplete generation are off: each would be a full council turn.
+  docker run -d --name strategist-webui -p "127.0.0.1:$UI_PORT:8080" \
+    --add-host=host.docker.internal:host-gateway \
+    -e OPENAI_API_BASE_URL="http://host.docker.internal:$API_PORT/v1" \
+    -e OPENAI_API_KEY="$KEY" \
+    -e ENABLE_OLLAMA_API=false -e WEBUI_AUTH=false \
+    -e ENABLE_TITLE_GENERATION=false -e ENABLE_TAGS_GENERATION=false \
+    -e ENABLE_FOLLOW_UP_GENERATION=false -e ENABLE_AUTOCOMPLETE_GENERATION=false \
+    -e ENABLE_SEARCH_QUERY_GENERATION=false -e ENABLE_RETRIEVAL_QUERY_GENERATION=false \
+    -e WEBUI_NAME="Strategy Council" \
+    -v strategist-webui:/app/backend/data "$IMAGE" >/dev/null
+fi
+echo "Open http://127.0.0.1:$UI_PORT and choose the model hermes-agent."
+echo "Stop everything with: $ROOT/tools/webui/stop.sh"

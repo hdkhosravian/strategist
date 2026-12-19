@@ -1,0 +1,35 @@
+# Chat frontend
+
+A browser chat for the strategy council, built from existing parts:
+
+```text
+browser → Open WebUI (127.0.0.1:3000) → Hermes API server (127.0.0.1:8642, strategy-council skill,
+calculators) → Claude Code shim (127.0.0.1:8787) → headless Claude Code
+```
+
+[Open WebUI](https://github.com/open-webui/open-webui) is the frontend Hermes documents for its OpenAI-compatible API server. It runs as one container and keeps chat history in a Docker volume. LibreChat needs a database and more setup, LobeChat and NextChat have no Hermes guide, and the Hermes web dashboard is deprecated.
+
+## Use
+
+```sh
+tools/webui/start.sh     # then open http://127.0.0.1:3000
+tools/webui/stop.sh
+```
+
+Requirements: Hermes v1.0.4 (`hermes`), Node, Docker, the `claude` CLI signed in, Python 3.10 or newer.
+
+The first start adds these to the profile (`~/.hermes-strategist`) if they are missing: the shim model route, the council calculators (`mcp_servers.council`), `skills.auto_load: [strategy-council]`, `platform_toolsets.api_server: [skills, clarify, delegation, mcp-council]`, and a random `API_SERVER_KEY` in the profile's private `.env`. It then starts the shim, `hermes gateway run` and the `strategist-webui` container.
+
+In the UI choose the model **hermes-agent**. Write in Persian or English. Each message is a full council turn and takes roughly 20–90 seconds.
+
+## What the chair can do here
+
+Skills, clarifying questions, up to three delegated workers and the council calculators. It has no terminal, file or browser tools. Public web research is off; add `web` to `platform_toolsets.api_server` in the profile and restart to allow it. The private journal is not reachable from the chat; use `python3 strategist.py case` and `advise` for that.
+
+## Limits
+
+- Everything binds to `127.0.0.1`. Open WebUI runs with login disabled (`WEBUI_AUTH=false`), so do not publish port 3000.
+- Prompts go to Anthropic through Claude Code and count against the Claude Code allowance. Hermes also adds its own system prompt, which includes absolute profile paths.
+- Open WebUI's title, tag, follow-up and autocomplete generation are switched off because each would trigger a full council turn. Open WebUI stores these settings in its volume after the first launch; change them later in its admin settings, or remove the volume with `docker rm -f strategist-webui && docker volume rm strategist-webui` to start fresh.
+- Chat history lives in Open WebUI's volume and in Hermes session storage, separately from the journal.
+- Override ports or image with `SHIM_PORT`, `UI_PORT`, `WEBUI_IMAGE` and the profile with `STRATEGIST_HOME`.
