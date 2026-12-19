@@ -278,3 +278,11 @@ Hermes's keyless web tier (Exa, Parallel, Firecrawl and Keenable free endpoints)
 ## Linux `review.phase0` passed
 
 `python:3.14` arm64 image (git 2.47.3, bundled `libseccomp.so.2`), Hermes v1.0.4 copied with its `.git` and installed with `uv sync --frozen --no-dev`, repository copied with full history. `HERMES_PYTHON=/h/.venv/bin/python python -B -m review.phase0` exited 0. Phase 0 requires a non-empty suite with no failures and no skips, the 20 historical tests, 7 reference hashes, 32 replay branches and the frozen manifest. Its summary reports 100 unrun ratings, 0 completed, the zero-spend policy and `live_runs: 0`, which is correct because the frozen kit counts only blinded evaluator runs, not this QA.
+
+## Chat frontend
+
+Open WebUI (`ghcr.io/open-webui/open-webui:main-slim`) in front of the Hermes API server, started by `tools/webui/start.sh`. Chosen because Hermes v1.0.4 documents it for its OpenAI-compatible API server, it is one container and it keeps chat history; LibreChat needs a database, LobeChat and NextChat have no Hermes guide and the Hermes dashboard is deprecated.
+
+- Verified: `/health` on ports 8642 and 3000, model list shows `hermes-agent`, a chat completion through Open WebUI's own API returns the documented-stage question, and the browser page renders the answer.
+- The API toolset is `skills, delegation, mcp-council`. With `clarify` included the chair called it for "ask me one question first" and the turn stalled until the tool timed out; without it the chair asks in plain text.
+- Open WebUI background generations (titles, tags, follow-ups, autocomplete) are disabled so one message is one council turn. Everything binds to 127.0.0.1 and login is disabled for single-owner use.

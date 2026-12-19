@@ -18,13 +18,13 @@ tools/webui/stop.sh
 
 Requirements: Hermes v1.0.4 (`hermes`), Node, Docker, the `claude` CLI signed in, Python 3.10 or newer.
 
-The first start adds these to the profile (`~/.hermes-strategist`) if they are missing: the shim model route, the council calculators (`mcp_servers.council`), `skills.auto_load: [strategy-council]`, `platform_toolsets.api_server: [skills, clarify, delegation, mcp-council]`, and a random `API_SERVER_KEY` in the profile's private `.env`. It then starts the shim, `hermes gateway run` and the `strategist-webui` container.
+The first start adds these to the profile (`~/.hermes-strategist`) if they are missing: the shim model route, the council calculators (`mcp_servers.council`), `skills.auto_load: [strategy-council]`, `platform_toolsets.api_server: [skills, delegation, mcp-council]`, and a random `API_SERVER_KEY` in the profile's private `.env`. It then starts the shim, `hermes gateway run` and the `strategist-webui` container.
 
 In the UI choose the model **hermes-agent**. Write in Persian or English. Each message is a full council turn and takes roughly 20–90 seconds.
 
 ## What the chair can do here
 
-Skills, clarifying questions, up to three delegated workers and the council calculators. It has no terminal, file or browser tools. Public web research is off; add `web` to `platform_toolsets.api_server` in the profile and restart to allow it. The private journal is not reachable from the chat; use `python3 strategist.py case` and `advise` for that.
+Skills, up to three delegated workers and the council calculators. It asks its questions as ordinary chat text: the interactive `clarify` tool is left out because it waits for an answer the API path cannot deliver and stalls the turn. It has no terminal, file or browser tools. Public web research is off; add `web` to `platform_toolsets.api_server` in the profile and restart to allow it. The private journal is not reachable from the chat; use `python3 strategist.py case` and `advise` for that.
 
 ## Limits
 

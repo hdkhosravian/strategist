@@ -40,6 +40,10 @@ Use `python3 -B review/benchmark.py` to verify the 100-case archive, or add `--b
 
 Run `python3 -B examples/improvement.py` for a disposable negotiation comparison. Read the [operating guide](docs/improvement.md) and [Phase 6 evidence](docs/phase-6.md) before enabling schema 18. Trials and owner-invoked reviews never start a monitor or update an installed skill.
 
+## Chat in the browser
+
+Run `tools/webui/start.sh` and open http://127.0.0.1:3000 for a local Open WebUI chat with the council on a Claude Code subscription. See the [frontend guide](tools/webui/README.md), the [Claude Code shim](tools/claude-shim/README.md) and the [QA record](docs/qa/findings.md).
+
 ## Run Hermes locally
 
 Install [Hermes Agent](https://github.com/NousResearch/hermes-agent#quick-install) with the `hermes` executable on your PATH. The launcher uses Python 3.10+ and the standard library. The configuration was checked against [Hermes v1.0.4](https://github.com/NousResearch/hermes-agent/releases/tag/v1.0.4).

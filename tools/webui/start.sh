@@ -40,7 +40,7 @@ if "mcp_servers:" not in text:
     added.append(f"mcp_servers:\n  council:\n    command: {python}\n    args: [\"-B\", \"-m\", \"council.mcp_server\"]\n"
                  f"    env:\n      PYTHONPATH: {root}\n")
 if "platform_toolsets:" not in text:
-    added.append("platform_toolsets:\n  api_server: [skills, clarify, delegation, mcp-council]\n")
+    added.append("platform_toolsets:\n  api_server: [skills, delegation, mcp-council]\n")
 if "auto_load:" not in text:
     if "\nskills:\n" in "\n" + text:
         text = text.replace("skills:\n", "skills:\n  auto_load: [strategy-council]\n", 1)
