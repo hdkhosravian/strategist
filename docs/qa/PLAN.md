@@ -47,3 +47,14 @@ For each story, record the result in `docs/qa/findings.md`.
 - macOS temporary directories are symlinks. The launcher correctly rejects symlinked homes, so tests run with `TMPDIR` set to the resolved path.
 - The participant and warning sandboxes require Linux and `libseccomp.so.2`. Those tests run in a Linux container.
 - Real-device stories S082–S090 cannot be accepted without an authorized device. Offline fixtures are checked instead.
+
+## Status
+
+| Step | State |
+|---|---|
+| 0 | Done. macOS with resolved `TMPDIR` and Linux container baselines recorded. |
+| 1–5 | Done. All 100 stories reviewed; verdicts in `docs/qa/findings.md`. |
+| 6 | Done. Phase rehearsals 2–6, examples and companion tests pass (phase 6 and the improvement example on Linux). |
+| 7 | Done. Hermes v1.0.4 installed, profile initialized, Claude Code shim connected; journal `advise` works through the shim. |
+| 8 | Done. 32 stories run live; every partial result fixed and rerun. |
+| Open by design | Independent providers and reviewers, authorized-device checks and prospective outcomes (issue register rows 12–14). |
