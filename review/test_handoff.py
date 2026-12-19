@@ -72,6 +72,30 @@ class HandoffTests(unittest.TestCase):
         self.assertNotIn(self.note["body"], str(receipt))
         self.assertNotIn(self.nid, str(receipt))
 
+    def test_loopback_custom_endpoint_is_bound_and_checked_before_acceptance(self):
+        for bad in (dict(provider="custom"), dict(base_url="http://127.0.0.1:8787/v1"),
+                    dict(provider="custom", base_url="https://api.example.com/v1"),
+                    dict(provider="custom", base_url="http://127.0.0.1/v1"),
+                    dict(provider="custom", base_url="http://user:pw@127.0.0.1:8787/v1"),
+                    dict(provider="custom", base_url="http://127.0.0.1:8787/v1?x=1")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.invoke("case", dict(self.fields, op="preview", **bad))
+        fields = dict(self.fields, provider="custom", base_url="http://127.0.0.1:8787/v1")
+        preview = self.invoke("case", dict(fields, op="preview"))
+        self.assertEqual(preview["base_url"], "http://127.0.0.1:8787/v1")
+        self.assertNotEqual(preview["digest"], self.invoke(
+            "case", dict(fields, op="preview", base_url="http://127.0.0.1:9999/v1"))["digest"])
+        approved = dict(fields, op="advise", confirm="send-to-hermes", digest=preview["digest"])
+        with patch("council.cli.urlopen", side_effect=OSError("refused")), \
+                self.assertRaises(ValueError):
+            self.invoke("advise", approved)
+        self.process.assert_not_called()
+        with patch("council.cli.urlopen"):
+            self.assertEqual(self.invoke("advise", approved), 0)  # Not burned by the failed check.
+        (args,), _ = self.process.call_args
+        self.assertEqual(args[6:12], ["--provider", "custom", "--base-url", "http://127.0.0.1:8787/v1",
+                                      "--api-key", "local"])
+
     def test_reject_stale_or_altered_approval(self):
         for change in (dict(confirm=False), dict(provider="elsewhere"), dict(digest=""),
                        dict(op="preview"), dict(note_ids=[]), dict(prompt="bypass"),

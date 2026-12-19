@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sqlite3
 import sys
+from urllib.request import urlopen
 
 from .analysis import compare_rates, information, regret
 from .brief import prepare, project
@@ -41,8 +42,16 @@ def _advise(home, request):
         preview = _preview(home, store, request)
     if not hmac.compare_digest(preview["digest"], digest):
         raise ValueError("The selection or route changed. Review a new preview.")
+    route = ["--provider", preview["provider"]]
+    if "base_url" in preview:
+        route += ["--base-url", preview["base_url"], "--api-key", "local"]
+        # Check the local endpoint before acceptance so a stopped server does not consume the brief.
+        try:
+            urlopen(preview["base_url"].rstrip("/") + "/models", timeout=3).close()
+        except OSError as exc:
+            raise ValueError("The local model endpoint is not answering. No brief was sent.") from exc
     command = [hermes, "chat", "--cli", "--safe-mode", "--oneshot", "--quiet",
-               "--provider", preview["provider"], "--model", preview["model"],
+               *route, "--model", preview["model"],
                "--toolsets", "clarify", "--query-file", "-"]
     env = dict(os.environ, HERMES_HOME=str(home), PYTHONIOENCODING="utf-8")
     # Acceptance is the irreversible local boundary. A lost response must
@@ -79,7 +88,7 @@ def _advise(home, request):
                             cwd=home / "workspace", env=env, check=False)
     if receipt:
         details = {k: preview[k] for k in ("provider", "model", "expires_at", "case_version",
-                                          "prompt_sha256", "byte_count", "omitted")}
+                                          "prompt_sha256", "byte_count", "omitted", "base_url") if k in preview}
         print(json.dumps(dict(details, boundary="hermes_stdin", started=started,
                               exit_code=result.returncode, provider_delivery="unverified")),
               file=sys.stderr)

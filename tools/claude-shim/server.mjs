@@ -157,6 +157,8 @@ export function server() {
       active += 1;
       try {
         const { system, prompt, names } = render(body);
+        // Audit aid: keep the latest outbound system prompt and transcript (owner-only file).
+        if (process.env.SHIM_DUMP) writeFileSync(process.env.SHIM_DUMP, `${system}\n\n=====\n\n${prompt}`, { mode: 0o600 });
         if (process.env.SHIM_DEBUG) console.error(`[shim] ${model} tools=${names.join(",") || "-"} messages=${(body.messages ?? []).length}`);
         const result = completion(model, await ask(MODELS[model], system, prompt, names), names);
         if (!body.stream) return send(res, 200, result);
