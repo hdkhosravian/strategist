@@ -125,3 +125,11 @@ Verdicts: OK · OK-limit · Fixed · Gap · Defect.
 | `review.phase6` | macOS fails in `improvement/diagnose` because the participant needs Linux seccomp. arm64 Linux exit 0 with a `git` shim that serves `git archive` zips of the pinned commits (the slim image has no git and the apt mirror timed out). An emulated amd64 image fails because the seccomp filter does not load under emulation. |
 | Examples | 7 of 8 pass on macOS; `examples/improvement.py` passes on Linux. |
 | Companion | `node --test review/companion.test.mjs`: 6 pass. |
+
+## Step 7 · Hermes and Claude Code
+
+- The owner's installer had failed on network errors while fetching v1.0.7. Installed the pinned v1.0.4 instead: shallow clone of tag `v1.0.4` at `3158e0779add` into `~/.hermes-src/hermes-agent-v1.0.4`, `uv 0.14.0 sync --frozen --no-dev --python 3.14 --system-certs` (the local uv 0.8.22 could not parse the lockfile). `~/.local/bin/hermes` links to it. Do not run `hermes update`; it leaves the pin.
+- Under Hermes Python 3.14.6 the two previously skipped Hermes checks pass. The same 24 seccomp-only errors remain on macOS, so `review.phase0` (which requires a fully green suite) can only pass on Linux.
+- Hermes v1.0.4 can borrow Claude Code OAuth credentials from the Keychain and call the Messages API directly. That sends subscription credentials from a third-party agent, so the QA route uses `tools/claude-shim` instead: an OpenAI-compatible localhost endpoint that runs `claude -p` with no tools, MCP, settings or session persistence.
+- `strategist.py init` created `~/.hermes-strategist`; `strategy-council` is enabled. A `model:` block pointing at the shim was appended to the local profile only.
+- Smoke test (synthetic S031, English): one-shot chat completed in 74 s. The answer asked for the named approval step, gave the approval-path rival diagnosis, a no-spend desk review of six deals and reversal conditions, and disclosed that no worker analysis or source check occurred.
