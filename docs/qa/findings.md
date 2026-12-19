@@ -72,3 +72,23 @@ Verdicts: OK · OK-limit · Fixed · Gap · Defect.
 | S058 | B | 5 | OK-limit | `review/simulation_trial.py` freezes by knowledge time, purges leaks, compares four baselines. Synthetic families only (ledger Partial). |
 | S059 | B | 5 | OK | `campaign`: backlog 40, dynamic traffic 50 vs fixed 100, capacity 48. |
 | S060 | P | 2 | OK | `bargaining.md` rewards collected contribution with quality threshold and separates uncontrollable steps. |
+| S061 | P | 2 | Fixed | Skill lacked the plan's institutional rule. Added to `references/evidence.md`: name authority, action, instrument, date and path; announcement → implementation → decision effect (fc8bff8). |
+| S062 | T | 2 | Gap | Skill now states a reopening notice is not a fill; `portfolio.md` separates marked, executable, filled and cleared states. Live source check open. |
+| S063 | B | 5 | OK | `simulation/finance.py`: mark 35 never counts as cash; halt or unknown access leaves gap 20; independent committed reserve of 25 closes it. |
+| S064 | P | 2 | OK | `evidence.md` requires the lawfully executable rate with spread and fees and forbids headline substitution. |
+| S065 | T | 2 | Gap | `report_growth` handles restatement scope offline; live Persian filing open. |
+| S066 | P | 2 | OK | `test_cash.test_s066_*`: an extension does not clear a cheque; `evidence.md` keeps original calendar. |
+| S067 | B | 5 | OK | `customs`: ports exempt/blocked/delayed/reversed/unknown; exemption limited to cleared goods. |
+| S068 | P | 2 | OK | `evidence.md` and `portfolio.md` require replacement cost dates. |
+| S069 | T | 2 | Gap | Skill now forbids generalizing one venue's rule; live notice and log comparison open. |
+| S070 | P | 2 | Fixed | Label placebo added to `references/evidence.md` (fc8bff8); `SOUL.md` already forbids presuming location or culture. |
+| S071 | P | 1 | OK | `interview` sales topic, Persian and English, four distinct next checks, skip, nothing saved. |
+| S072 | P | 1 | OK | `authority` topic asks who last blocked and which record. |
+| S073 | B | 5 | OK | `study`: 7 interviews, 500 synthetic choices, `national_rate:None`; under five per segment withheld. |
+| S074 | P | 1 | OK | `referrals` topic tests service risk and seeks counterexamples. |
+| S075 | B | 5 | OK | Aggregate-only consent; withdrawal rebuilds and survives restore (`test_customers.test_s075_*`). |
+| S076 | P | 1 | OK | `offers` topic offers evenings, travel, both infeasible (third option) and undecided. |
+| S077 | B | 5 | OK-limit | Churn bounds 0–0.65 with unknown exits; reweighting needs observed cohort (ledger Partial). |
+| S078 | P | 1 | OK | `acceptance` topic preserves «after acceptance» in Persian and counts from verified sign-off. |
+| S079 | B | 5 | OK | Four label swaps leave choices unchanged; documented payment access changes them. |
+| S080 | P | 1 | OK | `loss` topic offers bands, a no-spend route and a decline option. |
