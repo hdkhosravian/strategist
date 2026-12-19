@@ -11,7 +11,7 @@ node tools/claude-shim/server.mjs          # SHIM_PORT=8787 by default
 node --test tools/claude-shim/server.test.mjs
 ```
 
-Optional environment: `SHIM_KEY` requires `Authorization: Bearer <key>`; `CLAUDE_BIN` overrides the CLI path; `SHIM_TIMEOUT_MS` defaults to 280000.
+Optional environment: `SHIM_KEY` requires `Authorization: Bearer <key>`; `CLAUDE_BIN` overrides the CLI path; `SHIM_TIMEOUT_MS` defaults to 600000; `SHIM_TOOL_RESULT_MAX` (default 12000) keeps the head and tail of very long tool results so a call stays inside the timeout.
 
 Model names: `claude-code-sonnet` (default), `claude-code-opus`, `claude-code-haiku`.
 

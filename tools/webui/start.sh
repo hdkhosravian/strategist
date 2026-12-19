@@ -107,5 +107,10 @@ else
     -e WEBUI_NAME="Strategy Council" \
     -v strategist-webui:/app/backend/data "$IMAGE" >/dev/null
 fi
+# A council turn can run for many minutes; keep the Mac awake while the gateway runs.
+if command -v caffeinate >/dev/null && ! pgrep -f "caffeinate -is -w" >/dev/null; then
+  GATEWAY_PID="$(pgrep -f "hermes gateway run" | head -1)"
+  [ -n "$GATEWAY_PID" ] && nohup caffeinate -is -w "$GATEWAY_PID" >/dev/null 2>&1 </dev/null &
+fi
 echo "Open http://127.0.0.1:$UI_PORT and choose the model hermes-agent."
 echo "Stop everything with: $ROOT/tools/webui/stop.sh"

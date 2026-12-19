@@ -36,6 +36,15 @@ function text(content) {
   return content == null ? "" : JSON.stringify(content);
 }
 
+// Raw search and extraction results can be tens of thousands of characters each. Keep the head
+// and tail of very long tool results so one model call stays well inside the timeout.
+const TOOL_RESULT_MAX = Number(process.env.SHIM_TOOL_RESULT_MAX || 12000);
+export function clip(value, max = TOOL_RESULT_MAX) {
+  if (value.length <= max) return value;
+  const head = Math.floor(max * 0.75), tail = max - head;
+  return `${value.slice(0, head)}\n[… ${value.length - max} characters omitted by the shim …]\n${value.slice(-tail)}`;
+}
+
 // Flatten an OpenAI chat request into one system prompt and one transcript. Each turn is
 // wrapped in a per-request nonce tag so text inside a message cannot forge a turn boundary.
 export function render({ messages = [], tools = [] }, nonce = randomUUID().replace(/-/g, "")) {
@@ -44,7 +53,7 @@ export function render({ messages = [], tools = [] }, nonce = randomUUID().repla
   const turn = (role, body, extra = "") => turns.push(`<turn-${nonce} role="${role}"${extra}>\n${body}\n</turn-${nonce}>`);
   for (const m of messages) {
     if (m.role === "system" || m.role === "developer") system.push(text(m.content));
-    else if (m.role === "tool") turn("tool_result", text(m.content), ` call="${String(m.tool_call_id ?? "")}"`);
+    else if (m.role === "tool") turn("tool_result", clip(text(m.content)), ` call="${String(m.tool_call_id ?? "")}"`);
     else if (m.role === "assistant") {
       const body = text(m.content);
       if (body) turn("assistant", body);
@@ -120,7 +129,7 @@ function ask(model, system, prompt, names) {
     // Empty working directory: no CLAUDE.md or project files are discovered.
     const child = spawn(bin, args, { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
     let out = "", err = "";
-    const timer = setTimeout(() => child.kill("SIGTERM"), Number(process.env.SHIM_TIMEOUT_MS || 280000));
+    const timer = setTimeout(() => child.kill("SIGTERM"), Number(process.env.SHIM_TIMEOUT_MS || 600000));
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (err += d));
     child.on("error", reject);

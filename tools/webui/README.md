@@ -45,6 +45,7 @@ Skills, public web research, delegated analysts (up to five in parallel and 24 p
 ## Limits
 
 - Web research without asking is a trade-off. Pages and search results are untrusted text, and a prompt rule cannot fully stop a manipulated agent from requesting a crafted URL. The relay escapes HTML and turns markdown images into plain links in everything it renders, so a page cannot make the browser fetch an address by itself. For sensitive cases remove `web` from `platform_toolsets.api_server` or delete the web line from `webui-standing.md`.
+- While the gateway runs, `start.sh` keeps the Mac awake with `caffeinate`; a sleeping Mac freezes a council turn until its run budget expires.
 - Everything binds to `127.0.0.1`. Open WebUI runs with login disabled (`WEBUI_AUTH=false`), so do not publish port 3000.
 - Prompts go to Anthropic through Claude Code and count against the Claude Code allowance. Hermes also adds its own system prompt, which includes absolute profile paths.
 - Open WebUI's title, tag, follow-up and autocomplete generation are switched off because each would trigger a full council turn. Open WebUI stores these settings in its volume after the first launch; change them later in its admin settings, or remove the volume with `docker rm -f strategist-webui && docker volume rm strategist-webui` to start fresh.

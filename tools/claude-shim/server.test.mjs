@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { writeFileSync, mkdtempSync, chmodSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { render, completion, repairFinal, server } from "./server.mjs";
+import { render, completion, repairFinal, clip, server } from "./server.mjs";
 
 test("render keeps system, tool calls and tool results in order", () => {
   const { system, prompt } = render({
@@ -72,4 +72,13 @@ test("a final turn that only points back gets the earlier report", () => {
   const calling = { content: "see above", tool_calls: [{ name: "t", arguments: {} }] };
   assert.equal(repairFinal(history, calling), calling);
   assert.equal(repairFinal([], { content: "see above", tool_calls: [] }).content, "see above");
+});
+
+test("long tool results keep head and tail within the limit", () => {
+  const long = "A".repeat(9000) + "MIDDLE" + "Z".repeat(9000);
+  const out = clip(long, 1000);
+  assert.ok(out.length < 1100);
+  assert.ok(out.startsWith("AAA") && out.endsWith("ZZZ"));
+  assert.match(out, /characters omitted by the shim/);
+  assert.equal(clip("short", 1000), "short");
 });
