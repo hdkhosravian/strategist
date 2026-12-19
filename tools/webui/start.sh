@@ -59,12 +59,13 @@ EOF
 KEY="$(grep '^API_SERVER_KEY=' "$HOME_DIR/.env" | tail -1 | cut -d= -f2-)"
 
 if ! curl -s -m 3 -o /dev/null "http://127.0.0.1:$SHIM_PORT/v1/models"; then
-  SHIM_PORT="$SHIM_PORT" nohup node "$ROOT/tools/claude-shim/server.mjs" >"$LOGS/claude-shim.log" 2>&1 &
+  SHIM_PORT="$SHIM_PORT" nohup node "$ROOT/tools/claude-shim/server.mjs" >"$LOGS/claude-shim.log" 2>&1 </dev/null &
   echo "Started Claude Code shim on 127.0.0.1:$SHIM_PORT"
 fi
 
 if ! curl -s -m 3 -o /dev/null "http://127.0.0.1:$API_PORT/health"; then
-  (cd "$HOME_DIR/workspace" && HERMES_HOME="$HOME_DIR" nohup hermes gateway run >"$LOGS/webui-gateway.log" 2>&1 &)
+  # Redirect the whole background job so it never holds this script's output open.
+  (cd "$HOME_DIR/workspace" && HERMES_HOME="$HOME_DIR" exec nohup hermes gateway run) >"$LOGS/webui-gateway.log" 2>&1 </dev/null &
   for _ in $(seq 1 30); do
     curl -s -m 3 -o /dev/null "http://127.0.0.1:$API_PORT/health" && break
     sleep 2
