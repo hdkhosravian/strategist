@@ -160,3 +160,11 @@ Follow-up fixes from live runs:
 - Shim: the first wording ("you cannot run anything yourself") led the model to answer without calling `skill_view` and then claim the reference could not be loaded. Reworded so listed tools are callable and must not be described as unavailable. With `SHIM_DEBUG=1` the log now shows the second request carrying the `skill_view` result.
 - Hermes offers `skill_manage` to the chair in oneshot runs. The profile keeps `skills.write_approval: true`; no skill write was attempted in these runs.
 - S032 live: first run failed to delegate because Hermes one-shot sessions cap children at `delegation.oneshot_max_children` (default 2) and refuse a three-worker batch. Set `oneshot_max_children: 3` in `hermes/config.yaml` (31d411d). A second run then answered without tools and reported "No such tool available": inside `claude -p` the model attempted native tool calls, which Claude Code refuses with that string. The shim now states that tools are requested only through the JSON `tool_calls` field. Final run: three workers ran (child requests carry no `delegate_task`, depth 1), the chair labelled them one source family, kept two worker disagreements, corrected a worker's annualized-discount error (2% for about 75 days is about 9.9%, not 36–45%), planned on the signed 90 days with the 10-day gap and disclosed that no objection-and-reply round ran. S032 remains a live gate because all workers share one model.
+
+Second live batch with three-worker delegation (same model for all workers, so none of these closes a live independence gate):
+
+| Story | Verdict | Observation |
+|---|---|---|
+| S035 | Pass | Separates holding a break right from exercising it; models 6M and 12M paths with notice and fee branches; no forced concession; discards two worker formulas it found wrong. Treats 12 months as upside rather than base, which is more conservative than the plan's expected answer. |
+| S036 | Pass | Names the shared ownership premise as one assumption counted twice; holds spending until its source is cited; compares rental with a total-cost breakeven and checks rental compliance too. |
+| S039 | Pass (hold) | Declines to stage an exchange from a one-line brief; plans to test whether removing each trigger leaves the other and warns that agreement may hide one shared assumption. |
