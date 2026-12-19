@@ -16,7 +16,7 @@ MARKER = ".strategy-council-home"
 TOOLS = "skills,clarify,delegation"
 PLUGIN_REVISION = "a2cd37a61a887b9f82125be046bb7e096e349610"
 REFERENCES = ("bargaining", "continuity", "deliberation", "discovery",
-              "evidence", "lenses", "portfolio")
+              "evidence", "lenses", "method", "portfolio")
 
 
 def bundle():

@@ -10,7 +10,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 
 const MODELS = { "claude-code-sonnet": "sonnet", "claude-code-opus": "opus", "claude-code-haiku": "haiku" };
 const MAX_BODY = 8 * 1024 * 1024;
-const MAX_ACTIVE = Number(process.env.SHIM_MAX_ACTIVE || 3);
+const MAX_ACTIVE = Number(process.env.SHIM_MAX_ACTIVE || 6);
 let active = 0;
 
 // Restrict tool names at generation time to the tools Hermes offered in this request.

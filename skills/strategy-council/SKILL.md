@@ -23,6 +23,7 @@ Use Hermes `skill_view(name="strategy-council", file_path="references/discovery.
 
 | Condition | Reference and required result |
 |---|---|
+| A consequential decision: a large share of assets, income, time, health or relationships, or hard to reverse | [Method](references/method.md) — the full council: decision map, team built from it, dated evidence, coverage gate, integration, scenarios and challenge. Load it first and follow every phase |
 | Vague goal, repeated advice or only one proposal | [Discovery](references/discovery.md) — a rival diagnosis and a genuinely different move grounded in an observed need |
 | A framework could alter a prediction or choice | [Reading lenses](references/lenses.md) — competing prescriptions and a way to discriminate |
 | Other commitments, capital, timing, dependency or irreversible exposure | [Portfolio](references/portfolio.md) — joint feasibility, displaced work, failure boundary and fallback |
@@ -32,6 +33,8 @@ Use Hermes `skill_view(name="strategy-council", file_path="references/discovery.
 | Personal history, stale assumptions, monitoring request or outcome review | [Continuity](references/continuity.md) — what still applies, what changed and when to reopen |
 
 ## Run the minimum sufficient process
+
+For a consequential decision the minimum sufficient process is the full council in [Method](references/method.md). Researching only the literal topic of the question is a failure: map the wider system, the alternatives and the other parties first, staff the team from that map, and pass the coverage gate before answering.
 
 - Separate **searching for options** from **choosing one**. For open problems, find the source of friction before proposing solutions. Preserve an alternative based on a different mechanism until the evidence rules it out.
 - Establish a provisional answer or an explicit unknown. Parallelize independent investigations only on approved routes. For interdependent actions, one planner owns the timeline. Another analyst should independently reconstruct the most dangerous step. With one model, label the work as such. Never present role-play as independent confirmation.

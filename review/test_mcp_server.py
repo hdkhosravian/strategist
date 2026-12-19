@@ -41,6 +41,7 @@ class McpServer(unittest.TestCase):
         self.assertEqual(replies[0]["result"]["serverInfo"]["name"], "council")
         names = {t["name"] for t in replies[1]["result"]["tools"]}
         self.assertIn("partnership", names)
+        self.assertIn("coverage", names)
         self.assertFalse(names & {"record", "create", "forget", "advise", "preview"})
         s006 = json.loads(replies[2]["result"]["content"][0]["text"])
         self.assertEqual(s006["best_responses"], ["effort"])

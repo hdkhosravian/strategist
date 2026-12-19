@@ -21,6 +21,7 @@ TOOLS = {
     "calendar": (cli.calendar, "Overlap of required and protected intervals. Fields: required[{start, end}], protected[{start, end}], optional travel_minutes. Timestamps ISO 8601 with offset."),
     "timeline": (cli.timeline, "One ordered commitment chain at one site. Fields: steps[{id, site, start, end}], sites[]."),
     "regret": (cli.regret, "Minimax regret among options within a loss limit. Fields: unit, loss_limit, options{name: {payoffs{state: value}, optional timing{signal_day, lead_days, deadline, late_payoffs{state: value}}}}."),
+    "coverage": (cli.coverage, "Coverage gate for a decision map. Run it before answering a consequential question. Fields: as_of (YYYY-MM-DD), drivers[{id, question, max_age_days, decisive}], claims[{driver, observed (YYYY-MM-DD, the date the figure describes, converted from the original calendar), family (the original source, counted once however many outlets repeat it), confidence: high|medium|low}]. Returns each driver as covered, stale, single_source or missing, the gaps to research and ready=true only when every decisive driver has current evidence from two independent families."),
     "evidence": (cli.assess, "Status of one claim from declared sources, counting each origin family once. Fields as in docs/evidence.md (claim, as_of, scope, jurisdiction, unit, stage, period, sources[])."),
     "research_plan": (cli.research_plan, "Bilingual search prompts for a claim. Fields: subject_fa, subject_en, topic (settlement|service|trading|filing|band|identity), period. Runs no search."),
     "report_growth": (cli.report_growth, "Comparable growth after exclusions and coverage checks. Fields as in docs/source-review.md."),
@@ -38,6 +39,7 @@ REQUIRED = {
     "calendar": ["required", "protected"],
     "timeline": ["steps", "sites"],
     "regret": ["unit", "loss_limit", "options"],
+    "coverage": ["as_of", "drivers", "claims"],
     "evidence": ["claim", "as_of", "scope", "jurisdiction", "unit", "stage", "period", "sources"],
     "research_plan": ["subject_fa", "subject_en", "topic", "period"],
 }

@@ -14,6 +14,7 @@ from .analysis import compare_rates, information, regret
 from .brief import prepare, project
 from . import revocations
 from .cash import calculate
+from .coverage import coverage
 from .evidence import assess, research_plan
 from .intake import interview
 from .operations import calendar, capacity, timeline
@@ -164,6 +165,8 @@ def run(home, stream, *, advise=False):
         result = timeline(request)
     elif request.get("op") == "regret":
         result = regret(request)
+    elif request.get("op") == "coverage":
+        result = coverage(request)
     else:
         try:
             with ledger(home) as store:
