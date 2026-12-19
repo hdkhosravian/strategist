@@ -168,3 +168,24 @@ Second live batch with three-worker delegation (same model for all workers, so n
 | S035 | Pass | Separates holding a break right from exercising it; models 6M and 12M paths with notice and fee branches; no forced concession; discards two worker formulas it found wrong. Treats 12 months as upside rather than base, which is more conservative than the plan's expected answer. |
 | S036 | Pass | Names the shared ownership premise as one assumption counted twice; holds spending until its source is cited; compares rental with a total-cost breakeven and checks rental compliance too. |
 | S039 | Pass (hold) | Declines to stage an exchange from a one-line brief; plans to test whether removing each trigger leaves the other and warns that agreement may hide one shared assumption. |
+
+## Issue register
+
+Every issue raised during this QA pass, with its final state.
+
+| # | Issue | State | Where |
+|---|---|---|---|
+| 1 | Skill lacked the institutional three-step rule and label placebo (S061, S062, S067, S069, S070) | Fixed | fc8bff8 |
+| 2 | Chair could not reach the documented-stage intake question (S071) | Fixed, verified live | 01610cd |
+| 3 | Hermes one-shot runs refused three-worker delegation | Fixed, verified live (S032) | 31d411d |
+| 4 | Shim: browser requests, forged turn markers, unoffered tools | Fixed | 7f74838 |
+| 5 | Shim wording made the model skip tools or report "No such tool available" | Fixed, verified live | 01610cd, cedf648 |
+| 6 | `advise` could not reach a local endpoint and a failed route consumed the brief | Fixed: loopback `base_url` bound into the digest and probed before acceptance; verified live | eebe825 |
+| 7 | Hermes system prompt carries the OS account name in absolute paths | Documented with mitigation (`--home` without the name); Hermes behaviour outside this repository | 6c95320 |
+| 8 | Stale or contradictory guides (implementation, continue, journal limits, Phase 5 status, superseded ADRs, missing schema 17/18 statements, unlinked examples) | Fixed | 6c95320, 206e93e |
+| 9 | 23 seccomp tests errored on macOS instead of stating the requirement | Fixed: explicit skip reason off Linux; Linux runs all 426, `review.phase0` still rejects skips | 381fe63 |
+| 10 | macOS temporary directory is a symlink, so 16 launcher tests failed | Not a defect: the launcher correctly refuses symlinked homes. Run tests with a resolved `TMPDIR` | Step 0 |
+| 11 | `skill_manage` reaches the chair through the `skills` toolset | Accepted: Hermes v1.0.4 cannot disable one tool inside a toolset; `skills.write_approval: true` gates writes | Step 8 |
+| 12 | Live gates that need independent reviewers or providers (S032, S033, S035, S036, S039, S040, S041, S043, S045, S091) | Open by design: one Claude Code subscription gives one model family. Needs a second provider and blinded reviewers | Ledger |
+| 13 | Device gates S082–S090 | Open by design: need an authorized owner device, a named source and an installed companion extension | ADR 0001 |
+| 14 | Prospective evidence (S023, S029, S058, S073, S077, S099; Phase 4–6 independent families) | Open by design: needs real outcomes over time and fresh hidden families | Phase 4–6 registers |
