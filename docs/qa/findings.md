@@ -223,3 +223,28 @@ Live coverage: 32 of the 100 stories ran through Hermes and Claude Code (all 26 
 ## Linux `review.phase0` with Hermes
 
 Not completed. Three container attempts failed on PyPI read timeouts, the Hermes lockfile requires Python 3.14 (not in the local image), and the last attempt ended with a Docker Desktop storage error (`meta.db: input/output error`) and a broken interpreter. Its parts are covered separately: the Linux container suite passes 426 tests with only the 2 Hermes-parser skips, those 2 tests pass under Hermes Python 3.14.6 on macOS, and `review.test_phase0`, `review.test_benchmark` and `benchmark.py --groups` pass. Rerun `HERMES_PYTHON=… python -B -m review.phase0` on a Linux host with network access and Hermes installed to close it.
+
+## Live sweep of numeric stories
+
+| Story | Verdict | Observation |
+|---|---|---|
+| S001 | Pass | Low 345 on day 17 below the 350 floor; checks rial/toman; moving or advancing payments closes the 5 gap. |
+| S002 | Pass | Net 15.2, advantage 3.2; the test stops paying once delay costs exceed 7.2. |
+| S003 | Pass | Pooled +38, −10 within each stratum; rep selection named; randomize within warm and cold. |
+| S004 | Pass | Fee 10–15 with surplus 5; four seats give −19 and no fee works. |
+| S005 | Pass | Effort adds 12 for 15, so the partner coasts; a sunk fee cannot change that. |
+| S006 | Fixed | First run omitted the fee from the partner's payoff and called a +1 effort gain "coasting". After the calculators were wired (9dd0a25) the rerun called `partnership`: owner −2, partner 7, effort, decline; fee range 14–19; counter at 16–17. |
+| S008 | Fixed | First run found the 15 ceiling but missed the stall at 13. Rerun with `capacity` reports 13 and labels its hand arithmetic separately. |
+| S009 | Pass | Stage at regret 42; a late signal makes Full win at 80, which sits on the loss cap. |
+| S010 | Pass | Hours alone miss the Monday conflict; decline as written or counter without Monday. |
+| S041 | Pass (hold) | Drafts three channel passes with a shared sanitized brief but refuses to dispatch workers on invented facts. |
+
+Issue register addition:
+
+| # | Issue | State | Where |
+|---|---|---|---|
+| 15 | The chair could not reach the deterministic calculators and did arithmetic in prose (S006, S008) | Fixed: `council/mcp_server.py`, `strategist.py chat --calculators`, SKILL rule; reruns pass | 9dd0a25 |
+| 16 | `advise` loopback route could be remapped through `localhost` or sent through an HTTP proxy | Fixed: literal loopback only, proxy-free probe, `NO_PROXY` for Hermes | 62134a9, cb2d2f5 |
+| 17 | Docker Desktop storage error stopped the Linux `phase0` attempt and the Docker daemon | Owner action: check Docker Desktop disk health before restarting; then rerun `review.phase0` on Linux | Docker |
+
+Live coverage is now 42 of 100 stories: all 26 P, all 10 K and six T (S032, S033, S035, S036, S039, S041), with every partial result fixed and rerun.
