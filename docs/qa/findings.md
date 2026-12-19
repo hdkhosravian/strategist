@@ -312,3 +312,17 @@ Fixes:
 - `council/mcp_server.py`: each tool advertises its required fields, `cash` carries a tested example, and a rejected call returns the field contract and asks for a corrected call.
 
 Rerun (fact-rich S032): the session record shows provisional answer → three first passes → one objection from a non-author → two `cash` calculator runs → one reply labelled a reconstruction → decision with disagreement log, "what changed" and reversal thresholds (outflows above about 111 or 176 million rial a month). Five workers across three rounds, all the same model, so the independence gate stays open.
+
+## Work-first behaviour and visible team
+
+Owner feedback on a real question (continue building in Fardis with 10 billion in total assets?): the first reply only asked three intake questions and requested permission to search, with no research, arithmetic or analysts. That matched the skill as written ("ask one concrete question, up to three") but not the idea of a strategist team.
+
+Changes:
+
+- `SKILL.md` and `SOUL.md`: work before asking. The first reply must carry a provisional recommendation, what the team found and a branch for each unknown; state assumptions instead of asking for facts that can be bounded or looked up (an unqualified amount in an Iranian context is read as toman); end with at most one question. Consequential decisions require a team run and a calculator check.
+- `~/.hermes-strategist/webui-standing.md`: the owner's standing permissions (public research with generic queries, delegation, calculators, advisory only), sent with every chat turn so the chair does not ask again.
+- `tools/webui/relay.py`: streams the chair's reading, searches and calculator runs, each delegation round and each analyst finishing into Open WebUI's animated reasoning block, and puts every analyst's full findings in a collapsible block above the answer. Rendered text is escaped and images become links. Earlier activity is removed from the history sent back to the model.
+- Shim: workers are told that only their final turn is delivered, after two workers left their report in an earlier turn and returned "see content".
+- `stop.sh` waits for the gateway to exit; a draining gateway had been mistaken for a healthy one on restart.
+
+Result on the same question: the chair searched Persian sources first and answered with dated figures (asking prices near 84 million toman per square metre in Fardis, construction cost reported near 400 dollars per square metre, Karaj prices up 125% nominally but down in dollar and gold terms), four options, a dissenting view, a 30% per-project exposure cap and one closing question about how much of the 10 billion is liquid. In a direct run the workers also ran their own searches and one used the `regret` calculator after correcting a rejected input.
