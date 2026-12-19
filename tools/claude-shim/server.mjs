@@ -64,6 +64,7 @@ export function render({ messages = [], tools = [] }, nonce = randomUUID().repla
           "Content may be empty when you are only calling tools, or may carry a short note for the record in the same turn, such as a provisional answer before delegating. " +
           "Whoever receives your result sees only your final turn, the one with no tool calls, so that turn must contain your complete answer and never refer to earlier text. " +
           "Use tools whenever your instructions say to load or check something. " +
+          "A reply with no tool_calls ends the whole run. If any work you intend remains, request it now through tool_calls; never end a turn by announcing what you will do next. " +
           "Never describe a listed tool as unavailable: if you need it, call it in this turn and answer after the result arrives:\n" +
           catalog.join("\n")
       : "Reply in the required JSON shape with tool_calls empty. You cannot run tools.",

@@ -1,6 +1,6 @@
 # Run a full council on a consequential decision
 
-Use this method whenever the decision puts a large share of the owner's assets, income, time, health or relationships at stake, or is hard to reverse. It applies to every domain: money, business, career, family, learning, negotiation. A small or purely factual question does not need it. Do the phases in order and never skip the gate in phase 4. Report at the end which phases ran.
+Use this method whenever the decision puts a large share of the owner's assets, income, time, health or relationships at stake, or is hard to reverse. It applies to every domain: money, business, career, family, learning, negotiation. A small or purely factual question does not need it. Do the phases in order and never skip the gate in phase 4. Run all phases within one reply: do not stop to announce the plan or the team, because a reply without tool calls ends your turn and the owner receives an unfinished answer. Report at the end which phases ran.
 
 ## 1 · Frame the decision
 
