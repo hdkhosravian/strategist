@@ -82,7 +82,7 @@ Verdicts: OK · OK-limit · Fixed · Gap · Defect.
 | S068 | P | 2 | OK | `evidence.md` and `portfolio.md` require replacement cost dates. |
 | S069 | T | 2 | Gap | Skill now forbids generalizing one venue's rule; live notice and log comparison open. |
 | S070 | P | 2 | Fixed | Label placebo added to `references/evidence.md` (fc8bff8); `SOUL.md` already forbids presuming location or culture. |
-| S071 | P | 1 | OK | `interview` sales topic, Persian and English, four distinct next checks, skip, nothing saved. |
+| S071 | P | 1 | Fixed | `interview` sales topic works offline, but the chair cannot call it. Live run improvised a weaker question. Added the documented-stage question to `references/discovery.md` and a pointer in `SKILL.md` step 3; live rerun reproduces the plan's A–D question. |
 | S072 | P | 1 | OK | `authority` topic asks who last blocked and which record. |
 | S073 | B | 5 | OK | `study`: 7 interviews, 500 synthetic choices, `national_rate:None`; under five per segment withheld. |
 | S074 | P | 1 | OK | `referrals` topic tests service risk and seeks counterexamples. |
@@ -153,3 +153,9 @@ Journal handoff (`strategist.py advise`):
 - Hermes exited 1 ("couldn't confirm how this turn ended"). `advise` runs Hermes with `--safe-mode`, which ignores `config.yaml`, so a named provider defined there (here `claude-shim`) does not exist in that run. Together with the refusal of `custom` and `auto`, the handoff only works with a built-in Hermes provider authenticated outside `config.yaml`. This is a design boundary, not a defect. It fails closed but consumes the digest before the route is known to work.
 - A non-safe-mode Hermes turn addressed the owner by the macOS username. Hermes exposes the OS user or workspace path to the model; the launcher does not isolate this (documented in `docs/hermes.md`).
 - Hermes prints "dependency lock still held after 10.0s" on some runs; it does not affect answers.
+
+Follow-up fixes from live runs:
+
+- S071: added the plan's documented-stage four-choice question to `references/discovery.md` and a pointer from `SKILL.md` step 3. Rerun asks for the last documented stage with budget, signature, post-signature and unknown options and the matching next checks.
+- Shim: the first wording ("you cannot run anything yourself") led the model to answer without calling `skill_view` and then claim the reference could not be loaded. Reworded so listed tools are callable and must not be described as unavailable. With `SHIM_DEBUG=1` the log now shows the second request carrying the `skill_view` result.
+- Hermes offers `skill_manage` to the chair in oneshot runs. The profile keeps `skills.write_approval: true`; no skill write was attempted in these runs.

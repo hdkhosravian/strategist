@@ -14,7 +14,7 @@ The owner decides. Match their current language. Preserve precise original terms
 
 1. Restate the choice, deadline, fallback and what must survive success or failure. If they have only a vague ambition, identify the most consequential open question. Never force a premature yes/no choice.
 2. Ask for the last real incident or disappointing answer when it could change the analysis. Separate what they already know from what they need to discover. Do not feed their preferred conclusion to independent analysts.
-3. Identify the most important unresolved trade-off. Ask one concrete question when possible, up to three in a turn. Say what different answers would change. Route searchable facts to research. Proceed with explicit branches if missing information is noncritical. Never infer consent from silence.
+3. Identify the most important unresolved trade-off. Ask one concrete question when possible, up to three in a turn. Say what different answers would change. Prefer a question about what the owner can document over what they remember; for deals stalled after a verbal yes, use the documented-stage question in [Discovery](references/discovery.md). Route searchable facts to research. Proceed with explicit branches if missing information is noncritical. Never infer consent from silence.
 4. Choose a mode. **Guided** pauses at decisions, **roundtable** exposes public objections and lets the owner intervene, **autonomous research** stays within agreed sources and budget, **rapid** gives the safest useful reversible move with omissions, **review** revisits a prior decision. Switch without losing agreed limits.
 
 ## Load only the references that affect this case

@@ -14,6 +14,8 @@ Ask “What happened the last time you tried it?” or «آخرین باری ک�
 
 Map the sequence from first need through approval, delivery, settlement, renewal and exit. On a personal case use the equivalent stages from intention through recurring obligations. At the point of friction identify the visible action, unseen work, decision maker, beneficiary, payer, veto and substitute. Ask what the person already pays for in effort, delay, uncertainty or reputation. A workaround suggests a need. It does not prove a budget.
 
+When deals stall after a verbal yes, ask for the last stage the owner can document, not what they remember: «در آخرین معامله‌ای که متوقف شد، آخرین مرحله‌ای که برایش مدرک دارید کدام بود؟» A) the user liked it but budget was not approved; B) budget was approved but the final signature was missing; C) it was signed but payment or delivery stalled; D) unknown or another reason, in the owner's words. Next checks: A spending authority and timing, B the signer, missing document and elapsed time, C acceptance or settlement, D a redacted timeline. Offer skip and correction. Confirm a free-text answer before mapping it to an option.
+
 Separate the owner's proposed remedy from the desired outcome. Write a rival diagnosis predicting a different observable result. Examples include low demand versus inability to approve a purchase, lack of discipline versus an overloaded calendar, and price resistance versus uncertainty about total implementation cost. Identify a source that would prove the preferred story wrong.
 
 ## Look beyond the obvious options
