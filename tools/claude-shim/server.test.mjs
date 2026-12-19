@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { writeFileSync, mkdtempSync, chmodSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { render, completion, server } from "./server.mjs";
+import { render, completion, repairFinal, server } from "./server.mjs";
 
 test("render keeps system, tool calls and tool results in order", () => {
   const { system, prompt } = render({
@@ -59,4 +59,17 @@ test("server calls the CLI without tools and returns a completion", async () => 
   const args = readFileSync(log, "utf8");
   assert.match(args, /--tools  --strict-mcp-config --setting-sources  --no-session-persistence/);
   assert.match(args, /--model opus/);
+});
+
+test("a final turn that only points back gets the earlier report", () => {
+  const report = "Cash model: " + "x".repeat(900);
+  const history = [{ role: "user", content: "q" }, { role: "assistant", content: report, tool_calls: [{ id: "c", function: { name: "t", arguments: "{}" } }] }];
+  const fixed = repairFinal(history, { content: "I'm giving the model above as my final answer.", tool_calls: [] });
+  assert.ok(fixed.content.startsWith("Cash model:"));
+  assert.ok(fixed.content.endsWith("final answer."));
+  const full = { content: "A complete answer that stands alone. " + "y".repeat(700), tool_calls: [] };
+  assert.equal(repairFinal(history, full), full);
+  const calling = { content: "see above", tool_calls: [{ name: "t", arguments: {} }] };
+  assert.equal(repairFinal(history, calling), calling);
+  assert.equal(repairFinal([], { content: "see above", tool_calls: [] }).content, "see above");
 });

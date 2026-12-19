@@ -72,6 +72,21 @@ export function render({ messages = [], tools = [] }, nonce = randomUUID().repla
   return { system: system.join("\n\n"), prompt: turns.join("\n\n"), names: offered.map((t) => t.function.name) };
 }
 
+// Only the final turn of a run is delivered to whoever asked. When that turn is short and merely
+// points back ("the model above is my final answer"), prepend the fullest earlier assistant text
+// so the report is not lost.
+export function repairFinal(messages = [], reply) {
+  if ((reply.tool_calls ?? []).length) return reply;
+  const final = String(reply.content ?? "");
+  const earlier = messages.filter((m) => m.role === "assistant").map((m) => text(m.content))
+    .sort((a, b) => b.length - a.length)[0] ?? "";
+  const pointsBack = /\b(above|earlier|previous(ly)?)\b|بالا|قبلی|پیشین/i.test(final);
+  if (final.length < 600 && pointsBack && earlier.length > 3 * final.length) {
+    return { ...reply, content: `${earlier}\n\n${final}` };
+  }
+  return reply;
+}
+
 // Map Claude's structured reply to an OpenAI chat completion. Drop any tool not offered.
 export function completion(model, reply, names = []) {
   const allowed = new Set(names);
@@ -162,7 +177,7 @@ export function server() {
         // Audit aid: keep the latest outbound system prompt and transcript (owner-only file).
         if (process.env.SHIM_DUMP) writeFileSync(process.env.SHIM_DUMP, `${system}\n\n=====\n\n${prompt}`, { mode: 0o600 });
         if (process.env.SHIM_DEBUG) console.error(`[shim] ${model} tools=${names.join(",") || "-"} messages=${(body.messages ?? []).length}`);
-        const result = completion(model, await ask(MODELS[model], system, prompt, names), names);
+        const result = completion(model, repairFinal(body.messages, await ask(MODELS[model], system, prompt, names)), names);
         if (!body.stream) return send(res, 200, result);
         // Minimal stream: one delta chunk carrying the whole message, then the finish chunk.
         const { message, finish_reason } = result.choices[0];
