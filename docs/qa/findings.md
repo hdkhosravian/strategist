@@ -112,3 +112,16 @@ Verdicts: OK · OK-limit · Fixed · Gap · Defect.
 | S098 | B | 5 | OK | One shared dependency shock applied to all exposed paths; verified backup removes one edge. |
 | S099 | B | 6 | OK-limit | Translated duplicate rejected at freeze; public 100-case set marked non-blind. No fresh hidden families exist. |
 | S100 | B | 4 | OK | `review.phase4`: six months per language, owner switched against advice, loss 0.64, alternative `inapplicable`, 3 withdrawn, independent replacement restored with new provenance. |
+
+## Step 6 · Cross-story wiring
+
+| Check | Result |
+|---|---|
+| CLI dispatch | `council/cli.py` routes 13 stateless ops directly and every journal op through `Ledger.execute`; `advise` is the only path to Hermes. |
+| `review.phase2` | macOS exit 0: ten calculations and changed assumptions. |
+| `review.phase3` | macOS exit 0: Phase 2 journal upgraded through schemas 12–15, 40 simulated credits spent once, `independent_review:false`. |
+| `review.phase4` | macOS exit 0: interrupted 15→16 upgrade and two six-month replays, `live_calls:0`. |
+| `review.phase5` | macOS exit 0: 16→17 interrupted migration and bilingual crash rehearsal. |
+| `review.phase6` | macOS fails in `improvement/diagnose` because the participant needs Linux seccomp. arm64 Linux exit 0 with a `git` shim that serves `git archive` zips of the pinned commits (the slim image has no git and the apt mirror timed out). An emulated amd64 image fails because the seccomp filter does not load under emulation. |
+| Examples | 7 of 8 pass on macOS; `examples/improvement.py` passes on Linux. |
+| Companion | `node --test review/companion.test.mjs`: 6 pass. |
