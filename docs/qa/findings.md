@@ -245,9 +245,9 @@ Issue register addition:
 |---|---|---|---|
 | 15 | The chair could not reach the deterministic calculators and did arithmetic in prose (S006, S008) | Fixed: `council/mcp_server.py`, `strategist.py chat --calculators`, SKILL rule; reruns pass | 9dd0a25 |
 | 16 | `advise` loopback route could be remapped through `localhost` or sent through an HTTP proxy | Fixed: literal loopback only, proxy-free probe, `NO_PROXY` for Hermes | 62134a9, cb2d2f5 |
-| 18 | Research T stories S053, S062, S065, S069, S081, S086 not run live | Owner action: configure a Hermes web search provider and use `strategist.py chat --web`; offline evidence, report and quote checks pass | `docs/hermes.md` |
+| 18 | Research T stories S053, S062, S065, S069, S081, S086 not run live | Resolved: run live with Hermes's keyless web tier; S062, S065 and S069 retrieved and graded real sources | Live research section |
 | 19 | B stories need journal operations that the chair cannot call | By design: journal writes require owner confirmations through `strategist.py case`; covered by offline tests and phase rehearsals | Steps 1–6 |
-| 17 | Docker Desktop storage error stopped the Linux `phase0` attempt and the Docker daemon | Docker recovered after restart; owner containers healthy. Linux `phase0` rerun in progress | Docker |
+| 17 | Docker Desktop storage error stopped the Linux `phase0` attempt and the Docker daemon | Resolved: Docker recovered, owner containers healthy, and `review.phase0` passed on Linux (see below) | Docker |
 
 Live coverage is now 42 of 100 stories: all 26 P, all 10 K and six T (S032, S033, S035, S036, S039, S041), with every partial result fixed and rerun.
 
@@ -274,3 +274,7 @@ Hermes's keyless web tier (Exa, Parallel, Firecrawl and Keenable free endpoints)
 | S086 | Pass (hold) | Refuses to treat a search extract as coverage; names the growth line, disposal note and like-for-like definition it needs. |
 | S065 (evaluator-specified issuer فولاد) | Pass | CODAL pages timed out, so it used aggregator reproductions and said so; consolidated 524.3 vs 373.9 همت kept apart from parent 366.9; converted میلیون ریال; unaudited-to-audited EPS change with no evidenced revenue change; a parent-only comparative gap of about 10 همت flagged as a lead, not a finding; names the CODAL rows and restatement note needed. |
 | S069 (evaluator-specified Tasnim 1404/01/10 item) | Pass | Found the dated item is an IRNA interview republished elsewhere (plan without number or date), not a Tasnim notice; ±3% kept through 1405; later SEO decision moves shares to ±5% from 1 Dey 1405, labelled announced but not implemented and counted as one source family; one unreconciled leveraged-fund conflict kept; no TSETMC observation claimed. |
+
+## Linux `review.phase0` passed
+
+`python:3.14` arm64 image (git 2.47.3, bundled `libseccomp.so.2`), Hermes v1.0.4 copied with its `.git` and installed with `uv sync --frozen --no-dev`, repository copied with full history. `HERMES_PYTHON=/h/.venv/bin/python python -B -m review.phase0` exited 0. Phase 0 requires a non-empty suite with no failures and no skips, the 20 historical tests, 7 reference hashes, 32 replay branches and the frozen manifest. Its summary reports 100 unrun ratings, 0 completed, the zero-spend policy and `live_runs: 0`, which is correct because the frozen kit counts only blinded evaluator runs, not this QA.
