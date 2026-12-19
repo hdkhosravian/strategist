@@ -7,6 +7,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 HOME_DIR="${STRATEGIST_HOME:-$HOME/.hermes-strategist}"
 SHIM_PORT="${SHIM_PORT:-8787}"
 API_PORT=8642
+RELAY_PORT="${RELAY_PORT:-8643}"
 UI_PORT="${UI_PORT:-3000}"
 IMAGE="${WEBUI_IMAGE:-ghcr.io/open-webui/open-webui:main-slim}"
 LOGS="$HOME_DIR/logs"
@@ -40,7 +41,7 @@ if "mcp_servers:" not in text:
     added.append(f"mcp_servers:\n  council:\n    command: {python}\n    args: [\"-B\", \"-m\", \"council.mcp_server\"]\n"
                  f"    env:\n      PYTHONPATH: {root}\n")
 if "platform_toolsets:" not in text:
-    added.append("platform_toolsets:\n  api_server: [skills, delegation, mcp-council]\n")
+    added.append("platform_toolsets:\n  api_server: [skills, delegation, mcp-council, web]\n")
 if "auto_load:" not in text:
     if "\nskills:\n" in "\n" + text:
         text = text.replace("skills:\n", "skills:\n  auto_load: [strategy-council]\n", 1)
@@ -55,6 +56,17 @@ if "API_SERVER_KEY=" not in current:
     with open(os.open(env, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "w") as handle:
         handle.write(f"API_SERVER_ENABLED=true\nAPI_SERVER_KEY={secrets.token_urlsafe(32)}\n")
 os.chmod(env, 0o600)
+standing = os.path.join(home, "webui-standing.md")
+if not os.path.exists(standing):
+    with open(os.open(standing, os.O_WRONLY | os.O_CREAT, 0o600), "w") as handle:
+        handle.write("Owner's standing permissions for this chat (set by the owner, valid until this file changes):\n"
+                     "- Public web research is approved without asking, in Persian and English, using generic queries only. "
+                     "Never put the owner's name, amounts, addresses or deal details in a query.\n"
+                     "- Delegation to council workers is approved without asking, with a sanitized brief.\n"
+                     "- Use the council calculators for arithmetic.\n"
+                     "- Stay advisory: no messages, spending, accounts or commitments.\n"
+                     "Do the work first and report findings. Do not ask for these permissions again.\n")
+    print(f"Wrote standing permissions to {standing}. Edit or delete that file to change them.")
 EOF
 KEY="$(grep '^API_SERVER_KEY=' "$HOME_DIR/.env" | tail -1 | cut -d= -f2-)"
 
@@ -74,15 +86,21 @@ if ! curl -s -m 3 -o /dev/null "http://127.0.0.1:$API_PORT/health"; then
   echo "Started Hermes API server on 127.0.0.1:$API_PORT"
 fi
 
+if ! curl -s -m 3 -o /dev/null "http://127.0.0.1:$RELAY_PORT/health"; then
+  STRATEGIST_HOME="$HOME_DIR" RELAY_PORT="$RELAY_PORT" HERMES_API="http://127.0.0.1:$API_PORT" \
+    nohup "$PY" -B "$ROOT/tools/webui/relay.py" >"$LOGS/webui-relay.log" 2>&1 </dev/null &
+  echo "Started council relay on 127.0.0.1:$RELAY_PORT"
+fi
+
 if docker ps -a --format '{{.Names}}' | grep -qx strategist-webui; then
   docker start strategist-webui >/dev/null
 else
   # Title, tag, follow-up and autocomplete generation are off: each would be a full council turn.
   docker run -d --name strategist-webui -p "127.0.0.1:$UI_PORT:8080" \
     --add-host=host.docker.internal:host-gateway \
-    -e OPENAI_API_BASE_URL="http://host.docker.internal:$API_PORT/v1" \
+    -e OPENAI_API_BASE_URL="http://host.docker.internal:$RELAY_PORT/v1" \
     -e OPENAI_API_KEY="$KEY" \
-    -e ENABLE_OLLAMA_API=false -e WEBUI_AUTH=false \
+    -e ENABLE_OLLAMA_API=false -e WEBUI_AUTH=false -e ENABLE_PERSISTENT_CONFIG=false \
     -e ENABLE_TITLE_GENERATION=false -e ENABLE_TAGS_GENERATION=false \
     -e ENABLE_FOLLOW_UP_GENERATION=false -e ENABLE_AUTOCOMPLETE_GENERATION=false \
     -e ENABLE_SEARCH_QUERY_GENERATION=false -e ENABLE_RETRIEVAL_QUERY_GENERATION=false \

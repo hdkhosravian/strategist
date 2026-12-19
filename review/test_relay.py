@@ -1,0 +1,41 @@
+"""Chat relay helpers: activity stripping, standing permissions and analyst rendering."""
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("relay", ROOT / "tools/webui/relay.py")
+relay = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(relay)
+
+
+class RelayTests(unittest.TestCase):
+    def test_history_drops_activity_and_gains_standing_permissions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            relay.HOME = Path(folder)
+            noisy = f"{relay.START}\n> 🔍 search\n<details>worker</details>\n{relay.END}\n\n---\n\nFinal answer"
+            body = dict(messages=[{"role": "user", "content": f"keep {relay.START} this"},
+                                  {"role": "assistant", "content": noisy}])
+            plain = relay.prepare(body)["messages"]
+            self.assertEqual(plain[1]["content"], "---\n\nFinal answer")
+            self.assertIn(relay.START, plain[0]["content"])  # Only assistant turns are cleaned.
+            (Path(folder) / "webui-standing.md").write_text("web approved", encoding="utf-8")
+            with_standing = relay.prepare(body)["messages"]
+            self.assertEqual(with_standing[0], {"role": "system", "content": "web approved"})
+            self.assertEqual(len(with_standing), 3)
+
+    def test_role_label_and_structured_findings(self):
+        self.assertEqual(relay.role_of("Evidence reviewer: decide which term governs."), "Evidence reviewer")
+        self.assertEqual(relay.role_of(""), "Analyst")
+        text = relay.findings(json.dumps({"rival_diagnosis": "x", "checks": ["a", {"b": 1}]}))
+        self.assertIn("- **rival diagnosis:** x", text)
+        self.assertIn("- **checks**", text)
+        self.assertIn("  - a", text)
+        self.assertEqual(relay.findings("plain text"), "plain text")
+
+    def test_worker_output_matches_goal_prefix(self):
+        outputs = {"kickoff: Finance reviewer: build a dated cash timeline and runway for the case | context": "found"}
+        self.assertEqual(relay.output_for("Finance reviewer: build a dated cash timeline and runway for the case", outputs), "found")
+        self.assertIsNone(relay.output_for("Unrelated goal that is not present anywhere", outputs))

@@ -3,8 +3,9 @@
 A browser chat for the strategy council, built from existing parts:
 
 ```text
-browser → Open WebUI (127.0.0.1:3000) → Hermes API server (127.0.0.1:8642, strategy-council skill,
-calculators) → Claude Code shim (127.0.0.1:8787) → headless Claude Code
+browser → Open WebUI (127.0.0.1:3000) → council relay (127.0.0.1:8643) → Hermes API server
+(127.0.0.1:8642, strategy-council skill, calculators, web research, workers) → Claude Code shim
+(127.0.0.1:8787) → headless Claude Code
 ```
 
 [Open WebUI](https://github.com/open-webui/open-webui) is the frontend Hermes documents for its OpenAI-compatible API server. It runs as one container and keeps chat history in a Docker volume. LibreChat needs a database and more setup, LobeChat and NextChat have no Hermes guide, and the Hermes web dashboard is deprecated.
@@ -20,11 +21,26 @@ Requirements: Hermes v1.0.4 (`hermes`), Node, Docker, the `claude` CLI signed in
 
 The first start adds these to the profile (`~/.hermes-strategist`) if they are missing: the shim model route, the council calculators (`mcp_servers.council`), `skills.auto_load: [strategy-council]`, `platform_toolsets.api_server: [skills, delegation, mcp-council]`, and a random `API_SERVER_KEY` in the profile's private `.env`. It then starts the shim, `hermes gateway run` and the `strategist-webui` container.
 
-In the UI choose the model **hermes-agent**. Write in Persian or English. Each message is a full council turn and takes roughly 20–90 seconds.
+In the UI choose the model **hermes-agent**. Write in Persian or English. A simple question takes roughly 20–90 seconds. A full council turn with research and analysts takes several minutes and many model calls.
+
+## Seeing the team work
+
+The relay (`tools/webui/relay.py`) turns Hermes's hidden activity into chat content while a turn runs:
+
+- what the chair reads and searches (`📚` references, `🔍` web searches, `🧮` calculators);
+- each delegation round with the analysts dispatched in parallel, and each one finishing;
+- every analyst's full findings in a collapsible block, taken from that worker's own session;
+- then a rule and the chair's answer.
+
+The activity is wrapped in `<!--council-activity-->` markers and removed from the history before the next turn, so the model is not fed its own progress log.
+
+## Standing permissions
+
+`~/.hermes-strategist/webui-standing.md` is sent as a system message with every chat turn. The first start creates it with: public web research with generic queries only, delegation to workers with a sanitized brief, calculators for arithmetic, and advisory work only. With these in place the chair works first and reports findings instead of asking for permission. Edit or delete the file to change that; remove `web` from `platform_toolsets.api_server` in the profile to switch web research off.
 
 ## What the chair can do here
 
-Skills, up to three delegated workers and the council calculators. It asks its questions as ordinary chat text: the interactive `clarify` tool is left out because it waits for an answer the API path cannot deliver and stalls the turn. It has no terminal, file or browser tools. Public web research is off; add `web` to `platform_toolsets.api_server` in the profile and restart to allow it. The private journal is not reachable from the chat; use `python3 strategist.py case` and `advise` for that.
+Skills, public web research, delegated workers (a first pass of up to three, then one objection and one reply) and the council calculators. It asks its questions as ordinary chat text: the interactive `clarify` tool is left out because it waits for an answer the API path cannot deliver and stalls the turn. It has no terminal, file or browser tools. The private journal is not reachable from the chat; use `python3 strategist.py case` and `advise` for that.
 
 ## Limits
 
@@ -32,4 +48,4 @@ Skills, up to three delegated workers and the council calculators. It asks its q
 - Prompts go to Anthropic through Claude Code and count against the Claude Code allowance. Hermes also adds its own system prompt, which includes absolute profile paths.
 - Open WebUI's title, tag, follow-up and autocomplete generation are switched off because each would trigger a full council turn. Open WebUI stores these settings in its volume after the first launch; change them later in its admin settings, or remove the volume with `docker rm -f strategist-webui && docker volume rm strategist-webui` to start fresh.
 - Chat history lives in Open WebUI's volume and in Hermes session storage, separately from the journal.
-- Override ports or image with `SHIM_PORT`, `UI_PORT`, `WEBUI_IMAGE` and the profile with `STRATEGIST_HOME`.
+- Override ports or image with `SHIM_PORT`, `RELAY_PORT`, `UI_PORT`, `WEBUI_IMAGE` and the profile with `STRATEGIST_HOME`.

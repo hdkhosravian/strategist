@@ -61,7 +61,9 @@ export function render({ messages = [], tools = [] }, nonce = randomUUID().repla
           "You have no native tools in this session and any native tool call fails with \"No such tool available\". " +
           "The tools below are requested only through the tool_calls field of your JSON answer: list a call there with arguments matching its schema. " +
           "The runtime executes it and returns the result in a later tool_result turn, then asks you again. " +
-          "Content may be empty when you are only calling tools, or may carry text you want on the record in the same turn, such as a provisional answer before delegating. Use tools whenever your instructions say to load or check something. " +
+          "Content may be empty when you are only calling tools, or may carry a short note for the record in the same turn, such as a provisional answer before delegating. " +
+          "Whoever receives your result sees only your final turn, the one with no tool calls, so that turn must contain your complete answer and never refer to earlier text. " +
+          "Use tools whenever your instructions say to load or check something. " +
           "Never describe a listed tool as unavailable: if you need it, call it in this turn and answer after the result arrives:\n" +
           catalog.join("\n")
       : "Reply in the required JSON shape with tool_calls empty. You cannot run tools.",
