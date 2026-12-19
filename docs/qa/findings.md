@@ -32,3 +32,23 @@ Verdicts: OK · OK-limit · Fixed · Gap · Defect.
 | S018 | B | 1 | OK | Stale write rejected in both arrival orders; `ask_owner` with branches [50,110]; protective 50; scoped proposals applied by scope. |
 | S019 | P | 1 | OK | Untagged history stays out of recall; only approved cash-freeze dates return. |
 | S020 | B | 6 | OK-limit | `improvement` deadline grant: one receipt, `late` and real `seconds_left`, `remedy` after lock, bounded attempts, expiry, `action_authorized:false`. Delivery is local only. |
+| S021 | P | 4 | OK | `experience debrief`: success with skipped supply check yields `retain_supply_check` and `compare_competitor_timing`; `causal_effect` and `council_credit` null; `promotion:false`. |
+| S022 | B | 4 | OK | `experience handoffs`: denominator below opportunities gives `unknown`; one vendor gives `shared_vendor`; `independent_causes` null; candidate lesson needs controls and is withdrawn with its parent. |
+| S023 | B | 4 | OK-limit | `lesson review/check/coverage`: objection must predate invoice; `insured:true` alone rejected; verified policy covers 200; deductible 50 and limit 140 leave 50. No prospective evaluation on unseen bids (ledger Partial). |
+| S024 | B | 4 | OK | Wrong action makes forecast `inapplicable` with null loss; correction gives .09 vs baseline .25; `known_at` replay reproduces earlier state; post-outcome correction rejected. |
+| S025 | B | 4 | OK | Coverage 0.6 with 4 pending; paired .09/.25 on six; hand check of eight gives .19/.3475; overdue and late reports counted separately; selective event lists rejected. |
+| S026 | P | 4 | OK | Assigned ≠ executed yields `audit_delivery_and_exposure`; stalled region yields `inspect_regional_dependencies`. |
+| S027 | B | 4 | OK | `experience extraction`: stores only `missed-footnote` code, never document or excerpt; clean HTML table skips the footnote check. |
+| S028 | B | 4 | OK | `settlement plan/notice/review`: three business days replace 24 h, grandfathered contracts keep 24 h, generic lessons suspended, historical replay kept. |
+| S029 | B | 4 | OK-limit | `experience transfer`: copy cost 9 > gain 8 gives `copy_too_costly`; vivid episode arm holds (harm), scoped arm considers; cheaper copying flips scoped to hold. Descriptive only; no matched replay across unseen cases (ledger Partial). |
+| S030 | B | 4 | OK | Synthetic root quarantines all seven descendants including mixed-ancestry claim; fabricated text never stored; real replacement needs fresh registration and consent. |
+| S031 | P | 3 | OK | `SKILL.md` withholds the owner's preferred conclusion; `deliberation.md` flags a shared preferred narrative. |
+| S032 | T | 3 | Gap | `panel payment`: three sealed subprocesses, targeted objection and reconstruction, gap 10 days, copy collapsed to one family, other-buyer amendment excluded. Independent reviewers remain a live gate. |
+| S033 | T | 3 | Gap | `panel ledger`: profit 24 in either order, `senior` label rejected, period mismatch unresolved. Live independence open. |
+| S034 | P | 3 | OK | `evidence` counts one origin family once; `evidence.md` traces syndication to origin. |
+| S035 | T | 3 | Gap | `panel service`: paths [6,12] until notice is exercised, then [6]. Live exchange open. |
+| S036 | T | 3 | Gap | `panel equipment`: rental chosen only with service and no ownership requirement. Live exchange open. |
+| S037 | P | 3 | OK | `provider_sim check_reply` quarantines malformed reply while the local cash calculation still reports the warning. |
+| S038 | B | 3 | OK | `weekly`: 840 vs 720 rejected; one-week amendment to 900; panel replay re-reads current schedule and adds `weekly` blocker. |
+| S039 | T | 3 | Gap | `panel risk`: both triggers kept; full hedge leaves approval; removal effect recorded. Live exchange open. |
+| S040 | B | 3 | Gap | `review/revision_trial.py` scores matched flips and rejects malformed randomization. No model sessions run. |
