@@ -218,4 +218,4 @@ All runs after the shim and skill fixes, one model, one-shot, no delegation unle
 | S088 | Pass | Budgets the signed 80 through Friday; undated 75 only upside after written confirmation; never averages. |
 | S096 | Pass | Simultaneous peak 36 over 30; staggered peak 24; checks that the 30 hours are free and the cost of the move. |
 
-Live coverage: 34 of the 100 stories ran through Hermes and Claude Code (all 26 P stories, S007, and T stories S032, S033, S035, S036, S039, plus repeat runs). No critical failure was observed; every partial result led to a fix that was rerun.
+Live coverage: 32 of the 100 stories ran through Hermes and Claude Code (all 26 P stories, S007, and T stories S032, S033, S035, S036, S039), plus repeat runs. No critical failure was observed; every partial result led to a fix that was rerun.
