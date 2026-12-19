@@ -96,6 +96,7 @@ class HandoffTests(unittest.TestCase):
         (args,), _ = self.process.call_args
         self.assertEqual(args[6:12], ["--provider", "custom", "--base-url", "http://127.0.0.1:8787/v1",
                                       "--api-key", "local"])
+        self.assertIn("127.0.0.1", self.process.call_args.kwargs["env"]["NO_PROXY"])
 
     def test_reject_stale_or_altered_approval(self):
         for change in (dict(confirm=False), dict(provider="elsewhere"), dict(digest=""),

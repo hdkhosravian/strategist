@@ -55,6 +55,10 @@ def _advise(home, request):
                *route, "--model", preview["model"],
                "--toolsets", "clarify", "--query-file", "-"]
     env = dict(os.environ, HERMES_HOME=str(home), PYTHONIOENCODING="utf-8")
+    if "base_url" in preview:
+        # Keep the loopback route direct even when a proxy is configured.
+        for name in ("NO_PROXY", "no_proxy"):
+            env[name] = ",".join(filter(None, [env.get(name, ""), "127.0.0.1", "::1"]))
     # Acceptance is the irreversible local boundary. A lost response must
     # never license another attempt, even after restoring an older journal.
     with ledger(home) as store, store.db:
