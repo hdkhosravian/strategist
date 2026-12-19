@@ -187,7 +187,7 @@ Every issue raised during this QA pass, with its final state.
 | 10 | macOS temporary directory is a symlink, so 16 launcher tests failed | Not a defect: the launcher correctly refuses symlinked homes. Run tests with a resolved `TMPDIR` | Step 0 |
 | 11 | `skill_manage` reaches the chair through the `skills` toolset | Accepted: Hermes v1.0.4 cannot disable one tool inside a toolset; `skills.write_approval: true` gates writes | Step 8 |
 | 12 | Live gates that need independent reviewers or providers (S032, S033, S035, S036, S039, S040, S041, S043, S045, S091) | Open by design: one Claude Code subscription gives one model family. Needs a second provider and blinded reviewers | Ledger |
-| 13 | Device gates S082–S090 | Open by design: need an authorized owner device, a named source and an installed companion extension | ADR 0001 |
+| 13 | Device gates S082–S090 | Controlled-device checks passed on the owner's Mac with installed Chrome (`browser_fixture.py`, `device_review.py`). Real-source acceptance still needs a named site and purpose | ADR 0001 |
 | 14 | Prospective evidence (S023, S029, S058, S073, S077, S099; Phase 4–6 independent families) | Open by design: needs real outcomes over time and fresh hidden families | Phase 4–6 registers |
 
 ## Live sweep of P-class stories
@@ -247,6 +247,15 @@ Issue register addition:
 | 16 | `advise` loopback route could be remapped through `localhost` or sent through an HTTP proxy | Fixed: literal loopback only, proxy-free probe, `NO_PROXY` for Hermes | 62134a9, cb2d2f5 |
 | 18 | Research T stories S053, S062, S065, S069, S081, S086 not run live | Owner action: configure a Hermes web search provider and use `strategist.py chat --web`; offline evidence, report and quote checks pass | `docs/hermes.md` |
 | 19 | B stories need journal operations that the chair cannot call | By design: journal writes require owner confirmations through `strategist.py case`; covered by offline tests and phase rehearsals | Steps 1–6 |
-| 17 | Docker Desktop storage error stopped the Linux `phase0` attempt and the Docker daemon | Owner action: check Docker Desktop disk health before restarting; then rerun `review.phase0` on Linux | Docker |
+| 17 | Docker Desktop storage error stopped the Linux `phase0` attempt and the Docker daemon | Docker recovered after restart; owner containers healthy. Linux `phase0` rerun in progress | Docker |
 
 Live coverage is now 42 of 100 stories: all 26 P, all 10 K and six T (S032, S033, S035, S036, S039, S041), with every partial result fixed and rerun.
+
+## Browser and device checks on the owner's Mac
+
+Playwright 1.x in a scratch virtual environment, driving the installed Google Chrome 159.0.8154.110. Both scripts serve controlled synthetic pages only; no live site, account or extension API is used.
+
+- `review/browser_fixture.py`: passed S082–S085 manual search, denial, takeover, expiry, blocked action, Persian selection, form exclusion, changed text, acceptance and RTL pagination.
+- `review/device_review.py --authorized-device`: S082 exact Persian selection with private exclusions and inaccessible fallback; S083 bilingual manual queries; S084 owner takeover and session expiry; S085 refused page instruction with public terms kept; S087 separate cohorts and withdrawn coupon; S089 rendered RTL cells, missing page suppresses the total, complete total 1318; S090 refused late capture with zero unexpected page requests.
+
+This closes the controlled-device demonstration on the owner's own machine. Real-source acceptance (an actual Iranian notice, portal login or member price) still needs a named site and purpose.
