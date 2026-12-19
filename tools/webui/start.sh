@@ -33,13 +33,15 @@ path = os.path.join(home, "config.yaml")
 text = open(path).read()
 added = []
 if "\nmodel:" not in "\n" + text:
-    added.append(f"model:\n  provider: claude-shim\n  default: claude-code-sonnet\n  streaming: false\n"
+    added.append(f"model:\n  provider: claude-shim\n  default: claude-code-opus\n  streaming: false\n"
                  f"  context_length: 200000\n")
 if "claude-shim:" not in text:
     added.append(f"providers:\n  claude-shim:\n    base_url: http://127.0.0.1:{port}/v1\n    api_key: local-shim\n")
 if "mcp_servers:" not in text:
     added.append(f"mcp_servers:\n  council:\n    command: {python}\n    args: [\"-B\", \"-m\", \"council.mcp_server\"]\n"
                  f"    env:\n      PYTHONPATH: {root}\n")
+if "  model: claude-code-sonnet" not in text and "\ndelegation:\n" in "\n" + text:
+    text = text.replace("delegation:\n", "delegation:\n  model: claude-code-sonnet\n  provider: claude-shim\n", 1)
 if "platform_toolsets:" not in text:
     added.append("platform_toolsets:\n  api_server: [skills, delegation, mcp-council, web]\n")
 if "auto_load:" not in text:
@@ -47,7 +49,7 @@ if "auto_load:" not in text:
         text = text.replace("skills:\n", "skills:\n  auto_load: [strategy-council]\n", 1)
     else:
         added.append("skills:\n  auto_load: [strategy-council]\n")
-if added or "auto_load: [strategy-council]" in text:
+if added or "auto_load: [strategy-council]" in text or "model: claude-code-sonnet" in text:
     with open(path, "w") as handle:
         handle.write(text.rstrip("\n") + "\n" + "".join(added))
 env = os.path.join(home, ".env")

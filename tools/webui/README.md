@@ -19,7 +19,7 @@ tools/webui/stop.sh
 
 Requirements: Hermes v1.0.4 (`hermes`), Node, Docker, the `claude` CLI signed in, Python 3.10 or newer.
 
-The first start adds these to the profile (`~/.hermes-strategist`) if they are missing: the shim model route, the council calculators (`mcp_servers.council`), `skills.auto_load: [strategy-council]`, `platform_toolsets.api_server: [skills, delegation, mcp-council]`, and a random `API_SERVER_KEY` in the profile's private `.env`. It then starts the shim, `hermes gateway run` and the `strategist-webui` container.
+The first start adds these to the profile (`~/.hermes-strategist`) if they are missing: the shim model route (Opus as chair, Sonnet for analysts through `delegation.model`), the council calculators (`mcp_servers.council`), `skills.auto_load: [strategy-council]`, `platform_toolsets.api_server: [skills, delegation, mcp-council]`, and a random `API_SERVER_KEY` in the profile's private `.env`. It then starts the shim, `hermes gateway run` and the `strategist-webui` container.
 
 In the UI choose the model **hermes-agent**. Write in Persian or English. A simple question takes roughly 20–90 seconds. A full council turn with research and analysts takes several minutes and many model calls.
 

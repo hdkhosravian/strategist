@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { writeFileSync, mkdtempSync, chmodSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { render, completion, repairFinal, rememberReport, clip, server } from "./server.mjs";
+import { render, completion, repairFinal, rememberReport, needsReport, clip, server } from "./server.mjs";
 
 test("render keeps system, tool calls and tool results in order", () => {
   const { system, prompt } = render({
@@ -102,4 +102,12 @@ test("a report written in a tool-calling turn is restored when Hermes drops it",
   rememberReport(history, { content: report, tool_calls: [{ name: "web_search", arguments: {} }] });
   const fixed = repairFinal(history, { content: "Final report is above.", tool_calls: [] });
   assert.ok(fixed.content.startsWith("Full analyst report."));
+});
+
+test("a short final reply after tool work asks for the full report", () => {
+  const tools = [1, 2, 3].map((i) => ({ role: "tool", tool_call_id: String(i), content: "result" }));
+  assert.equal(needsReport(tools, { content: "Starting research (see above)", tool_calls: [] }), true);
+  assert.equal(needsReport(tools, { content: "x".repeat(1500), tool_calls: [] }), false);
+  assert.equal(needsReport(tools.slice(0, 2), { content: "ok", tool_calls: [] }), false);
+  assert.equal(needsReport(tools, { content: "", tool_calls: [{ name: "t", arguments: {} }] }), false);
 });

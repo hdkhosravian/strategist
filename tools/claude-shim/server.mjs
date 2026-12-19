@@ -116,6 +116,16 @@ export function repairFinal(messages = [], reply) {
   return reply;
 }
 
+// A run that did real tool work but ends with a short reply has usually lost its report.
+export function needsReport(messages = [], reply) {
+  if ((reply.tool_calls ?? []).length) return false;
+  const results = messages.filter((m) => m.role === "tool").length;
+  return results >= 3 && String(reply.content ?? "").length < 1200;
+}
+export const REPORT_PROMPT = "\n\nYour last reply was short, but this run did substantial tool work. That reply will be " +
+  "delivered as your entire result. Write the complete final report now from the tool results above: every finding with " +
+  "its figure, unit, date and source, the gaps, and your conclusion. Do not call tools and do not refer to earlier text.";
+
 // Map Claude's structured reply to an OpenAI chat completion. Drop any tool not offered.
 export function completion(model, reply, names = []) {
   const allowed = new Set(names);
@@ -206,9 +216,14 @@ export function server() {
         // Audit aid: keep the latest outbound system prompt and transcript (owner-only file).
         if (process.env.SHIM_DUMP) writeFileSync(process.env.SHIM_DUMP, `${system}\n\n=====\n\n${prompt}`, { mode: 0o600 });
         if (process.env.SHIM_DEBUG) console.error(`[shim] ${model} tools=${names.join(",") || "-"} messages=${(body.messages ?? []).length}`);
-        const reply = await ask(MODELS[model], system, prompt, names);
+        let reply = await ask(MODELS[model], system, prompt, names);
         rememberReport(body.messages, reply);
-        const result = completion(model, repairFinal(body.messages, reply), names);
+        reply = repairFinal(body.messages, reply);
+        if (needsReport(body.messages, reply)) {
+          const retry = await ask(MODELS[model], system, prompt + REPORT_PROMPT, []);
+          if (String(retry.content ?? "").length > String(reply.content ?? "").length) reply = { content: retry.content, tool_calls: [] };
+        }
+        const result = completion(model, reply, names);
         if (!body.stream) return send(res, 200, result);
         // Minimal stream: one delta chunk carrying the whole message, then the finish chunk.
         const { message, finish_reason } = result.choices[0];
