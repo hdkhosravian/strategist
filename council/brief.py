@@ -19,7 +19,7 @@ class UnavailableSelection(ValueError):
     """The brief expired or a selected note is no longer available."""
 
 
-LOOPBACK = re.compile(r"http://(127\.0\.0\.1|localhost|\[::1\]):([0-9]{1,5})(/[A-Za-z0-9._/-]*)?")
+LOOPBACK = re.compile(r"http://(127\.0\.0\.1|\[::1\]):([0-9]{1,5})(/[A-Za-z0-9._/-]*)?")
 
 
 def prepare(store, *, case_id, question, note_ids, provider, model, expires_at, mechanisms=None,

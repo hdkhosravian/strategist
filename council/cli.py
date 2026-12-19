@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sqlite3
 import sys
-from urllib.request import urlopen
+from urllib.request import ProxyHandler, build_opener
 
 from .analysis import compare_rates, information, regret
 from .brief import prepare, project
@@ -47,7 +47,8 @@ def _advise(home, request):
         route += ["--base-url", preview["base_url"], "--api-key", "local"]
         # Check the local endpoint before acceptance so a stopped server does not consume the brief.
         try:
-            urlopen(preview["base_url"].rstrip("/") + "/models", timeout=3).close()
+            # Never route the probe through an HTTP proxy from the environment.
+            build_opener(ProxyHandler({})).open(preview["base_url"].rstrip("/") + "/models", timeout=3).close()
         except OSError as exc:
             raise ValueError("The local model endpoint is not answering. No brief was sent.") from exc
     command = [hermes, "chat", "--cli", "--safe-mode", "--oneshot", "--quiet",

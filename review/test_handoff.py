@@ -76,6 +76,7 @@ class HandoffTests(unittest.TestCase):
         for bad in (dict(provider="custom"), dict(base_url="http://127.0.0.1:8787/v1"),
                     dict(provider="custom", base_url="https://api.example.com/v1"),
                     dict(provider="custom", base_url="http://127.0.0.1/v1"),
+                    dict(provider="custom", base_url="http://localhost:8787/v1"),
                     dict(provider="custom", base_url="http://user:pw@127.0.0.1:8787/v1"),
                     dict(provider="custom", base_url="http://127.0.0.1:8787/v1?x=1")):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
@@ -86,11 +87,11 @@ class HandoffTests(unittest.TestCase):
         self.assertNotEqual(preview["digest"], self.invoke(
             "case", dict(fields, op="preview", base_url="http://127.0.0.1:9999/v1"))["digest"])
         approved = dict(fields, op="advise", confirm="send-to-hermes", digest=preview["digest"])
-        with patch("council.cli.urlopen", side_effect=OSError("refused")), \
+        with patch("council.cli.build_opener", side_effect=OSError("refused")), \
                 self.assertRaises(ValueError):
             self.invoke("advise", approved)
         self.process.assert_not_called()
-        with patch("council.cli.urlopen"):
+        with patch("council.cli.build_opener"):
             self.assertEqual(self.invoke("advise", approved), 0)  # Not burned by the failed check.
         (args,), _ = self.process.call_args
         self.assertEqual(args[6:12], ["--provider", "custom", "--base-url", "http://127.0.0.1:8787/v1",
