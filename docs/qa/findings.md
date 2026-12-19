@@ -52,3 +52,23 @@ Verdicts: OK · OK-limit · Fixed · Gap · Defect.
 | S038 | B | 3 | OK | `weekly`: 840 vs 720 rejected; one-week amendment to 900; panel replay re-reads current schedule and adds `weekly` blocker. |
 | S039 | T | 3 | Gap | `panel risk`: both triggers kept; full hedge leaves approval; removal effect recorded. Live exchange open. |
 | S040 | B | 3 | Gap | `review/revision_trial.py` scores matched flips and rejects malformed randomization. No model sessions run. |
+| S041 | T | 3 | Gap | `panel markets`: contributions −6/−2/2; one failed route leaves the panel `incomplete` with no decision. Real concurrent routes open. |
+| S042 | P | 3 | OK | `op:timeline` enforces one site and ordered intervals, `planners:1`, parallel site checks only before commitment. |
+| S043 | B | 3 | OK-limit | `job` leases: 3 global slots across cases and simulations, `unknown` holds a slot, lost post-dispatch lease never requeues silently, `replaces` reopens one lot. `examples/worker_recovery.py`: 27 lots, 26 unchanged after one revision. Real provider billing proof open. |
+| S044 | B | 3 | OK-limit | `specialist` pilot needs strict gain, zero harm, both controls; `unit-only` routes to arithmetic. Local pilot only. |
+| S045 | B | 3 | OK-limit | `provider_sim` reserves worst case per run against shared slots; hidden usage rejected. Fictional credits only. |
+| S046 | B | 6 | OK-limit | `improvement score`: severe miss vs false-hold costs 40 vs 75, decision `retain`. Linux-only tests (seccomp). |
+| S047 | B | 6 | OK-limit | `partnership` reverse fee and positive reservations tested; Phase 6 gate A partial (no held-out families). |
+| S048 | B | 6 | OK-limit | Approved canary pins old sessions to baseline; rollback reverts new sessions; tampered pilot state refused. No installed package deployed. |
+| S049 | B | 6 | OK | Proposal requesting `browser` permission is rejected; permission list must be empty. |
+| S050 | B | 6 | OK-limit | Leave-one-role-out: costs 80/50/40, rare date catch retained, retirement rehearsal restored. Synthetic costs. |
+| S051 | P | 2 | OK | `bargaining.md` requires contribution at unchanged terms, no response and credible match; Phase 5 replay reproduces 800/840/600 and 1/6. |
+| S052 | B | 5 | OK | `simulation/market.py`: rival's view identical across our options; confirmed shift applies from next turn. |
+| S053 | T | 2 | Gap | Needs live dated sources; `evidence`/`quote_review` check structure offline. |
+| S054 | P | 2 | OK | `bargaining.md` works backward from credible responses and outside options. |
+| S055 | B | 5 | OK | Copy clock and exclusivity separate; zero copy lag rejected; exposure recomputed for one-cycle copying. |
+| S056 | B | 5 | OK | `allocate` conserves 90 units; guarantee of 40 leaves 50 free; property sweep over seeded allocations. |
+| S057 | P | 2 | OK | `bargaining.md` subtracts displaced contribution and referrals and checks overlap. |
+| S058 | B | 5 | OK-limit | `review/simulation_trial.py` freezes by knowledge time, purges leaks, compares four baselines. Synthetic families only (ledger Partial). |
+| S059 | B | 5 | OK | `campaign`: backlog 40, dynamic traffic 50 vs fixed 100, capacity 48. |
+| S060 | P | 2 | OK | `bargaining.md` rewards collected contribution with quality threshold and separates uncontrollable steps. |
