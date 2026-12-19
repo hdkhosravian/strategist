@@ -1,0 +1,81 @@
+"""Stdio MCP server exposing the stateless council calculators to a Hermes chair.
+
+No journal, network, model or file access: every tool is a pure function of its input,
+the same code that `strategist.py case` runs for these operations. Run with
+`python3 -B -m council.mcp_server` from the checkout (or with PYTHONPATH set to it).
+"""
+import json
+import sys
+
+from . import cli
+from .policy import bounded, encode_result, unique_pairs
+
+# Tool name -> (callable, one-line purpose and required fields). See docs/analysis.md,
+# docs/cash.md, docs/evidence.md and docs/source-review.md for complete field rules.
+TOOLS = {
+    "cash": (cli.calculate, "Dated cash replay in whole rials. Fields: opening_at, as_of, unit (rial|toman), opening, floor, rials_per_toman, obligations[{id, unit, total, events[{id, at, amount, stage: settlement|projected|quote|contract|invoice|acceptance}]}]. Only settlement moves cash; at must be after opening_at, settlement on or before as_of, projected after it."),
+    "information": (cli.information, "Value of one binary test under risk neutrality. Fields: unit, prior, positive_if_strong, positive_if_weak, strong_payoff, weak_payoff, test_cost, delay_cost, optional loss_limit. Decimals as quoted strings."),
+    "compare_rates": (cli.compare_rates, "Pooled versus standardized conversion rates (Simpson check). Fields: assignment (selected|randomized|unknown), groups[{name, weight, offer:[successes, trials], baseline:[successes, trials]}]."),
+    "partnership": (cli.partnership, "Fixed fee, contingent rebate and the partner's risk-neutral best response after signing. Fields: unit, owner_margin, partner_margin (per paid account), owner_cost, fee, rebate, threshold (paid count earning the rebate), owner_outside, partner_outside, responses[{name, cost (partner effort cost), outcomes[{paid, probability}]}], optional fee_direction (partner_pays|owner_pays)."),
+    "capacity": (cli.capacity, "Monthly onboarding under recurring support load. Fields (whole numbers): hours, fixed, onboarding (hours per new account), support (monthly hours per existing account, from next month), active, target, months."),
+    "calendar": (cli.calendar, "Overlap of required and protected intervals. Fields: required[{start, end}], protected[{start, end}], optional travel_minutes. Timestamps ISO 8601 with offset."),
+    "timeline": (cli.timeline, "One ordered commitment chain at one site. Fields: steps[{id, site, start, end}], sites[]."),
+    "regret": (cli.regret, "Minimax regret among options within a loss limit. Fields: unit, loss_limit, options{name: {payoffs{state: value}, optional timing{signal_day, lead_days, deadline, late_payoffs{state: value}}}}."),
+    "evidence": (cli.assess, "Status of one claim from declared sources, counting each origin family once. Fields as in docs/evidence.md (claim, as_of, scope, jurisdiction, unit, stage, period, sources[])."),
+    "research_plan": (cli.research_plan, "Bilingual search prompts for a claim. Fields: subject_fa, subject_en, topic (settlement|service|trading|filing|band|identity), period. Runs no search."),
+    "report_growth": (cli.report_growth, "Comparable growth after exclusions and coverage checks. Fields as in docs/source-review.md."),
+    "quote_review": (cli.quote_review, "Executable price from a signed quote or checkout. Fields as in docs/source-review.md."),
+}
+PROTOCOL = "2024-11-05"
+
+
+def call(name, arguments):
+    if name not in TOOLS or not isinstance(arguments, dict):
+        raise ValueError("Unknown tool or arguments")
+    request = dict(arguments, op=name)
+    bounded(request)
+    return TOOLS[name][0](request)
+
+
+def handle(message):
+    method, ident = message.get("method"), message.get("id")
+    if ident is None:
+        return None  # Notifications such as notifications/initialized need no reply.
+    if method == "initialize":
+        result = {"protocolVersion": PROTOCOL, "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "council", "version": "1"}}
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        result = {"tools": [{"name": name, "description": text,
+                             "inputSchema": {"type": "object", "additionalProperties": True}}
+                            for name, (_, text) in TOOLS.items()]}
+    elif method == "tools/call":
+        params = message.get("params") or {}
+        try:
+            output = encode_result(call(params.get("name"), params.get("arguments") or {}))
+            result = {"content": [{"type": "text", "text": output}], "isError": False}
+        except (ValueError, TypeError, KeyError, RecursionError) as exc:
+            result = {"content": [{"type": "text", "text": f"Rejected input: {exc}"}], "isError": True}
+    else:
+        return {"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": "Method not found"}}
+    return {"jsonrpc": "2.0", "id": ident, "result": result}
+
+
+def main(stdin=sys.stdin, stdout=sys.stdout):
+    for line in stdin:
+        if not line.strip():
+            continue
+        try:
+            message = json.loads(line, object_pairs_hook=unique_pairs)
+        except ValueError:
+            reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
+        else:
+            reply = handle(message) if isinstance(message, dict) else None
+        if reply is not None:
+            stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
+            stdout.flush()
+
+
+if __name__ == "__main__":
+    main()

@@ -20,6 +20,21 @@ The starter allows up to three concurrent workers, one delegation level, 12 iter
 
 Hermes can borrow Claude Code OAuth credentials and call the Messages API directly, but that uses subscription credentials from a third-party agent. For local testing on a Claude Code subscription, run the [Claude Code shim](../tools/claude-shim/README.md) and point a named provider at `http://127.0.0.1:8787/v1`. Journal briefs reach it through `advise` with `"provider": "custom"` and the same loopback `base_url`. Every worker then uses the same model, so delegated answers are one source family.
 
+## Give the chair the council calculators
+
+The chair can run the stateless council calculations (cash, information, compare_rates, partnership, capacity, calendar, timeline, regret, evidence, research_plan, report_growth, quote_review) through a local stdio MCP server. It has no journal, network or file access. Add this to the profile's `config.yaml`, using absolute paths for your Python and checkout:
+
+```yaml
+mcp_servers:
+  council:
+    command: /usr/bin/python3
+    args: ["-B", "-m", "council.mcp_server"]
+    env:
+      PYTHONPATH: /absolute/path/to/strategist
+```
+
+Then start `python3 strategist.py chat --calculators`, which adds the `mcp-council` toolset. Hermes rejects that toolset name when the server is not configured. Tools appear as `mcp__council__<name>`, sometimes behind Hermes's `tool_search` and `tool_call` interface. On the first run after a configuration change Hermes may register them after a one-shot turn has started; a second run sees them. Delegated workers do not inherit them (`inherit_mcp_toolsets: false`).
+
 ## Use different models for workers
 
 The default delegates to the chair's model. To choose individual model routes, use the [official Advanced Delegation plugin](https://github.com/NousResearch/hermes-official-plugins/tree/a2cd37a61a887b9f82125be046bb7e096e349610/advanced-delegation). The following commands install and enable the catalog plugin at the specified revision in the dedicated home, open its editor and display the selected routing mode.

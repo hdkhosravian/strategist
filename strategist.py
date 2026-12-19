@@ -153,9 +153,13 @@ def main(argv=None):
                                             "install-routes", "routes", "show-routes"],
                         help="case reads local JSON requests. advise sends a confirmed brief to Hermes")
     parser.add_argument("--web", action="store_true", help="Allow public web research in this chat")
+    parser.add_argument("--calculators", action="store_true",
+                        help="Offer the local council calculators (configure mcp_servers.council first)")
     args = parser.parse_args(argv)
     if args.web and args.command != "chat":
         parser.error("--web is for chat only")
+    if args.calculators and args.command != "chat":
+        parser.error("--calculators is for chat only")
     requested = args.home.expanduser().absolute()
     if any(p.is_symlink() for p in (requested, *requested.parents)):
         parser.error("Use an unlinked dedicated directory")
@@ -185,7 +189,7 @@ def main(argv=None):
         "show-routes": ["delegation", "config", "--show"],
         "skills": ["skills", "list"],
         "chat": ["chat", "--cli", "--skills", "strategy-council",
-                 "--toolsets", TOOLS + (",web" if args.web else "")],
+                 "--toolsets", TOOLS + (",web" if args.web else "") + (",mcp-council" if args.calculators else "")],
     }
     env = dict(os.environ, HERMES_HOME=str(home))
     return subprocess.call([hermes, *commands[args.command]], cwd=home / "workspace", env=env)

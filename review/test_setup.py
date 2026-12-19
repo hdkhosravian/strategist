@@ -75,7 +75,8 @@ class SetupTests(unittest.TestCase):
 
     def test_cli_and_web_permissions(self):
         for flags, tools in [([], "skills,clarify,delegation"),
-                             (["--web"], "skills,clarify,delegation,web")]:
+                             (["--web"], "skills,clarify,delegation,web"),
+                             (["--calculators"], "skills,clarify,delegation,mcp-council")]:
             with self.subTest(flags=flags):
                 argv = self.launch("chat", *flags)
                 self.assertEqual(argv, ["hermes", "chat", "--cli", "--skills",
