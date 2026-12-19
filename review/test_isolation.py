@@ -8,6 +8,7 @@ import unittest
 from examples.improvement import compare, fixtures, propose, offer
 from review import test_registry
 from council.registry import trial
+from review.sandbox import requires_seccomp
 
 END = test_registry.END
 
@@ -19,6 +20,8 @@ class Isolation(unittest.TestCase):
         self.addCleanup(r.doCleanups)
         self.r = r
         self.send = r.send
+
+    @requires_seccomp
 
     def test_denied_file_and_socket(self):
         with tempfile.TemporaryDirectory() as root:
@@ -39,6 +42,8 @@ for attempt in (lambda: open(sys.argv[1]), lambda: open(sys.argv[1], 'a'), socke
             result = subprocess.run([sys.executable, "-B", "-c", driver, str(canary)])
             self.assertEqual(result.returncode, 0)
 
+    @requires_seccomp
+
     def test_no_bad_fallback_after_rollback(self):
         report = compare(self.send, END)
         self.send(action="approve", receipt=report["receipt"], capability=report["release"], confirm="synthetic-canary")
@@ -47,6 +52,8 @@ for attempt in (lambda: open(sys.argv[1]), lambda: open(sys.argv[1], 'a'), socke
         result = self.send(action="decide", session="later", packet=fixtures()[0]["packet"])
         self.assertIsNone(result["eligible"])
         self.assertEqual(result["state"], "hold")
+
+    @requires_seccomp
 
     def test_ballots_and_release_are_distinct(self):
         packet = offer("en", 5, 10)
@@ -87,6 +94,8 @@ for attempt in (lambda: open(sys.argv[1]), lambda: open(sys.argv[1], 'a'), socke
         self.assertEqual(audit["state"], "rolled-back")
         self.assertTrue(self.send(action="open", session="new")["suspended"])
 
+    @requires_seccomp
+
     def test_changed_profile_stops_assignment(self):
         import strategist
         home = self.r.home
@@ -95,6 +104,8 @@ for attempt in (lambda: open(sys.argv[1]), lambda: open(sys.argv[1], 'a'), socke
         (home / "config.yaml").write_text("modified")
         with self.assertRaises(ValueError):
             self.send(action="approve", receipt=report["receipt"], capability=report["release"], confirm="synthetic-canary")
+
+    @requires_seccomp
 
     def test_receipt_alone_never_approves(self):
         report = compare(self.send, END)

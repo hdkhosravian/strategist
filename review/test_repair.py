@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from review import test_jobs, test_outcomes, test_handoff, test_registry
 from examples.improvement import compare, fixtures, propose, warnings
+from review.sandbox import requires_seccomp
 
 START, END = test_registry.START, test_registry.END
 
@@ -117,6 +118,7 @@ class Repair(unittest.TestCase):
         with self.assertRaises(ValueError):
             r.invoke("advise", r.approved)
         r.process.assert_called_once()
+    @requires_seccomp
     def test_terminal_lineage_across_edit_expiry_and_cancel(self):
         for terminal in ("edit", "cancel", "expiry", "invalidate"):
             with self.subTest(terminal=terminal):
@@ -139,6 +141,8 @@ class Repair(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         propose(lambda **kw: r.send(ref="alias", **kw), "2026-03-01T00:00Z")
                     worker.assert_not_called()
+
+    @requires_seccomp
 
     def test_sibling_contamination_and_cancelled_withdrawal(self):
         for action in ("invalidate", "withdraw"):
@@ -169,6 +173,8 @@ class Repair(unittest.TestCase):
             item["family"] += "2"
         with self.assertRaises(ValueError):
             register("another")
+
+    @requires_seccomp
 
     def test_family_normalization_and_status_mask(self):
         r = self.fresh()
@@ -201,6 +207,8 @@ class Repair(unittest.TestCase):
         self.assertEqual(r.send(action="status")["disposition"]["acknowledged"], 1)
         with self.assertRaises(ValueError):
             r.send(action="not-a-command", unexpected=True)
+
+    @requires_seccomp
 
     def test_weekly_veto_and_currency(self):
         r = self.fresh()
@@ -294,6 +302,8 @@ class Repair(unittest.TestCase):
             db.execute("UPDATE job_receipts SET at=?", ((r.now-timedelta(seconds=1)).isoformat(timespec="microseconds"),))
         with self.assertRaises(ValueError):
             r.job("status", job_id=auth["job_id"])
+
+    @requires_seccomp
 
     def test_unregistered_pilot_combination(self):
         r = self.fresh()

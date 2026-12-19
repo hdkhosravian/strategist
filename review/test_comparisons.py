@@ -10,6 +10,7 @@ import unittest
 from examples.improvement import compare
 from review import test_registry
 from review.test_simulation_trial import day, fixture, results
+from review.sandbox import requires_seccomp
 
 END = test_registry.END
 
@@ -31,6 +32,8 @@ class Comparisons(unittest.TestCase):
         return [row(0, 11, True, "fa", "tax"), row(1, 10, False, "en", "collection"),
                 row(2, 10, False, "fa", "settlement"), row(3, 10, True, "en", "regulatory"),
                 row(4, 8, None, "fa", "payroll")]
+
+    @requires_seccomp
 
     def test_s046_s050_executed_comparison_and_rare_failure(self):
         for unit in ("USD", "toman"):
@@ -74,6 +77,8 @@ class Comparisons(unittest.TestCase):
             self.assertEqual(result["matched"], 3)
             self.assertEqual(result["arms"]["simulation"]["errors"], 2)
 
+    @requires_seccomp
+
     def test_release_crashes_and_concurrent_pins(self):
         report = compare(self.send, END)
         request = dict(self.r.common, action="approve", receipt=report["receipt"],
@@ -100,6 +105,8 @@ with ledger(sys.argv[1], clock=lambda: datetime.fromisoformat('2026-01-01T00:00+
         for _ in range(2):
             self.assertEqual(self.send(action="rollback")["state"], "rolled-back")
         self.assertTrue(self.send(action="open", session="one")["suspended"])
+
+    @requires_seccomp
 
     def test_s046_severe_miss_avoided_but_false_holds_cost_more(self):
         data = self.schedules()

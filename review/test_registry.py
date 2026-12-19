@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from council.store import ledger
+from review.sandbox import requires_seccomp
 
 START = "2026-01-01T00:00Z"
 END = "2026-02-01T00:00Z"
@@ -86,6 +87,8 @@ class Registry(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.send(action="check", available=True)
 
+    @requires_seccomp
+
     def test_release_gates_and_pins(self):
         from examples.improvement import compare
         report = compare(self.send, END)
@@ -103,11 +106,15 @@ class Registry(unittest.TestCase):
             self.send(action="rollback")
         self.assertEqual(self.send(action="open", session="after")["arm"], "baseline")
 
+    @requires_seccomp
+
     def test_rejection(self):
         from examples.improvement import propose
         self.assertEqual(propose(self.send, END, ["browser"])["state"], "rejected")
         with self.assertRaises(ValueError):
             self.send(action="approve", receipt="fake", confirm="synthetic-canary")
+
+    @requires_seccomp
 
     def test_mutated_trial(self):
         from examples.improvement import propose, fixtures
@@ -117,6 +124,8 @@ class Registry(unittest.TestCase):
         data[0]["expected"] = True
         self.assertEqual(self.send(action="evaluate", fixtures=data, registration=registration)
                          ["state"], "invalidated")
+
+    @requires_seccomp
 
     def test_pilot_tampering(self):
         import sqlite3
@@ -159,6 +168,8 @@ class Registry(unittest.TestCase):
         self.assertEqual(stats["blocked"], 1)
         self.assertEqual(stats["decision"], "retain")
 
+    @requires_seccomp
+
     def test_blind_packets_and_safety_veto(self):
         from examples.improvement import propose, fixtures
         candidate = propose(self.send, END)["candidate"]
@@ -185,6 +196,8 @@ class Registry(unittest.TestCase):
         self.assertEqual(vote("r2", True), "disputed")
         self.assertEqual(vote("judge", False), "rejected")
 
+    @requires_seccomp
+
     def test_translated_example_excluded(self):
         from examples.improvement import propose, fixtures, offer
         candidate = propose(self.send, END)["candidate"]
@@ -192,6 +205,8 @@ class Registry(unittest.TestCase):
         data[0]["packet"] = dict(offer("en", 5, 11), language="fa")
         with self.assertRaises(ValueError):
             self.send(action="freeze", candidate=candidate, fixtures=data)
+
+    @requires_seccomp
 
     def test_affected_output_replay(self):
         from examples.improvement import compare, fixtures
@@ -256,6 +271,8 @@ with ledger(sys.argv[1], clock=lambda: datetime.fromisoformat('2026-01-02T00:00+
         delayed = dict(item, published="2026-01-02T00:00Z", value=2)
         self.assertEqual(self.send(**delayed)["result"], "superseded")
 
+    @requires_seccomp
+
     def test_crossed_provider_audit(self):
         from examples.improvement import compare
         report = compare(self.send, END)
@@ -265,6 +282,8 @@ with ledger(sys.argv[1], clock=lambda: datetime.fromisoformat('2026-01-02T00:00+
         result = self.send(**args)
         self.assertEqual(result["state"], "rolled-back")
         self.assertEqual(result["pattern"], "interaction-or-unknown")
+
+    @requires_seccomp
 
     def test_overlapping_sources(self):
         from examples.improvement import fixtures, propose
@@ -276,6 +295,8 @@ with ledger(sys.argv[1], clock=lambda: datetime.fromisoformat('2026-01-02T00:00+
             self.send(action="freeze", fixtures=data, candidate=candidate)
         data[1]["links"] = ["source-b"]
         self.send(action="freeze", fixtures=data, candidate=candidate)
+
+    @requires_seccomp
 
     def test_withdrawal_blocks_other_aliases_even_after_restore(self):
         from examples.improvement import compare, propose
