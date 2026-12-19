@@ -47,10 +47,20 @@ def prepare(body):
     return dict(body, messages=messages)
 
 
+def safe(text):
+    """Make model and web-derived text inert before the chat renders it.
+
+    Worker findings can quote web pages. Raw HTML and markdown images would let a page make
+    the browser fetch an attacker's URL, so tags are escaped and images become plain links.
+    """
+    text = str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return re.sub(r"!\[", "[", text)
+
+
 def role_of(goal):
     """Short analyst label: the text before the first colon or sentence end."""
     head = re.split(r"[:.\n]", goal.strip(), maxsplit=1)[0].strip()
-    return head[:80] or "Analyst"
+    return safe(head[:80]) or "Analyst"
 
 
 def render(value, depth=0):
@@ -161,7 +171,7 @@ class Watcher:
                     if key in self.shown or not text:
                         continue
                     self.shown.add(key)
-                    role, body = role_of(task.get("goal", "")), findings(text)
+                    role, body = role_of(task.get("goal", "")), safe(findings(text))
                     preview = " ".join(body.split())[:280]
                     self.emit(f"\n💬 {role}: {preview}…\n")
                     self.blocks.append(f"<details>\n<summary>🧑‍💼 Round {number} · {role}</summary>\n\n{body}\n\n</details>\n")
@@ -276,7 +286,7 @@ class Relay(BaseHTTPRequestHandler):
                             if tool != "delegate_task":
                                 name = tool.replace("mcp__council__", "calculator: ")
                                 icon = "🧮" if "council" in tool or tool == "tool_call" else ICONS.get(tool, "🔧")
-                                label = str(item.get("label") or name).replace("\n", " ")[:160]
+                                label = safe(str(item.get("label") or name).replace("\n", " ")[:160])
                                 activity(f"\n{icon} {label}\n")
                         elif tool == "delegate_task":
                             watcher.details()
@@ -286,7 +296,8 @@ class Relay(BaseHTTPRequestHandler):
                         if delta.get("content"):
                             if not state["answer"]:
                                 open_answer()
-                            chunk({"content": delta["content"]})
+                            # Images in the answer are turned into links for the same reason.
+                            chunk({"content": re.sub(r"!\[", "[", delta["content"])})
                         if choice.get("finish_reason"):
                             meta.update(id=item.get("id", meta["id"]))
         except (OSError, urllib.error.URLError) as error:
