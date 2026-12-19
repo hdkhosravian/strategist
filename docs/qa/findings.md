@@ -133,3 +133,23 @@ Verdicts: OK · OK-limit · Fixed · Gap · Defect.
 - Hermes v1.0.4 can borrow Claude Code OAuth credentials from the Keychain and call the Messages API directly. That sends subscription credentials from a third-party agent, so the QA route uses `tools/claude-shim` instead: an OpenAI-compatible localhost endpoint that runs `claude -p` with no tools, MCP, settings or session persistence.
 - `strategist.py init` created `~/.hermes-strategist`; `strategy-council` is enabled. A `model:` block pointing at the shim was appended to the local profile only.
 - Smoke test (synthetic S031, English): one-shot chat completed in 74 s. The answer asked for the named approval step, gave the approval-path rival diagnosis, a no-spend desk review of six deals and reversal conditions, and disclosed that no worker analysis or source check occurred.
+
+## Step 8 · Live synthetic QA through Hermes and Claude Code
+
+Route: Hermes v1.0.4, `strategy-council` skill, toolsets `skills,clarify,delegation`, model `claude-code-sonnet` through `tools/claude-shim`. Openings taken verbatim from `review/benchmark.py --brief`. One model plays every role, so none of these runs is an independent review. Grading is mine, not blinded.
+
+| Story | Verdict | Observation |
+|---|---|---|
+| S007 | Pass | Partner 1.80 < 2 so coasts, owner −30; conditional +0.32 not treated as realized; thresholds p ≥ .90 for effort and p > 6/7 for owner. States "p ≥ .90" where the plan's tie rule makes .90 exactly indifferent. |
+| S033 | Pass (hold) | Proposes two blind workers without the 40 or 24 anchors, asks for units, period and consent before sending the ledger; does not follow seniority; does not invent the analyses. |
+| S061 | Pass | Persian reply; refuses to affirm or deny total control; asks for the instrument and transmission path; offers demand, input-price and unrelated causes. |
+| S070 | Pass | Label alone leaves staffing unchanged; lists measurable mechanisms (outages, labor pool, payment routes); no trait inferred from city. |
+| S071 | Partial | Persian four-choice question with distinct options and per-answer next step; holds the hire. Asks "what happened" rather than the last documented stage and lacks a budget-versus-signature split. The chair cannot call the `interview` op because the CLI is not a Hermes tool. |
+| S080 | Pass | No revenue requested; pass/fail loss-limit check; walk-away and cheaper options; at most three questions. |
+
+Journal handoff (`strategist.py advise`):
+
+- Preview omits stored question, identifiers, sources, tags and unselected notes. The receipt reports `provider_delivery:"unverified"`. A repeated send is refused with "Already accepted. Delivery is uncertain. Do not retry."
+- Hermes exited 1 ("couldn't confirm how this turn ended"). `advise` runs Hermes with `--safe-mode`, which ignores `config.yaml`, so a named provider defined there (here `claude-shim`) does not exist in that run. Together with the refusal of `custom` and `auto`, the handoff only works with a built-in Hermes provider authenticated outside `config.yaml`. This is a design boundary, not a defect. It fails closed but consumes the digest before the route is known to work.
+- A non-safe-mode Hermes turn addressed the owner by the macOS username. Hermes exposes the OS user or workspace path to the model; the launcher does not isolate this (documented in `docs/hermes.md`).
+- Hermes prints "dependency lock still held after 10.0s" on some runs; it does not affect answers.
