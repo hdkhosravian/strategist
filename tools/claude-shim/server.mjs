@@ -3,7 +3,7 @@
 // model can only return text or tool calls for Hermes to execute under Hermes's own policy.
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID, timingSafeEqual } from "node:crypto";
@@ -392,6 +392,11 @@ function ask(model, system, prompt, names) {
       try {
         const result = JSON.parse(out);
         if (code !== 0 || result.is_error || !result.structured_output) throw new Error(result.result || "no structured output");
+        // Real usage as reported by Claude Code, one JSON line per call (no prompt text), for measuring runs.
+        if (process.env.SHIM_USAGE_LOG && result.usage) {
+          appendFileSync(process.env.SHIM_USAGE_LOG, JSON.stringify({ at: new Date().toISOString(), model: args[args.indexOf("--model") + 1],
+            usage: result.usage, cost_usd: result.total_cost_usd ?? null, duration_ms: result.duration_ms ?? null }) + "\n", { mode: 0o600 });
+        }
         resolve(result.structured_output);
       } catch (e) {
         reject(new Error(`claude exited ${code}: ${String(e.message || e).slice(0, 300)} ${err.slice(0, 300)}`));
