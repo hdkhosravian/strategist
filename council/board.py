@@ -1,0 +1,786 @@
+"""Investigation board: the persistent state of one deep council run, with its rules held in code.
+
+A run is a tree of information needs. A need serves a decision; sources are only routes to it. Agents
+write route plans, log every attempt, attach graded evidence and close needs; the board refuses moves
+that break the rules (repeating a failed route, using a source known to block, giving up before the
+escalation ladder is walked, answering a decisive need on weak evidence, stopping with open decisive
+needs). Budgets scale with each need's value of information, so work is neither shallow nor endless.
+Source history and lessons persist across runs.
+
+Pure standard library. One SQLite file (COUNCIL_BOARD_DB, default ~/.hermes-strategist/board/board.sqlite3).
+After every change a small status file is written next to it (runs/<run_id>.json) and a readable map
+(runs/<run_id>.md) for the shim, the relay and the owner.
+"""
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import uuid
+from urllib.parse import urlsplit
+
+LADDER = {
+    1: "same source, different access path (endpoint, format, archive, cache, other tool)",
+    2: "equivalent source (another venue, registry or publisher of the same thing)",
+    3: "different class of source carrying the same information (regulator, official release, aggregator, dataset)",
+    4: "method research: how practitioners obtain this when it is not directly available (time-boxed)",
+    5: "footprint or proxy: infer from traces; two independent footprints must agree, or use a residual",
+    6: "bounded estimate from base rates, with a range",
+    7: "owner-assisted collection: something the owner can log in to, export or ask",
+    8: "declared gap: what is unknown, why, how much the decision depends on it, what would close it",
+}
+OUTCOMES = ("success", "partial", "transient", "blocked", "silent")
+MISSES = ("transient", "blocked", "silent")
+RUNGS = {
+    1: "physical or transactional record (movement, trade, registry entry, measurement)",
+    2: "binding act or document (law, ruling, budget, order, contract, filing)",
+    3: "costly action (spending, deployment, evacuation, position taken)",
+    4: "on-record statement by a decision maker",
+    5: "analysis by a source with a track record",
+    6: "media report",
+    7: "social chatter or anonymous claim",
+}
+RELIABILITY = "ABCDEF"     # Admiralty source reliability; F = cannot be judged
+CREDIBILITY = "123456"     # information credibility; 6 = cannot be judged
+OPERATORS = (
+    "practitioner_method", "actors", "mechanism", "adjacency", "footprints", "time",
+    "information_environment", "strategy", "rules_constraints", "disagreement", "surprise", "negative_space",
+)
+TIERS = {   # needs, attempts per need (ceiling), attempts per run, reworks per need, deadline minutes
+    "quick": dict(needs=10, need_attempts=4, run_attempts=40, reworks=1, minutes=20),
+    "standard": dict(needs=30, need_attempts=8, run_attempts=240, reworks=2, minutes=60),
+    "deep": dict(needs=80, need_attempts=14, run_attempts=900, reworks=2, minutes=180),
+}
+BLOCK_MEMORY_DAYS = 14
+TIMEOUT_FIELDS = ("first_idea_accepted", "what_does_not_fit", "alternatives", "worst_case")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, question TEXT, resolution TEXT, tier TEXT, created TEXT,
+  deadline TEXT, status TEXT, attempts INTEGER DEFAULT 0, closing_note TEXT);
+CREATE TABLE IF NOT EXISTS needs (id TEXT PRIMARY KEY, run TEXT, parent TEXT, kind TEXT, title TEXT, question TEXT,
+  serves TEXT, changes_if TEXT, decisive INTEGER, value REAL, uncertainty REAL, operator TEXT, owner TEXT,
+  budget INTEGER, used INTEGER DEFAULT 0, expectation TEXT, status TEXT, answer TEXT, confidence TEXT,
+  likelihood TEXT, gap TEXT, timeout TEXT, reworks INTEGER DEFAULT 0, created TEXT, closed TEXT);
+CREATE TABLE IF NOT EXISTS routes (id INTEGER PRIMARY KEY, run TEXT, need TEXT, level INTEGER, signature TEXT,
+  description TEXT);
+CREATE TABLE IF NOT EXISTS attempts (id INTEGER PRIMARY KEY, run TEXT, need TEXT, level INTEGER, signature TEXT,
+  url TEXT, host TEXT, outcome TEXT, expected_match INTEGER, note TEXT, at TEXT, violation TEXT);
+CREATE TABLE IF NOT EXISTS evidence (id TEXT PRIMARY KEY, run TEXT, need TEXT, claim TEXT, figure TEXT, unit TEXT,
+  observed TEXT, url TEXT, origin TEXT, reliability TEXT, credibility TEXT, rung INTEGER, opened INTEGER,
+  computed INTEGER, by TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS verdicts (id INTEGER PRIMARY KEY, run TEXT, need TEXT, owner TEXT, verdict TEXT,
+  answer TEXT, confidence TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS links (id INTEGER PRIMARY KEY, run TEXT, source TEXT, target TEXT, relation TEXT,
+  note TEXT, outcome TEXT, resolution TEXT);
+CREATE TABLE IF NOT EXISTS passes (id INTEGER PRIMARY KEY, run TEXT, kind TEXT, scope TEXT, operator TEXT,
+  added INTEGER, decisive_added INTEGER, at TEXT);
+CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY, run TEXT, need TEXT, text TEXT, used INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS snapshots (id INTEGER PRIMARY KEY, run TEXT, answer TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS hosts (host TEXT PRIMARY KEY, blocks INTEGER DEFAULT 0, successes INTEGER DEFAULT 0,
+  last_block TEXT, last_success TEXT, note TEXT);
+CREATE TABLE IF NOT EXISTS route_memory (id INTEGER PRIMARY KEY, words TEXT, level INTEGER, signature TEXT,
+  host TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS lessons (id INTEGER PRIMARY KEY, run TEXT, words TEXT, text TEXT, at TEXT);
+"""
+
+
+def _now():
+    return datetime.now(timezone.utc)
+
+
+def _iso(moment=None):
+    return (moment or _now()).isoformat(timespec="seconds")
+
+
+def _db_path():
+    return Path(os.environ.get("COUNCIL_BOARD_DB") or Path.home() / ".hermes-strategist/board/board.sqlite3")
+
+
+def connect(path=None):
+    path = Path(path or _db_path())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path, timeout=10)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA journal_mode=WAL")
+    db.executescript(SCHEMA)
+    return db
+
+
+def _text(value, field, limit=4000, required=True):
+    if value is None and not required:
+        return None
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
+        raise ValueError(f"{field} must be non-empty text of at most {limit} characters")
+    return value.strip()
+
+
+def _bool(value, field):
+    if type(value) is not bool:
+        raise ValueError(f"{field} must be true or false")
+    return value
+
+
+def _unit(value, field):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
+        raise ValueError(f"{field} must be a number from 0 to 1")
+    return float(value)
+
+
+def _host(url):
+    host = (urlsplit(url).hostname or "").casefold() if isinstance(url, str) else ""
+    return host[4:] if host.startswith("www.") else host
+
+
+def _words(text):
+    return " ".join(sorted({w for w in re.findall(r"[\w؀-ۿ]{4,}", (text or "").casefold())})[:40])
+
+
+def _run(db, run_id):
+    row = db.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
+    if row is None:
+        raise ValueError("Unknown run_id. Start one with board_start.")
+    return row
+
+
+def _need(db, run_id, need_id):
+    row = db.execute("SELECT * FROM needs WHERE id=? AND run=?", (need_id, run_id)).fetchone()
+    if row is None:
+        raise ValueError("Unknown need_id for this run")
+    return row
+
+
+def _limits(run):
+    return TIERS[run["tier"]]
+
+
+def _known_blocked(db, host):
+    row = db.execute("SELECT blocks, successes, last_block FROM hosts WHERE host=?", (host,)).fetchone()
+    if not row or not row["last_block"] or row["blocks"] <= row["successes"]:
+        return False
+    age = (_now() - datetime.fromisoformat(row["last_block"])).days
+    return age <= BLOCK_MEMORY_DAYS
+
+
+def _run_blocked(db, run_id, host):
+    return bool(db.execute("SELECT 1 FROM attempts WHERE run=? AND host=? AND outcome='blocked'",
+                           (run_id, host)).fetchone())
+
+
+def _levels_tried(db, run_id, need_id):
+    return sorted({r["level"] for r in db.execute("SELECT level FROM attempts WHERE run=? AND need=?",
+                                                  (run_id, need_id))})
+
+
+def _budget_for(run, value, uncertainty, decisive):
+    ceiling = _limits(run)["need_attempts"]
+    weight = max(value * (0.5 + uncertainty), 0.15) * (1.3 if decisive else 1.0)
+    return max(3, min(ceiling, round(ceiling * weight)))
+
+
+# --- run ------------------------------------------------------------------------------------------------------
+
+def start(db, request):
+    question = _text(request.get("question"), "question")
+    resolution = _text(request.get("resolution"), "resolution (what exactly counts as the answer, and by when)")
+    tier = request.get("tier")
+    if tier not in TIERS:
+        raise ValueError("tier must be quick, standard or deep")
+    minutes = request.get("deadline_minutes", TIERS[tier]["minutes"])
+    if type(minutes) is not int or not 5 <= minutes <= 600:
+        raise ValueError("deadline_minutes must be a whole number from 5 to 600")
+    run_id = "run-" + uuid.uuid4().hex[:10]
+    deadline = datetime.fromtimestamp(_now().timestamp() + minutes * 60, timezone.utc)
+    db.execute("INSERT INTO runs(id,question,resolution,tier,created,deadline,status) VALUES(?,?,?,?,?,?,?)",
+               (run_id, question, resolution, tier, _iso(), _iso(deadline), "open"))
+    db.commit()
+    words = set(_words(question).split())
+    lessons = [r["text"] for r in db.execute("SELECT words, text FROM lessons ORDER BY id DESC LIMIT 200")
+               if words & set(r["words"].split())][:8]
+    blocked = [r["host"] for r in db.execute("SELECT host FROM hosts WHERE blocks > successes ORDER BY blocks DESC")
+               if _known_blocked(db, r["host"])][:30]
+    _publish(db, run_id)
+    return dict(run_id=run_id, tier=tier, limits=TIERS[tier], deadline=_iso(deadline),
+                ladder=LADDER, rungs=RUNGS, operators=OPERATORS, known_blocked_hosts=blocked, lessons=lessons,
+                next="Run every expansion operator at the root (board_pass), add needs (board_add_need), "
+                     "then staff analysts with the run_id and their need_ids.")
+
+
+def add_need(db, request):
+    run = _run(db, request.get("run_id"))
+    if run["status"] != "open":
+        raise ValueError("Run is closed")
+    count = db.execute("SELECT COUNT(*) FROM needs WHERE run=?", (run["id"],)).fetchone()[0]
+    if count >= _limits(run)["needs"]:
+        raise ValueError(f"Need limit for the {run['tier']} tier reached ({_limits(run)['needs']}). "
+                         "Merge needs or raise the tier with the owner.")
+    parent = request.get("parent")
+    if parent is not None:
+        _need(db, run["id"], parent)
+    kind = request.get("kind", "need")
+    if kind not in ("lens", "need", "check"):
+        raise ValueError("kind must be lens, need or check")
+    operator = request.get("operator")
+    if operator is not None and operator not in OPERATORS:
+        raise ValueError(f"operator must be one of {', '.join(OPERATORS)}")
+    decisive = _bool(request.get("decisive"), "decisive")
+    value, uncertainty = _unit(request.get("value"), "value"), _unit(request.get("uncertainty"), "uncertainty")
+    title = _text(request.get("title"), "title", 200)
+    duplicate = db.execute("SELECT id FROM needs WHERE run=? AND lower(title)=lower(?)", (run["id"], title)).fetchone()
+    if duplicate:
+        raise ValueError(f"A need with this title already exists: {duplicate['id']}")
+    need_id = "n" + uuid.uuid4().hex[:8]
+    budget = _budget_for(run, value, uncertainty, decisive)
+    db.execute("""INSERT INTO needs(id,run,parent,kind,title,question,serves,changes_if,decisive,value,uncertainty,
+               operator,owner,budget,status,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               (need_id, run["id"], parent, kind, title, _text(request.get("question"), "question"),
+                _text(request.get("serves"), "serves (the decision this need informs)"),
+                _text(request.get("changes_if"), "changes_if (the answer that would change the decision)"),
+                int(decisive), value, uncertainty, operator, request.get("owner"), budget, "open", _iso()))
+    db.commit()
+    words = set(_words(title + " " + request["question"]).split())
+    known = [dict(level=r["level"], signature=r["signature"]) for r in
+             db.execute("SELECT words, level, signature FROM route_memory ORDER BY id DESC LIMIT 500")
+             if len(words & set(r["words"].split())) >= 2][:6]
+    _publish(db, run["id"])
+    return dict(need_id=need_id, budget=budget, routes_that_worked_before=known)
+
+
+def plan_routes(db, request):
+    run = _run(db, request.get("run_id"))
+    need = _need(db, run["id"], request.get("need_id"))
+    expectation = _text(request.get("expectation"), "expectation (what you expect to find, written before acting)")
+    routes = request.get("routes")
+    if not isinstance(routes, list) or not 1 <= len(routes) <= 20:
+        raise ValueError("routes must be a list of 1 to 20 routes")
+    clean = []
+    for route in routes:
+        level = route.get("level") if isinstance(route, dict) else None
+        if type(level) is not int or level not in LADDER:
+            raise ValueError("each route needs a ladder level from 1 to 8")
+        clean.append((level, _text(route.get("signature"), "route signature (host or method:<name>)", 300),
+                      _text(route.get("description"), "route description", 500)))
+    levels = {level for level, _, _ in clean}
+    if need["decisive"] and (len(levels) < 3 or not levels & {4, 5, 6, 7}):
+        raise ValueError("A decisive need needs routes on at least three ladder levels, including at least one of "
+                         "levels 4-7 (method research, footprint, estimate, owner) in case direct sources fail")
+    db.execute("DELETE FROM routes WHERE run=? AND need=?", (run["id"], need["id"]))
+    db.executemany("INSERT INTO routes(run,need,level,signature,description) VALUES(?,?,?,?,?)",
+                   [(run["id"], need["id"], *r) for r in clean])
+    db.execute("UPDATE needs SET expectation=?, status=CASE WHEN status='open' THEN 'working' ELSE status END "
+               "WHERE id=?", (expectation, need["id"]))
+    db.commit()
+    warnings = []
+    for level, signature, _ in clean:
+        host = _host(signature if "://" in signature else "https://" + signature) if "." in signature else ""
+        if host and (_known_blocked(db, host) or _run_blocked(db, run["id"], host)):
+            warnings.append(f"{signature} is known to block; skip it or plan an alternative on the same level")
+    _publish(db, run["id"])
+    return dict(accepted=len(clean), levels=sorted(levels), warnings=warnings, budget=need["budget"],
+                used=need["used"])
+
+
+def _route_refusals(db, run, need, signature, url, level, host):
+    limits = _limits(run)
+    refusals = []
+    if need["status"] in ("answered", "gap", "unreachable"):
+        refusals.append("This need is closed. Open a new need for new work.")
+    if run["attempts"] >= limits["run_attempts"] or _now() > datetime.fromisoformat(run["deadline"]):
+        refusals.append("The run budget or deadline is spent. Close this need with what you have, as answered or "
+                        "as a declared gap.")
+    if need["used"] >= need["budget"]:
+        refusals.append("This need's budget is spent. Close it now: answered if the evidence suffices, otherwise a "
+                        "declared gap with its impact.")
+    prior = db.execute("SELECT outcome FROM attempts WHERE run=? AND need=? AND signature=? AND coalesce(url,'')=?",
+                       (run["id"], need["id"], signature, url or "")).fetchall()
+    if any(p["outcome"] in ("blocked", "silent", "success") for p in prior):
+        refusals.append("This exact route was already tried with a final outcome. Do not repeat it; take the next "
+                        "route or ladder level.")
+    if sum(p["outcome"] == "transient" for p in prior) >= 2:
+        refusals.append("This route already failed transiently twice. Treat it as blocked and move on.")
+    if host and (_run_blocked(db, run["id"], host) or _known_blocked(db, host)) \
+            and not any(p["outcome"] == "transient" for p in prior):
+        refusals.append(f"{host} is known to block (circuit open). Use another route.")
+    misses = db.execute("SELECT COUNT(*) FROM attempts WHERE run=? AND need=? AND level=? AND outcome IN "
+                        "('transient','blocked','silent')", (run["id"], need["id"], level)).fetchone()[0]
+    if misses >= 2:
+        refusals.append(f"Level {level} has already missed twice for this need. Shift to the next ladder level.")
+    return refusals, prior, misses
+
+
+def _route_args(db, request):
+    run = _run(db, request.get("run_id"))
+    need = _need(db, run["id"], request.get("need_id"))
+    level = request.get("level")
+    if type(level) is not int or level not in LADDER:
+        raise ValueError("level must be a ladder level from 1 to 8")
+    url = request.get("url")
+    if url is not None:
+        _text(url, "url", 2000)
+    signature = request.get("signature") or (_host(url) if url else None)
+    signature = _text(signature, "signature (host or method:<name>)", 300)
+    host = _host(url) if url else (_host("https://" + signature) if "." in signature and " " not in signature else "")
+    return run, need, level, url, signature, host
+
+
+def check_route(db, request):
+    """Ask before trying a route. Our own fetch tools call this automatically."""
+    run, need, level, url, signature, host = _route_args(db, request)
+    refusals, _, _ = _route_refusals(db, run, need, signature, url, level, host)
+    return dict(allowed=not refusals, refused=refusals, **_ladder_view(db, run, need))
+
+
+def attempt(db, request):
+    """Log a route that was tried. Logging is always recorded (the work happened); a rule it broke is recorded
+    as a violation that the supervisor review reports."""
+    run, need, level, url, signature, host = _route_args(db, request)
+    outcome = request.get("outcome")
+    if outcome not in OUTCOMES:
+        raise ValueError(f"outcome must be one of {', '.join(OUTCOMES)}")
+    expected = request.get("expected_match")
+    if expected is not None:
+        _bool(expected, "expected_match")
+    if need["status"] in ("answered", "gap", "unreachable"):
+        raise ValueError("This need is closed. Open a new need for new work.")
+    refusals, prior, misses_here = _route_refusals(db, run, need, signature, url, level, host)
+    # A success on a host that had blocked before is real information, not a violation.
+    violations = [r for r in refusals if not (outcome == "success" and "circuit open" in r)]
+    db.execute("""INSERT INTO attempts(run,need,level,signature,url,host,outcome,expected_match,note,at,violation)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+               (run["id"], need["id"], level, signature, url, host, outcome,
+                None if expected is None else int(expected), request.get("note"), _iso(),
+                "; ".join(violations) or None))
+    db.execute("UPDATE needs SET used=used+1 WHERE id=?", (need["id"],))
+    db.execute("UPDATE runs SET attempts=attempts+1 WHERE id=?", (run["id"],))
+    if host and outcome == "blocked":
+        db.execute("INSERT INTO hosts(host,blocks,last_block) VALUES(?,1,?) ON CONFLICT(host) DO UPDATE SET "
+                   "blocks=blocks+1, last_block=excluded.last_block", (host, _iso()))
+    if host and outcome == "success":
+        db.execute("INSERT INTO hosts(host,successes,last_success) VALUES(?,1,?) ON CONFLICT(host) DO UPDATE SET "
+                   "successes=successes+1, last_success=excluded.last_success", (host, _iso()))
+    if outcome in ("success", "partial"):
+        db.execute("INSERT INTO route_memory(words,level,signature,host,at) VALUES(?,?,?,?,?)",
+                   (_words(need["title"] + " " + need["question"]), level, signature, host, _iso()))
+    db.commit()
+    need = _need(db, run["id"], need["id"])
+    advice = []
+    if violations:
+        advice.append("Rule broken (recorded for review): " + " ".join(violations))
+    if outcome == "silent" or expected is False:
+        advice.append("The result did not match your expectation. Check whether it was empty, stale or about "
+                      "something else before using it; if so it is a silent failure.")
+    if outcome in MISSES and misses_here + 1 >= 2:
+        advice.append(f"Two misses on level {level}: shift to the next ladder level now.")
+    if outcome == "transient" and not prior:
+        advice.append("Transient failure: you may retry this route once.")
+    if outcome == "blocked":
+        advice.append(f"{host or signature} is now marked as blocking for every agent. Take the next route.")
+    if need["used"] >= need["budget"]:
+        advice.append("Need budget spent: close the need now.")
+    _publish(db, run["id"])
+    return dict(recorded=True, advice=advice, **_ladder_view(db, run, need))
+
+
+def _ladder_view(db, run, need):
+    tried = _levels_tried(db, run["id"], need["id"])
+    planned = sorted({r["level"] for r in db.execute("SELECT level FROM routes WHERE run=? AND need=?",
+                                                     (run["id"], need["id"]))})
+    run_now = _run(db, run["id"])
+    untried = [lvl for lvl in planned if lvl not in tried]
+    return dict(need_budget=need["budget"], need_used=need["used"], run_attempts_left=_limits(run)["run_attempts"] -
+                run_now["attempts"], deadline=run["deadline"], levels_tried=tried, planned_levels_untried=untried,
+                next_level=untried[0] if untried else next((lvl for lvl in LADDER if lvl not in tried), 8))
+
+
+def add_evidence(db, request):
+    run = _run(db, request.get("run_id"))
+    need = _need(db, run["id"], request.get("need_id"))
+    rung = request.get("rung")
+    if type(rung) is not int or rung not in RUNGS:
+        raise ValueError("rung must be 1 to 7 (1 record, 2 binding document, 3 costly action, 4 on-record statement, "
+                         "5 track-record analysis, 6 media, 7 social)")
+    reliability, credibility = request.get("reliability"), str(request.get("credibility", ""))
+    if reliability not in tuple(RELIABILITY) or credibility not in tuple(CREDIBILITY):
+        raise ValueError("reliability must be A-F and credibility 1-6 (F and 6 mean cannot be judged)")
+    opened, computed = _bool(request.get("opened"), "opened"), _bool(request.get("computed", False), "computed")
+    url = request.get("url")
+    if url is not None:
+        _text(url, "url", 2000)
+    origin = _text(request.get("origin"), "origin (the original source, counted once however many outlets repeat it)", 200)
+    evidence_id = "e" + uuid.uuid4().hex[:8]
+    db.execute("""INSERT INTO evidence(id,run,need,claim,figure,unit,observed,url,origin,reliability,credibility,rung,
+               opened,computed,by,at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               (evidence_id, run["id"], need["id"], _text(request.get("claim"), "claim", 2000), request.get("figure"),
+                request.get("unit"), request.get("observed"), url, origin.casefold(), reliability, credibility, rung,
+                int(opened), int(computed), request.get("by"), _iso()))
+    db.commit()
+    _publish(db, run["id"])
+    note = None
+    if rung >= 6:
+        note = "Rungs 6-7 are leads, not evidence. Use them to find the record, document or action behind the claim."
+    return dict(evidence_id=evidence_id, note=note)
+
+
+def _evidence_strength(rows):
+    usable = [r for r in rows if r["opened"] or r["computed"]]
+    strong = [r for r in usable if r["rung"] <= 4 and r["reliability"] in "ABC"]
+    origins = {r["origin"] for r in usable if r["rung"] <= 5}
+    return usable, strong, origins
+
+
+def close(db, request):
+    run = _run(db, request.get("run_id"))
+    need = _need(db, run["id"], request.get("need_id"))
+    status = request.get("status")
+    if status not in ("answered", "gap", "unreachable"):
+        raise ValueError("status must be answered, gap or unreachable")
+    owner = _text(request.get("owner"), "owner (your analyst name)", 120)
+    answer = _text(request.get("answer"), "answer", 6000)
+    confidence = request.get("confidence")
+    if confidence not in ("high", "moderate", "low"):
+        raise ValueError("confidence must be high, moderate or low (kept separate from likelihood)")
+    timeout = request.get("timeout")
+    if not isinstance(timeout, dict) or any(not isinstance(timeout.get(f), str) or not timeout[f].strip()
+                                            for f in TIMEOUT_FIELDS):
+        raise ValueError("timeout must answer " + ", ".join(TIMEOUT_FIELDS) + " (the diagnostic time-out before "
+                         "reporting)")
+    problems = []
+    if not need["expectation"]:
+        problems.append("No route plan or expectation was recorded (board_plan_routes) before working.")
+    rows = db.execute("SELECT * FROM evidence WHERE run=? AND need=?", (run["id"], need["id"])).fetchall()
+    usable, strong, origins = _evidence_strength(rows)
+    tried = _levels_tried(db, run["id"], need["id"])
+    if status == "answered":
+        if not usable:
+            problems.append("No opened or computed evidence is attached (board_evidence). Snippets do not count.")
+        elif need["decisive"] and not strong and len(origins) < 2:
+            problems.append("A decisive need needs one opened record, document, costly action or on-record "
+                            "statement from a reliable source (rung 1-4, reliability A-C), or two independent "
+                            "origins at rung 5 or better.")
+    else:
+        gap = request.get("gap")
+        if not isinstance(gap, dict) or any(not isinstance(gap.get(f), str) or not gap[f].strip()
+                                            for f in ("why", "decision_impact", "would_close")):
+            problems.append("A gap must state why, decision_impact and would_close.")
+        planned = {r["level"] for r in db.execute("SELECT level FROM routes WHERE run=? AND need=?",
+                                                  (run["id"], need["id"]))}
+        budget_spent = need["used"] >= need["budget"] or run["attempts"] >= _limits(run)["run_attempts"]
+        walked = len(set(tried)) >= min(4, len(planned) or 4) and set(tried) & {4, 5, 6}
+        if not budget_spent and not walked:
+            problems.append(f"The ladder was not walked: levels tried {tried or 'none'}. Try the remaining planned "
+                            "levels, including method research, footprints or a bounded estimate, before declaring "
+                            "a gap; or spend the need budget.")
+    if problems:
+        return dict(closed=False, rejected=problems, **_ladder_view(db, run, need))
+    verdict = _text(request.get("verdict", answer[:120]), "verdict", 200)
+    db.execute("INSERT INTO verdicts(run,need,owner,verdict,answer,confidence,at) VALUES(?,?,?,?,?,?,?)",
+               (run["id"], need["id"], owner, verdict, answer, confidence, _iso()))
+    owners = db.execute("SELECT owner, verdict, confidence FROM verdicts WHERE run=? AND need=? ORDER BY id DESC",
+                        (run["id"], need["id"])).fetchall()
+    distinct = {}
+    for row in owners:
+        distinct.setdefault(row["owner"], row)
+    needs_second = bool(need["decisive"]) and run["tier"] == "deep" and status == "answered" and len(distinct) < 2
+    for lead in request.get("leads") or []:
+        if isinstance(lead, str) and lead.strip():
+            db.execute("INSERT INTO leads(run,need,text) VALUES(?,?,?)", (run["id"], need["id"], lead.strip()[:500]))
+    contradiction = None
+    if len(distinct) >= 2:
+        verdicts = list(distinct.values())[:2]
+        if verdicts[0]["verdict"].casefold() != verdicts[1]["verdict"].casefold():
+            db.execute("INSERT INTO links(run,source,target,relation,note) VALUES(?,?,?,?,?)",
+                       (run["id"], need["id"], need["id"], "contradicts",
+                        f"Independent analysts differ: '{verdicts[0]['verdict']}' vs '{verdicts[1]['verdict']}'"))
+            contradiction = "The two independent verdicts differ. A contradiction was opened for cross-examination."
+    final = "second_opinion" if needs_second else status
+    db.execute("UPDATE needs SET status=?, answer=?, confidence=?, likelihood=?, gap=?, timeout=?, closed=? WHERE id=?",
+               (final, answer, confidence, request.get("likelihood"), json.dumps(request.get("gap")) if
+                request.get("gap") else None, json.dumps(timeout), _iso() if final != "second_opinion" else None,
+                need["id"]))
+    db.commit()
+    _publish(db, run["id"])
+    return dict(closed=final != "second_opinion", status=final, contradiction=contradiction,
+                next="A decisive need in a deep run needs a second independent analyst before it counts as closed."
+                if needs_second else None)
+
+
+def rework(db, request):
+    run = _run(db, request.get("run_id"))
+    need = _need(db, run["id"], request.get("need_id"))
+    reason = _text(request.get("reason"), "reason", 2000)
+    if need["reworks"] >= _limits(run)["reworks"]:
+        return dict(reopened=False, refused="Rework limit reached for this need. Accept it with its weaknesses "
+                                            "stated, or record the weakness as a gap.")
+    extra = max(2, need["budget"] // 2)
+    db.execute("UPDATE needs SET status='working', reworks=reworks+1, budget=budget+?, closed=NULL WHERE id=?",
+               (extra, need["id"]))
+    db.execute("INSERT INTO leads(run,need,text) VALUES(?,?,?)", (run["id"], need["id"], "REWORK: " + reason[:480]))
+    db.commit()
+    _publish(db, run["id"])
+    return dict(reopened=True, added_budget=extra, reworks=need["reworks"] + 1,
+                next="Send the reason to the same analyst with delegate_task action=continue.")
+
+
+def link(db, request):
+    run = _run(db, request.get("run_id"))
+    source, target = request.get("source"), request.get("target")
+    _need(db, run["id"], source)
+    _need(db, run["id"], target)
+    relation = request.get("relation")
+    if relation not in ("supports", "contradicts", "depends"):
+        raise ValueError("relation must be supports, contradicts or depends")
+    cur = db.execute("INSERT INTO links(run,source,target,relation,note) VALUES(?,?,?,?,?)",
+                     (run["id"], source, target, relation, _text(request.get("note"), "note", 1000)))
+    db.commit()
+    _publish(db, run["id"])
+    return dict(link_id=cur.lastrowid)
+
+
+def resolve(db, request):
+    run = _run(db, request.get("run_id"))
+    link_id = request.get("link_id")
+    row = db.execute("SELECT * FROM links WHERE id=? AND run=? AND relation='contradicts'", (link_id, run["id"])).fetchone()
+    if row is None:
+        raise ValueError("Unknown contradiction link for this run")
+    outcome = request.get("outcome")
+    if outcome not in ("resolved", "open"):
+        raise ValueError("outcome must be resolved or open (open means kept as stated dissent)")
+    db.execute("UPDATE links SET outcome=?, resolution=? WHERE id=?",
+               (outcome, _text(request.get("resolution"), "resolution", 2000), link_id))
+    db.commit()
+    _publish(db, run["id"])
+    return dict(link_id=link_id, outcome=outcome)
+
+
+def record_pass(db, request):
+    run = _run(db, request.get("run_id"))
+    kind = request.get("kind")
+    if kind not in ("expansion", "audit"):
+        raise ValueError("kind must be expansion or audit")
+    scope = request.get("scope", "root")
+    if scope != "root":
+        _need(db, run["id"], scope)
+    operator = request.get("operator")
+    if kind == "expansion" and operator not in OPERATORS:
+        raise ValueError(f"an expansion pass names its operator: {', '.join(OPERATORS)}")
+    added = request.get("added_need_ids") or []
+    if not isinstance(added, list):
+        raise ValueError("added_need_ids must be a list")
+    decisive = 0
+    for need_id in added:
+        decisive += _need(db, run["id"], need_id)["decisive"]
+    db.execute("INSERT INTO passes(run,kind,scope,operator,added,decisive_added,at) VALUES(?,?,?,?,?,?,?)",
+               (run["id"], kind, scope, operator, len(added), decisive, _iso()))
+    db.commit()
+    _publish(db, run["id"])
+    return dict(recorded=True, **_saturation(db, run["id"]))
+
+
+def _saturation(db, run_id):
+    passes = db.execute("SELECT * FROM passes WHERE run=? ORDER BY id", (run_id,)).fetchall()
+    root_ops = {p["operator"] for p in passes if p["kind"] == "expansion" and p["scope"] == "root"}
+    missing = [op for op in OPERATORS if op not in root_ops]
+    last_expansion = next((p for p in reversed(passes) if p["kind"] == "expansion"), None)
+    last_audit = next((p for p in reversed(passes) if p["kind"] == "audit"), None)
+    # Saturated: the latest expansion and the latest audit both came after every operator ran at the root,
+    # and neither found a new decisive need.
+    saturated = (not missing and last_audit is not None and last_expansion is not None
+                 and last_audit["decisive_added"] == 0 and last_expansion["decisive_added"] == 0
+                 and last_audit["id"] > max(p["id"] for p in passes if p["kind"] == "expansion" and p["scope"] == "root"))
+    return dict(root_operators_missing=missing, saturated=saturated)
+
+
+def snapshot(db, request):
+    run = _run(db, request.get("run_id"))
+    db.execute("INSERT INTO snapshots(run,answer,at) VALUES(?,?,?)",
+               (run["id"], _text(request.get("answer"), "answer", 40000), _iso()))
+    db.commit()
+    _publish(db, run["id"])
+    return dict(saved=True, at=_iso())
+
+
+def review(db, request):
+    """Deterministic rubric over closed or second-opinion needs: what a supervisor must send back."""
+    run = _run(db, request.get("run_id"))
+    target = request.get("need_id")
+    rows = [_need(db, run["id"], target)] if target else db.execute(
+        "SELECT * FROM needs WHERE run=? AND status IN ('answered','gap','unreachable','second_opinion')",
+        (run["id"],)).fetchall()
+    findings = []
+    for need in rows:
+        issues = []
+        ev = db.execute("SELECT * FROM evidence WHERE run=? AND need=?", (run["id"], need["id"])).fetchall()
+        tried = _levels_tried(db, run["id"], need["id"])
+        if not need["expectation"]:
+            issues.append("no expectation or route plan")
+        if need["status"] == "answered":
+            if any(not r["opened"] and not r["computed"] for r in ev):
+                issues.append("some evidence was not opened (snippet)")
+            if any(r["rung"] >= 6 for r in ev) and not any(r["rung"] <= 4 for r in ev):
+                issues.append("rests on media or social reports only")
+            if any(r["figure"] and not r["computed"] and r["rung"] >= 5 for r in ev):
+                issues.append("uses a third party's derived figure; compute it from primary data if possible")
+            if len({r["origin"] for r in ev}) == 1 and need["decisive"]:
+                issues.append("single origin for a decisive need")
+        if need["status"] in ("gap", "unreachable") and not set(tried) & {4, 5}:
+            issues.append("gap declared without method research or footprints")
+        timeout = json.loads(need["timeout"]) if need["timeout"] else {}
+        if timeout and len(timeout.get("what_does_not_fit", "")) < 15:
+            issues.append("diagnostic time-out is perfunctory")
+        broken = db.execute("SELECT COUNT(*) FROM attempts WHERE run=? AND need=? AND violation IS NOT NULL",
+                            (run["id"], need["id"])).fetchone()[0]
+        if broken:
+            issues.append(f"{broken} attempts broke a route rule (repeat, blocked host or missed level)")
+        if need["reworks"] >= _limits(run)["reworks"]:
+            issues.append("rework limit reached; accept with stated weakness")
+        findings.append(dict(need_id=need["id"], title=need["title"], status=need["status"], decisive=bool(need["decisive"]),
+                             issues=issues, verdict="request_changes" if issues and need["reworks"] < _limits(run)["reworks"]
+                             else "accept"))
+    return dict(findings=findings,
+                note="This checks process and evidence form. Also judge whether the answer serves its decision and "
+                     "whether a top specialist would accept it.")
+
+
+def status(db, request):
+    run = _run(db, request.get("run_id"))
+    return _status(db, run)
+
+
+def _status(db, run):
+    needs = db.execute("SELECT * FROM needs WHERE run=?", (run["id"],)).fetchall()
+    counts = {}
+    for n in needs:
+        counts[n["status"]] = counts.get(n["status"], 0) + 1
+    open_decisive = [dict(id=n["id"], title=n["title"], status=n["status"]) for n in needs
+                     if n["decisive"] and n["status"] not in ("answered", "gap", "unreachable")]
+    contradictions = db.execute("SELECT id, note, outcome FROM links WHERE run=? AND relation='contradicts'",
+                                (run["id"],)).fetchall()
+    unresolved = [dict(id=c["id"], note=c["note"]) for c in contradictions if not c["outcome"]]
+    unused = [dict(id=r["id"], need=r["need"], text=r["text"]) for r in
+              db.execute("SELECT * FROM leads WHERE run=? AND used=0", (run["id"],))][:20]
+    lenses = [n for n in needs if n["kind"] == "lens" and n["decisive"]]
+    lens_scopes = {p["scope"] for p in db.execute("SELECT scope FROM passes WHERE run=? AND kind='expansion'", (run["id"],))}
+    unexpanded = [dict(id=n["id"], title=n["title"]) for n in lenses if n["id"] not in lens_scopes]
+    sat = _saturation(db, run["id"])
+    snap = db.execute("SELECT at FROM snapshots WHERE run=? ORDER BY id DESC LIMIT 1", (run["id"],)).fetchone()
+    limits = _limits(run)
+    out_of_time = _now() > datetime.fromisoformat(run["deadline"])
+    out_of_budget = run["attempts"] >= limits["run_attempts"]
+    reasons = []
+    if not needs:
+        reasons.append("no needs on the board")
+    if open_decisive:
+        reasons.append(f"{len(open_decisive)} decisive needs are still open")
+    if unresolved:
+        reasons.append(f"{len(unresolved)} contradictions are not resolved or declared open")
+    if sat["root_operators_missing"]:
+        reasons.append("root operators not run: " + ", ".join(sat["root_operators_missing"]))
+    if unexpanded:
+        reasons.append(f"{len(unexpanded)} decisive lenses have no expansion pass of their own")
+    if not sat["saturated"]:
+        reasons.append("not saturated: the last expansion and audit passes must add no decisive need")
+    if unused:
+        reasons.append(f"{len(unused)} leads were never used or dismissed")
+    if snap is None:
+        reasons.append("no anytime answer snapshot saved")
+    forced = out_of_time or out_of_budget
+    can_stop = not reasons or (forced and snap is not None)
+    hosts = [r["host"] for r in db.execute("SELECT DISTINCT host FROM attempts WHERE run=? AND outcome='blocked' AND host!=''",
+                                           (run["id"],))]
+    return dict(run_id=run["id"], tier=run["tier"], question=run["question"], resolution=run["resolution"],
+                needs=counts, open_decisive=open_decisive, unresolved_contradictions=unresolved,
+                unused_leads=unused, unexpanded_decisive_lenses=unexpanded, blocked_hosts=hosts,
+                attempts_used=run["attempts"], attempts_limit=limits["run_attempts"], deadline=run["deadline"],
+                out_of_time=out_of_time, out_of_budget=out_of_budget, last_snapshot=snap["at"] if snap else None,
+                can_stop=can_stop, stop_blockers=[] if can_stop else reasons,
+                stop_reason=("saturated" if not reasons else "budget or deadline spent") if can_stop else None,
+                **sat)
+
+
+def use_lead(db, request):
+    run = _run(db, request.get("run_id"))
+    lead_id = request.get("lead_id")
+    if not db.execute("SELECT 1 FROM leads WHERE id=? AND run=?", (lead_id, run["id"])).fetchone():
+        raise ValueError("Unknown lead for this run")
+    outcome = _text(request.get("outcome"), "outcome (the need created from it, or why it was dismissed)", 500)
+    db.execute("UPDATE leads SET used=1, text=text || ' -> ' || ? WHERE id=?", (outcome, lead_id))
+    db.commit()
+    _publish(db, run["id"])
+    return dict(lead_id=lead_id, used=True)
+
+
+def finish(db, request):
+    run = _run(db, request.get("run_id"))
+    state = _status(db, run)
+    if not state["can_stop"]:
+        return dict(finished=False, refused=state["stop_blockers"])
+    lessons = request.get("lessons") or []
+    if not isinstance(lessons, list) or not lessons:
+        raise ValueError("lessons must list what worked, what failed and which sources or routes to prefer next time")
+    words = _words(run["question"])
+    for lesson in lessons[:12]:
+        db.execute("INSERT INTO lessons(run,words,text,at) VALUES(?,?,?,?)", (run["id"], words, _text(lesson, "lesson", 600), _iso()))
+    db.execute("UPDATE runs SET status='finished', closing_note=? WHERE id=?", (state["stop_reason"], run["id"]))
+    db.commit()
+    _publish(db, run["id"])
+    return dict(finished=True, stop_reason=state["stop_reason"])
+
+
+def export(db, request):
+    run = _run(db, request.get("run_id"))
+    return dict(markdown=_markdown(db, run))
+
+
+def _markdown(db, run):
+    needs = db.execute("SELECT * FROM needs WHERE run=? ORDER BY created", (run["id"],)).fetchall()
+    children = {}
+    for n in needs:
+        children.setdefault(n["parent"], []).append(n)
+    lines = [f"# Board {run['id']} · {run['tier']}", f"Question: {run['question']}", f"Resolves: {run['resolution']}", ""]
+
+    def walk(parent, depth):
+        for n in children.get(parent, []):
+            mark = {"answered": "✅", "gap": "⚠️", "unreachable": "⛔", "second_opinion": "👥", "working": "🔎"}.get(n["status"], "⬜")
+            star = " ★" if n["decisive"] else ""
+            answer = f" — {n['answer'][:160]}" if n["answer"] else ""
+            lines.append(f"{'  ' * depth}- {mark} {n['title']}{star} [{n['used']}/{n['budget']}]{answer}")
+            walk(n["id"], depth + 1)
+    walk(None, 0)
+    state = _status(db, run)
+    lines += ["", f"Attempts {state['attempts_used']}/{state['attempts_limit']} · blocked: "
+              f"{', '.join(state['blocked_hosts']) or 'none'} · can stop: {state['can_stop']}"]
+    if state["stop_blockers"]:
+        lines.append("Still needed: " + "; ".join(state["stop_blockers"]))
+    return "\n".join(lines)
+
+
+def _publish(db, run_id):
+    run = _run(db, run_id)
+    folder = _db_path().parent / "runs"
+    folder.mkdir(parents=True, exist_ok=True)
+    needs = {n["id"]: dict(title=n["title"], budget=n["budget"], used=n["used"], status=n["status"],
+                           decisive=bool(n["decisive"]))
+             for n in db.execute("SELECT * FROM needs WHERE run=?", (run_id,))}
+    state = dict(run_id=run_id, tier=run["tier"], attempts=run["attempts"], limit=_limits(run)["run_attempts"],
+                 deadline=run["deadline"], needs=needs,
+                 blocked=[r["host"] for r in db.execute("SELECT DISTINCT host FROM attempts WHERE run=? AND "
+                                                         "outcome='blocked' AND host!=''", (run_id,))])
+    for name, text in ((f"{run_id}.json", json.dumps(state, ensure_ascii=False)), (f"{run_id}.md", _markdown(db, run))):
+        temp = folder / (name + ".tmp")
+        temp.write_text(text, encoding="utf-8")
+        temp.replace(folder / name)
+
+
+ACTIONS = {"start": start, "add_need": add_need, "plan_routes": plan_routes, "check_route": check_route,
+           "attempt": attempt,
+           "evidence": add_evidence, "close": close, "rework": rework, "link": link, "resolve": resolve,
+           "pass": record_pass, "snapshot": snapshot, "review": review, "status": status, "use_lead": use_lead,
+           "finish": finish, "export": export}
+
+
+def handle(action, request, path=None):
+    db = connect(path)
+    try:
+        return ACTIONS[action](db, request)
+    finally:
+        db.close()

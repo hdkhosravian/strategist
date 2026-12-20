@@ -240,14 +240,22 @@ export function completion(model, reply, names = [], promptChars = 0) {
   };
 }
 
+// Test mode: SHIM_FORCE_MODEL (an alias such as "haiku") replaces every requested model and
+// SHIM_EFFORT (low|medium|high) sets the CLI effort, so a whole council run can be exercised cheaply.
+export function cliArgs(model, names, file, env = process.env) {
+  const args = ["-p", "--tools", "", "--strict-mcp-config", "--setting-sources", "",
+    "--no-session-persistence", "--output-format", "json", "--model", env.SHIM_FORCE_MODEL || model,
+    "--json-schema", schema(names), "--system-prompt-file", file];
+  if (env.SHIM_EFFORT) args.push("--effort", env.SHIM_EFFORT);
+  return args;
+}
+
 function ask(model, system, prompt, names) {
   const bin = process.env.CLAUDE_BIN || "claude";
   const dir = mkdtempSync(join(tmpdir(), "claude-shim-"));
   const file = join(dir, "system.txt");
   writeFileSync(file, system, { mode: 0o600 });
-  const args = ["-p", "--tools", "", "--strict-mcp-config", "--setting-sources", "",
-    "--no-session-persistence", "--output-format", "json", "--model", model,
-    "--json-schema", schema(names), "--system-prompt-file", file];
+  const args = cliArgs(model, names, file);
   return new Promise((resolve, reject) => {
     // Empty working directory: no CLAUDE.md or project files are discovered.
     const child = spawn(bin, args, { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
@@ -324,6 +332,12 @@ export function server() {
           if (String(retry.content ?? "").length > String(reply.content ?? "").length) reply = { content: retry.content, tool_calls: [] };
         }
         const result = completion(model, reply, names, system.length + prompt.length);
+        // Audit aid: one owner-only file per call (prompt, offered tools, reply) for reviewing agent reasoning.
+        if (process.env.SHIM_DUMP_DIR) {
+          const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          writeFileSync(join(process.env.SHIM_DUMP_DIR, `${stamp}-${model}.json`),
+            JSON.stringify({ model, tools: names, system, prompt, reply }, null, 1), { mode: 0o600 });
+        }
         if (!body.stream) return send(res, 200, result);
         // Minimal stream: one delta chunk carrying the whole message, then the finish chunk.
         const { message, finish_reason } = result.choices[0];

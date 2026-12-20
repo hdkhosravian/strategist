@@ -7,7 +7,7 @@ the same code that `strategist.py case` runs for these operations. Run with
 import json
 import sys
 
-from . import cli
+from . import cli, series
 from .policy import bounded, encode_result, unique_pairs
 
 # Tool name -> (callable, one-line purpose and required fields). See docs/analysis.md,
@@ -23,6 +23,12 @@ TOOLS = {
     "regret": (cli.regret, "Minimax regret among options within a loss limit. Fields: unit, loss_limit, options{name: {payoffs{state: value}, optional timing{signal_day, lead_days, deadline, late_payoffs{state: value}}}}."),
     "coverage": (cli.coverage, "Coverage gate for a decision map. Run it before answering a consequential question. Fields: as_of (YYYY-MM-DD), drivers[{id, question, max_age_days, decisive}], claims[{driver, observed (YYYY-MM-DD, the date the figure describes, converted from the original calendar), family (the original source, counted once however many outlets repeat it), confidence: high|medium|low, url (the page), opened (true only when the page was read; false for a search snippet, which is not counted)}]. Returns each driver as covered, stale, single_source or missing, the gaps to research and ready=true only when every decisive driver has current evidence from two independent families."),
     "scenarios": (cli.scenarios, "Options across named futures in nominal and real money, from monthly cash flows. Use it instead of judgmental payoffs. Fields: unit, inflation_annual (decimal fraction, e.g. \"0.45\"), opening_cash, floor, worlds{name: probability, summing to 1}, options{name: {world: [monthly net flow, month 0 first]}}. Returns per option and world the nominal and real totals, lowest cash and the month the floor is breached, expected real value, regret, and the options that never breach the floor, keep a real gain in every world and have least regret."),
+    "series_stats": (series.series_stats, "Indicators computed from a price or data series (oldest first): SMA 20/50/100/200 and distance, MACD, RSI(14), Bollinger, z-score, ATR(14) if high and low are given, returns, annualized volatility, percentile rank, drawdowns. Fields: close[], optional high[], low[], periods_per_year (252 days, 52 weeks, 12 months). Compute here instead of quoting a third party's indicator values."),
+    "touch_probability": (series.touch_probability, "Chance a price touches a level within N trading days and the one-sigma range, from spot, level, volatility_annual (decimal) and days. Driftless lognormal; real tails are fatter."),
+    "analogues": (series.analogues, "Past episodes matching a condition and what followed. Fields: close[] (at least 60, oldest first), optional dates[], horizon (periods), condition with keys rsi_below, rsi_above, below_sma, above_sma, return_below_pct, return_above_pct (over return_window, default 20), drawdown_below_pct. Returns episode count, mean, median, positive share, worst and best forward returns."),
+    "correlation": (series.correlation, "Correlation of two aligned series (on log returns by default). Fields: a[], b[], optional returns true|false."),
+    "ach": (series.ach, "Analysis of competing hypotheses (Heuer). Fields: hypotheses[2-12 names], evidence[{id, weight (0-5, higher for stronger rung and reliability), scores{hypothesis: CC|C|N|NA|I|II}}]. Ranks hypotheses by weighted inconsistency and separates diagnostic from non-diagnostic evidence."),
+    "composite": (series.composite, "Lens scorecard: weighted signal and agreement per horizon. Fields: lenses[{name, weight (0-10, justified by track record or evidence), confidence high|moderate|low, scores{horizon: -2..2}}]. Returns signal, agreement and dissenting lenses per horizon."),
     "evidence": (cli.assess, "Status of one claim from declared sources, counting each origin family once. Fields as in docs/evidence.md (claim, as_of, scope, jurisdiction, unit, stage, period, sources[])."),
     "research_plan": (cli.research_plan, "Bilingual search prompts for a claim. Fields: subject_fa, subject_en, topic (settlement|service|trading|filing|band|identity), period. Runs no search."),
     "report_growth": (cli.report_growth, "Comparable growth after exclusions and coverage checks. Fields as in docs/source-review.md."),
@@ -42,6 +48,12 @@ REQUIRED = {
     "regret": ["unit", "loss_limit", "options"],
     "coverage": ["as_of", "drivers", "claims"],
     "scenarios": ["unit", "inflation_annual", "opening_cash", "floor", "worlds", "options"],
+    "series_stats": ["close"],
+    "touch_probability": ["spot", "level", "volatility_annual", "days"],
+    "analogues": ["close", "horizon", "condition"],
+    "correlation": ["a", "b"],
+    "ach": ["hypotheses", "evidence"],
+    "composite": ["lenses"],
     "evidence": ["claim", "as_of", "scope", "jurisdiction", "unit", "stage", "period", "sources"],
     "research_plan": ["subject_fa", "subject_en", "topic", "period"],
 }

@@ -1,196 +1,255 @@
-from datetime import datetime, timedelta, timezone
+"""Investigation board: the rules that keep deep runs from giving up early or looping forever."""
+import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
-from council.store import ledger
+from council import board
+
+TIMEOUT = dict(first_idea_accepted="No, checked two alternatives", what_does_not_fit="Volume fell while price rose",
+               alternatives="Short covering instead of new buying", worst_case="Data is a week stale")
+GAP = dict(why="Exchange data is private", decision_impact="Moderate: changes size, not direction",
+           would_close="Owner exports positions from their broker")
 
 
 class BoardTests(unittest.TestCase):
     def setUp(self):
-        home = tempfile.TemporaryDirectory()
-        self.addCleanup(home.cleanup)
-        self.home = Path(home.name)
-        self.now = datetime(2026, 12, 1, tzinfo=timezone.utc)
-        self.case = self.create()
-        self.sources = [
-            dict(id="memo", family="sales", kind="summary", buyer="A", days=60),
-            dict(id="copy", family="sales", kind="summary", buyer="A", days=60),
-            dict(id="signed", family="legal", kind="amendment", buyer="A", days=90)]
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "board.sqlite3"
+        self.env = mock.patch.dict(os.environ, {"COUNCIL_BOARD_DB": str(self.path)})
+        self.env.start()
 
-    def call(self, **args):
-        with ledger(self.home, clock=lambda: self.now) as store:
-            return store.execute(args)
+    def tearDown(self):
+        self.env.stop()
+        self.tmp.cleanup()
 
-    def create(self):
-        return self.call(op="create", language="fa", scope="demo", purpose="sale",
-                         question="آیا نقدینگی کافی است؟", save_local=True)["case_id"]
+    def call(self, action, **request):
+        return board.handle(action, request, self.path)
 
-    def board(self, action, **args):
-        args.setdefault("case_id", self.case)
-        if action != "open":
-            args.setdefault("board_id", self.ref)
-        return self.call(op="board", action=action, **args)
+    def run_with_need(self, tier="standard", decisive=True, value=0.9, uncertainty=0.8):
+        run = self.call("start", question="Where will gold trade in two weeks?",
+                        resolution="Spot XAU/USD close on 2027-01-08", tier=tier)["run_id"]
+        need = self.call("add_need", run_id=run, kind="need", title="Large-player positioning",
+                         question="Which side are large players on, and how big?", serves="direction of the signal",
+                         changes_if="net short build-up reverses the signal", decisive=decisive, value=value,
+                         uncertainty=uncertainty)
+        return run, need["need_id"], need["budget"]
 
-    def start(self, **args):
-        defaults = dict(if_version=1, save_local=True, buyer="A", runway=80, sources=self.sources)
-        response = self.board("open", **{**defaults, **args})
-        self.ref = response["board_id"]
-        self.tokens = response["tokens"]
+    def plan(self, run, need, levels=(1, 2, 3, 5, 8)):
+        return self.call("plan_routes", run_id=run, need_id=need, expectation="Managed money net long near 100k",
+                         routes=[dict(level=lvl, signature=f"route-{lvl}.example.com" if lvl < 4 else f"method:{lvl}",
+                                      description=board.LADDER[lvl]) for lvl in levels])
 
-    def submit(self, n):
-        return self.board("submit", token=self.tokens[n], source=self.sources[n]["id"])
-
-    def test_seal_scope_and_replay(self):
-        self.start()
-        self.assertEqual(len(set(self.tokens)), 3)
-        self.submit(2)
-        for args in (dict(token=self.tokens[2]), dict(token="bad"),
-                     dict(token=self.tokens[0], sender="a"),
-                     dict(token=self.tokens[0], case_id=self.create())):
-            with self.assertRaises(ValueError):
-                self.board("submit", source="memo", **args)
-        self.submit(1)
-        status = self.board("status")
-        self.assertEqual(status["state"], "sealed")
-        self.assertNotIn("claims", status)
-        self.assertNotIn("signed", str(status))
-        self.submit(0)
-        opened = self.board("status")
-        self.assertEqual(len(opened["claims"]), 3)
-        self.assertEqual(len({c["id"] for c in opened["claims"]}), 3)
-        self.assertFalse(opened["independent_review"])
-        with ledger(self.home) as store:
-            dump = "".join(store.db.iterdump())
-            for token in self.tokens:
-                self.assertNotIn(token, dump + str(opened))
-
-    def test_reject_invalid_board_and_stale_version(self):
-        for args in (dict(save_local=1), dict(if_version=True), dict(runway=False),
-                     dict(sources=self.sources*2), dict(sources=[dict(self.sources[0], days=-1)])):
-            with self.assertRaises(ValueError):
-                self.start(**args)
-        with ledger(self.home) as store:
-            self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 3)
-        self.start()
-        self.call(op="record", case_id=self.case, if_version=1, save_local=True,
-                  kind="constraint", mechanism="risk", body="New cap", source="owner")
+    def test_start_requires_resolution_and_tier(self):
         with self.assertRaises(ValueError):
-            self.submit(0)
-        self.assertEqual(self.board("status")["state"], "stale")
-
-    def test_observed_timeout_and_forget(self):
-        self.start()
-        self.now += timedelta(minutes=20)
+            self.call("start", question="q", resolution="", tier="deep")
         with self.assertRaises(ValueError):
-            self.submit(0)
-        self.now -= timedelta(minutes=1)
-        self.assertEqual(self.board("status")["state"], "expired")
-        self.call(op="forget", case_id=self.case, if_version=1, confirm="delete-case")
-        with ledger(self.home) as store:
-            self.assertNotIn(self.ref, "".join(store.db.iterdump()))
-            self.assertFalse(store.db.execute("PRAGMA foreign_key_check").fetchall())
+            self.call("start", question="q", resolution="r", tier="extreme")
+        started = self.call("start", question="q", resolution="r", tier="deep")
+        self.assertEqual(started["limits"]["need_attempts"], 14)
+        self.assertEqual(len(started["operators"]), 12)
 
-    def reveal(self):
-        self.start()
-        self.submit(0)
-        self.submit(1)
-        return self.submit(2)
-
-    def test_scoped_minority_and_author_response(self):
-        for buyer, winner, gap in (("A", "signed", 10), ("B", "memo", 0)):
-            self.sources[2]["buyer"] = buyer
-            view = self.reveal()
-            self.assertEqual(view["decision"]["state"], "needs_exchange")
-            self.assertEqual(view["decision"]["families"], ["legal", "sales"])
-            claim = view["claims"][0]["id"]
-            raised = self.board("object", token=self.tokens[2], target=claim, source="signed")
-            self.assertEqual(raised["decision"]["state"], "awaiting_reply")
-            objection = raised["exchange"][0]["id"]
-            responded = self.board("reply", token=self.tokens[0], target=objection, source=winner)
-            self.assertEqual(responded["decision"]["gap_days"], gap)
-            self.assertEqual(responded["decision"]["state"], "hold" if gap else "within_runway")
-            self.assertEqual(responded["exchange"][0]["source"], "signed")
-            self.assertEqual(responded, self.board("status"))
-
-    def test_target_binding_and_unsupported_rejection(self):
-        self.start()
+    def test_budget_follows_value_of_information(self):
+        run, _, high = self.run_with_need(value=1.0, uncertainty=1.0)
+        low = self.call("add_need", run_id=run, title="Minor detail", question="q", serves="s", changes_if="c",
+                        decisive=False, value=0.1, uncertainty=0.1)["budget"]
+        self.assertGreater(high, low)
+        self.assertGreaterEqual(low, 3)
         with self.assertRaises(ValueError):
-            self.board("object", token=self.tokens[2], source="signed", target="guess")
-        foreign = self.ref
-        for n in range(3):
-            old = self.submit(n)
-        view = self.reveal()
-        self.assertNotEqual(foreign, self.ref)
-        claim = view["claims"][0]["id"]
-        for token, target, source in ((0, claim, "signed"), (1, claim, "copy"),
-                                      (2, old["claims"][0]["id"], "signed"), (2, claim, "fake")):
-            with self.assertRaises(ValueError):
-                self.board("object", token=self.tokens[token], target=target, source=source)
-        raised = self.board("object", token=self.tokens[2], target=claim, source="signed")
-        ref = raised["exchange"][0]["id"]
-        for token, target in ((1, ref), (2, ref), (0, claim)):
-            with self.assertRaises(ValueError):
-                self.board("reply", token=self.tokens[token], target=target, source="signed")
-        view = self.board("reply", token=self.tokens[0], target=ref, source="memo")
-        self.assertEqual(view["decision"]["state"], "disputed")
+            self.call("add_need", run_id=run, title="Large-player positioning", question="q", serves="s",
+                      changes_if="c", decisive=False, value=0.5, uncertainty=0.5)
+
+    def test_decisive_route_plan_needs_fallback_levels(self):
+        run, need, _ = self.run_with_need()
         with self.assertRaises(ValueError):
-            self.board("reply", token=self.tokens[0], target=ref, source="signed")
+            self.plan(run, need, levels=(1, 2, 3))      # no method, footprint, estimate or owner route
+        self.assertEqual(self.plan(run, need)["levels"], [1, 2, 3, 5, 8])
 
-    def test_unknown_scope_conflict_and_unnoticed_original(self):
-        self.sources[2]["buyer"] = None
-        self.assertEqual(self.reveal()["decision"]["state"], "scope_unknown")
-        self.sources[2]["buyer"] = "A"
-        self.sources.append(dict(self.sources[2], id="other", days=70))
-        self.assertEqual(self.reveal()["decision"]["state"], "conflicting_terms")
-        self.sources.pop()
-        self.start()
-        for i in range(3):
-            view = self.board("submit", token=self.tokens[i], source="memo")
-        self.assertEqual(view["decision"]["state"], "needs_exchange")
-        self.assertNotIn("gap_days", view["decision"])
+    def test_ladder_rules_refuse_repeats_blocked_hosts_and_third_miss(self):
+        run, need, _ = self.run_with_need()
+        self.plan(run, need)
+        url = "https://www.route-1.example.com/positions"
+        self.assertTrue(self.call("check_route", run_id=run, need_id=need, level=1, url=url)["allowed"])
+        first = self.call("attempt", run_id=run, need_id=need, level=1, url=url, outcome="transient")
+        self.assertIn("retry this route once", " ".join(first["advice"]))
+        self.assertTrue(self.call("check_route", run_id=run, need_id=need, level=1, url=url)["allowed"])
+        self.call("attempt", run_id=run, need_id=need, level=1, url=url, outcome="blocked")
+        check = self.call("check_route", run_id=run, need_id=need, level=1, url=url)
+        self.assertFalse(check["allowed"])
+        joined = " ".join(check["refused"])
+        self.assertIn("already tried", joined)
+        self.assertIn("missed twice", joined)
+        other = self.call("check_route", run_id=run, need_id=need, level=2,
+                          url="https://route-1.example.com/other-page")
+        self.assertIn("circuit open", " ".join(other["refused"]))
+        self.assertEqual(check["next_level"], 2)
+        repeat = self.call("attempt", run_id=run, need_id=need, level=1, url=url, outcome="blocked")
+        self.assertIn("Rule broken", " ".join(repeat["advice"]))
+        flagged = self.call("review", run_id=run, need_id=need)["findings"][0]["issues"]
+        self.assertTrue(any("broke a route rule" in i for i in flagged))
 
-    def test_no_forced_dissent_and_separate_origins(self):
-        self.sources[2]["days"] = 60
-        self.start()
-        for _token in self.tokens:
-            result = self.board("submit", source="memo", token=_token)
-        self.assertEqual(result["decision"]["state"], "within_runway")
-        self.assertEqual(result["decision"]["basis"], ["signed"])
-        self.assertEqual(result["exchange"], [])
-        self.sources[2]["days"] = 90
-        self.sources[1]["family"] = "accounts"
-        view = self.reveal()
-        for i in range(2):
-            raised = self.board("object", token=self.tokens[2], target=view["claims"][i]["id"],
-                                source="signed")
-            view = self.board("reply", token=self.tokens[i], target=raised["exchange"][-1]["id"],
-                              source="signed")
-            self.assertEqual(view["decision"]["state"], "hold" if i else "needs_exchange")
+    def test_blocked_host_is_remembered_by_the_next_run(self):
+        run, need, _ = self.run_with_need()
+        self.plan(run, need)
+        self.call("attempt", run_id=run, need_id=need, level=1, url="https://blocker.example.org/a", outcome="blocked")
+        nxt = self.call("start", question="Gold positioning again", resolution="r", tier="quick")
+        self.assertIn("blocker.example.org", nxt["known_blocked_hosts"])
+        run2, need2 = nxt["run_id"], self.call("add_need", run_id=nxt["run_id"], title="t", question="q",
+                                               serves="s", changes_if="c", decisive=False, value=0.5,
+                                               uncertainty=0.5)["need_id"]
+        refused = self.call("check_route", run_id=run2, need_id=need2, level=2, url="https://blocker.example.org/b")
+        self.assertIn("circuit open", " ".join(refused["refused"]))
+        ok = self.call("attempt", run_id=run2, need_id=need2, level=2, url="https://blocker.example.org/b",
+                       outcome="success")
+        self.assertFalse(any("Rule broken" in a for a in ok["advice"]))   # a real success is information
 
-    def test_equal_days_do_not_hide_wrong_buyer(self):
-        self.sources[2].update(days=60, buyer="B")
-        self.assertEqual(self.reveal()["decision"]["state"], "needs_exchange")
+    def test_budget_spent_forces_close(self):
+        run, need, budget = self.run_with_need(decisive=False, value=0.1, uncertainty=0.1)
+        for i in range(budget):
+            self.call("attempt", run_id=run, need_id=need, level=min(i + 1, 7), signature=f"method:try{i}",
+                      outcome="transient")
+        check = self.call("check_route", run_id=run, need_id=need, level=8, signature="method:last")
+        self.assertIn("budget is spent", " ".join(check["refused"]))
 
-    def test_lost_objection_on_restore_cannot_reopen_a_board(self):
-        import shutil
-        self.start()
-        for i in range(3):
-            opened = self.submit(i)
-        path = self.home / "private/council.sqlite3"
-        backup = shutil.copyfile(path, self.home / "backup")
-        self.board("object", token=self.tokens[2], source="signed", target=opened["claims"][0]["id"])
-        shutil.copyfile(backup, path)
-        self.assertEqual(self.board("status")["state"], "stale")
+    def test_answer_needs_opened_evidence_and_decisive_strength(self):
+        run, need, _ = self.run_with_need()
+        self.plan(run, need)
+        base = dict(run_id=run, need_id=need, status="answered", owner="positioning-a", answer="Net long 107k",
+                    confidence="moderate", timeout=TIMEOUT)
+        self.assertFalse(self.call("close", **base)["closed"])
+        self.call("evidence", run_id=run, need_id=need, claim="Net long 107k", url="https://blog.example.com",
+                  origin="blog", reliability="D", credibility="3", rung=6, opened=False)
+        rejected = self.call("close", **base)
+        self.assertIn("Snippets do not count", " ".join(rejected["rejected"]))
+        self.call("evidence", run_id=run, need_id=need, claim="Net long 107k", url="https://analyst.example.com",
+                  origin="analyst", reliability="C", credibility="2", rung=5, opened=True)
+        self.assertIn("decisive need needs", " ".join(self.call("close", **base)["rejected"]))
+        self.call("evidence", run_id=run, need_id=need, claim="COT disaggregated 107,000 net long",
+                  url="https://www.cftc.gov/dea/futures/deacmxsf.htm", origin="CFTC", reliability="A",
+                  credibility="1", rung=1, opened=True)
         with self.assertRaises(ValueError):
-            self.board("object", token=self.tokens[2], source="signed", target=opened["claims"][0]["id"])
+            self.call("close", **{**base, "timeout": {"first_idea_accepted": "no"}})
+        self.assertTrue(self.call("close", **base)["closed"])
 
-    def test_clock_rollback_cannot_predate_a_sealed_submission(self):
-        self.start()
-        self.now += timedelta(minutes=3)
-        self.submit(0)
-        self.now -= timedelta(minutes=1)
+    def test_gap_only_after_ladder_walked(self):
+        run, need, _ = self.run_with_need()
+        self.plan(run, need)
+        base = dict(run_id=run, need_id=need, status="gap", owner="positioning-a", answer="Not public",
+                    confidence="low", timeout=TIMEOUT, gap=GAP)
+        self.call("attempt", run_id=run, need_id=need, level=1, url="https://route-1.example.com/x", outcome="blocked")
+        self.call("attempt", run_id=run, need_id=need, level=2, url="https://route-2.example.com/x", outcome="blocked")
+        rejected = self.call("close", **base)
+        self.assertIn("ladder was not walked", " ".join(rejected["rejected"]))
+        self.call("attempt", run_id=run, need_id=need, level=3, url="https://route-3.example.com/x", outcome="silent")
+        self.call("attempt", run_id=run, need_id=need, level=5, signature="method:footprints", outcome="partial")
+        self.assertFalse(self.call("close", **{**base, "gap": {"why": "x"}})["closed"])
+        self.assertTrue(self.call("close", **base)["closed"])
+
+    def test_deep_decisive_needs_second_opinion_and_disagreement_opens_contradiction(self):
+        run, need, _ = self.run_with_need(tier="deep")
+        self.plan(run, need)
+        self.call("evidence", run_id=run, need_id=need, claim="COT", url="https://www.cftc.gov/x", origin="CFTC",
+                  reliability="A", credibility="1", rung=1, opened=True)
+        first = self.call("close", run_id=run, need_id=need, status="answered", owner="a", answer="Longs dominate",
+                          verdict="bullish positioning", confidence="moderate", timeout=TIMEOUT)
+        self.assertEqual(first["status"], "second_opinion")
+        self.assertFalse(first["closed"])
+        second = self.call("close", run_id=run, need_id=need, status="answered", owner="b", answer="Longs fading",
+                           verdict="bearish positioning", confidence="moderate", timeout=TIMEOUT)
+        self.assertTrue(second["closed"])
+        self.assertIsNotNone(second["contradiction"])
+        state = self.call("status", run_id=run)
+        self.assertEqual(len(state["unresolved_contradictions"]), 1)
+        self.call("resolve", run_id=run, link_id=state["unresolved_contradictions"][0]["id"], outcome="open",
+                  resolution="Different horizons; kept as dissent")
+        self.assertEqual(self.call("status", run_id=run)["unresolved_contradictions"], [])
+
+    def test_rework_is_limited(self):
+        run, need, budget = self.run_with_need()
+        first = self.call("rework", run_id=run, need_id=need, reason="Used a blog instead of CFTC")
+        self.assertTrue(first["reopened"])
+        self.assertGreater(first["added_budget"], 0)
+        self.call("rework", run_id=run, need_id=need, reason="Still no primary data")
+        self.assertFalse(self.call("rework", run_id=run, need_id=need, reason="again")["reopened"])
+
+    def test_stop_rule_saturation_and_forced_stop(self):
+        run, need, _ = self.run_with_need(decisive=False)
+        state = self.call("status", run_id=run)
+        self.assertFalse(state["can_stop"])
+        self.assertTrue(any("root operators" in r for r in state["stop_blockers"]))
+        for op in board.OPERATORS:
+            self.call("pass", run_id=run, kind="expansion", scope="root", operator=op, added_need_ids=[])
+        self.call("pass", run_id=run, kind="audit", scope="root", added_need_ids=[])
+        self.plan(run, need, levels=(1, 2))
+        self.call("evidence", run_id=run, need_id=need, claim="c", url="https://www.cftc.gov/x", origin="CFTC",
+                  reliability="A", credibility="1", rung=1, opened=True)
+        self.call("close", run_id=run, need_id=need, status="answered", owner="a", answer="x", confidence="high",
+                  timeout=TIMEOUT, leads=["Check options open interest"])
+        blockers = self.call("status", run_id=run)["stop_blockers"]
+        self.assertTrue(any("leads" in b for b in blockers))
+        self.assertTrue(any("snapshot" in b for b in blockers))
+        lead = self.call("status", run_id=run)["unused_leads"][0]["id"]
+        self.call("use_lead", run_id=run, lead_id=lead, outcome="dismissed: covered by positioning need")
+        self.call("snapshot", run_id=run, answer="Current best answer")
+        state = self.call("status", run_id=run)
+        self.assertTrue(state["can_stop"], state["stop_blockers"])
+        self.assertEqual(state["stop_reason"], "saturated")
         with self.assertRaises(ValueError):
-            self.submit(1)
-        self.now += timedelta(minutes=2)
-        self.assertEqual(self.board("status")["state"], "stale")
+            self.call("finish", run_id=run, lessons=[])
+        self.assertTrue(self.call("finish", run_id=run, lessons=["cftc.gov works for positioning"])["finished"])
+        again = self.call("start", question="Where will gold trade next month?", resolution="r", tier="quick")
+        self.assertIn("cftc.gov works for positioning", again["lessons"])
+
+    def test_deadline_forces_stop_only_with_snapshot(self):
+        run, _, _ = self.run_with_need()
+        db = board.connect(self.path)
+        db.execute("UPDATE runs SET deadline='2000-01-01T00:00:00+00:00' WHERE id=?", (run,))
+        db.commit()
+        db.close()
+        state = self.call("status", run_id=run)
+        self.assertTrue(state["out_of_time"])
+        self.assertFalse(state["can_stop"])
+        self.call("snapshot", run_id=run, answer="best so far")
+        state = self.call("status", run_id=run)
+        self.assertTrue(state["can_stop"])
+        self.assertEqual(state["stop_reason"], "budget or deadline spent")
+
+    def test_status_files_are_published_for_the_shim_and_relay(self):
+        run, need, _ = self.run_with_need()
+        status = json.loads((self.path.parent / "runs" / f"{run}.json").read_text())
+        self.assertIn(need, status["needs"])
+        self.assertIn("Large-player positioning", (self.path.parent / "runs" / f"{run}.md").read_text())
+
+    def test_review_flags_weak_answers(self):
+        run, need, _ = self.run_with_need(decisive=False)
+        self.plan(run, need, levels=(1,))
+        self.call("evidence", run_id=run, need_id=need, claim="RSI 43", figure="43", url="https://site.example.com",
+                  origin="site", reliability="C", credibility="3", rung=5, opened=True)
+        self.call("close", run_id=run, need_id=need, status="answered", owner="a", answer="RSI 43",
+                  confidence="moderate", timeout=TIMEOUT)
+        issues = self.call("review", run_id=run)["findings"][0]["issues"]
+        self.assertTrue(any("derived figure" in i for i in issues))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class BoardServerTests(unittest.TestCase):
+    def test_tools_listed_and_rules_returned_through_mcp(self):
+        from council import board_mcp, mcp_server
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"COUNCIL_BOARD_DB": tmp + "/b.sqlite3"}):
+            listed = mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                                       tools=board_mcp.TOOLS, required=board_mcp.REQUIRED, server="council-board")
+            names = {t["name"] for t in listed["result"]["tools"]}
+            self.assertEqual(names, set(board_mcp.SPECS))
+            call = lambda name, args: mcp_server.handle(
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": name, "arguments": args}},
+                tools=board_mcp.TOOLS, required=board_mcp.REQUIRED)["result"]
+            started = json.loads(call("board_start", dict(question="q", resolution="r", tier="quick"))["content"][0]["text"])
+            self.assertTrue(started["run_id"].startswith("run-"))
+            bad = call("board_add_need", dict(run_id=started["run_id"], title="t"))
+            self.assertTrue(bad["isError"])
+            self.assertIn("Expected", bad["content"][0]["text"])

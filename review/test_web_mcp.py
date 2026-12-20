@@ -47,11 +47,58 @@ class WebCheckTests(unittest.TestCase):
     def test_served_as_its_own_mcp_tool_set(self):
         listed = mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
                                    tools=web_mcp.TOOLS, required=web_mcp.REQUIRED, server="council-web")
-        self.assertEqual(sorted(t["name"] for t in listed["result"]["tools"]), ["read_page", "verify_quote"])
+        self.assertEqual(sorted(t["name"] for t in listed["result"]["tools"]),
+                         ["fetch_series", "fetch_table", "read_page", "read_pdf", "verify_quote"])
         refused = mcp_server.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                                      "params": {"name": "verify_quote", "arguments": {"url": "http://10.0.0.1/", "figures": ["1"]}}},
                                     tools=web_mcp.TOOLS, required=web_mcp.REQUIRED)
         self.assertTrue(refused["result"]["isError"])
+
+
+class DataToolTests(unittest.TestCase):
+    def test_classify_walls_and_empty_pages(self):
+        self.assertEqual(web_mcp.classify("")[0], "silent")
+        self.assertEqual(web_mcp.classify("Attention Required! Verify you are human " + "x" * 300)[0], "blocked")
+        self.assertEqual(web_mcp.classify("Please enable JavaScript to continue " + "x" * 300)[0], "silent")
+        self.assertEqual(web_mcp.classify("Gold net long 107,000 contracts " + "x" * 300, expect="107,000")[0], "success")
+        self.assertEqual(web_mcp.classify("Gold net long 99,000 contracts " + "x" * 300, expect="107,000")[0], "silent")
+
+    def test_series_csv_and_json(self):
+        header, rows = web_mcp.parse_series(b"date,close\n2026-12-17,3650.5\n2026-12-18,3657.75\n")
+        self.assertEqual(header, ["date", "close"])
+        self.assertEqual(rows[-1], ["2026-12-18", "3657.75"])
+        header, rows = web_mcp.parse_series(b'{"data": [{"d": "a", "v": 1}, {"d": "b", "v": 2}]}', "application/json")
+        self.assertEqual(rows, [["a", "1"], ["b", "2"]])
+
+    def test_tables(self):
+        parser = web_mcp._Tables()
+        parser.feed("<table><tr><th>Trader</th><th>Long</th></tr><tr><td>Managed money</td><td>131,231</td></tr></table>")
+        self.assertEqual(parser.tables[0], [["Trader", "Long"], ["Managed money", "131,231"]])
+
+    def test_tracked_fetch_asks_the_board_and_logs_the_outcome(self):
+        import os, tempfile
+        from unittest import mock
+        from council import board
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"COUNCIL_BOARD_DB": tmp + "/b.sqlite3"}):
+            run = board.handle("start", dict(question="q", resolution="r", tier="quick"))["run_id"]
+            need = board.handle("add_need", dict(run_id=run, title="t", question="q", serves="s", changes_if="c",
+                                                 decisive=False, value=0.5, uncertainty=0.5))["need_id"]
+            tool = web_mcp.TOOLS["read_page"][0]
+            args = dict(url="https://blocked.example.com/p", run_id=run, need_id=need, level=1)
+            with mock.patch.object(web_mcp, "fetch", side_effect=web_mcp.FetchFailure("HTTP 403", "blocked")):
+                first = tool(dict(args))
+            self.assertFalse(first["fetched"])
+            self.assertEqual(first["outcome"], "blocked")
+            second = tool(dict(args, url="https://blocked.example.com/other"))
+            self.assertIn("circuit open", " ".join(second["refused"]))
+            page = "Managed money net long 107,000 contracts in gold futures. " * 10
+            with mock.patch.object(web_mcp, "fetch", return_value=("https://ok.example.com", 200, page)):
+                ok = tool(dict(args, url="https://ok.example.com", level=2, expect="107,000"))
+            self.assertEqual(ok["outcome"], "success")
+            self.assertNotIn("_text", ok)
+            with mock.patch.object(web_mcp, "fetch", return_value=("https://ok.example.com", 200, page)):
+                plain = tool(dict(url="https://ok.example.com"))
+            self.assertNotIn("_text", plain)
 
 
 if __name__ == "__main__":

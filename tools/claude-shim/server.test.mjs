@@ -169,3 +169,13 @@ test("the phase gate requires every mandatory phase of a full council", async ()
   assert.ok(missingPhases(run, final, names).length);
   assert.deepEqual(missingPhases(run, final, names), []);                                            // at most twice
 });
+
+test("test mode forces one model and an effort level", async () => {
+  const { cliArgs } = await import("./server.mjs");
+  const normal = cliArgs("opus", [], "/tmp/x", {});
+  assert.equal(normal[normal.indexOf("--model") + 1], "opus");
+  assert.ok(!normal.includes("--effort"));
+  const forced = cliArgs("opus", [], "/tmp/x", { SHIM_FORCE_MODEL: "haiku", SHIM_EFFORT: "medium" });
+  assert.equal(forced[forced.indexOf("--model") + 1], "haiku");
+  assert.equal(forced[forced.indexOf("--effort") + 1], "medium");
+});
