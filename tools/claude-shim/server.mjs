@@ -139,21 +139,57 @@ export const REPORT_PROMPT = "\n\nYour last reply was short, but this run did su
 export const REVIEWER_TAG = "[council-reviewer]";
 
 // Phase gate for the full council. A chair that ran two or more delegation rounds is in stage 2 of the
-// method; it may not finish without the coverage gate, the scenarios calculator and a reviewer-tagged
-// challenge. Each run is sent back at most twice so a model that cannot comply still answers.
-const PHASES = [
-  ["coverage", "the coverage gate (`coverage` calculator over every driver in the map)"],
-  ["scenarios", "the four-world comparison (`scenarios` calculator with monthly flows)"],
-  [REVIEWER_TAG, "the challenge round (a delegation whose brief starts with [council-reviewer]: pre-mortem, key-assumptions check, bold case)"],
-];
+// method; it may not finish until the transcript shows every phase the method makes mandatory. Each run
+// is sent back at most twice so a model that cannot comply still answers (and must explain the gap).
+function parse(value) {
+  if (typeof value !== "string") return value ?? {};
+  try { return JSON.parse(value); } catch { return {}; }
+}
+// Every tool use in the transcript as {name, args}, unwrapping the deferred-tool `tool_call` wrapper.
+export function toolUses(messages = []) {
+  const uses = [];
+  for (const m of messages) {
+    if (m?.role !== "assistant") continue;
+    for (const call of m.tool_calls ?? []) {
+      const name = call?.function?.name ?? "";
+      const args = parse(call?.function?.arguments);
+      if (name === "tool_call" && Array.isArray(args?.calls)) {
+        for (const inner of args.calls) uses.push({ name: String(inner?.name ?? ""), args: parse(inner?.arguments) });
+      } else uses.push({ name, args });
+    }
+  }
+  return uses;
+}
+const briefs = (use) => JSON.stringify(use.args?.tasks ?? use.args ?? "");
+export function phaseGaps(uses) {
+  const gaps = [];
+  const rounds = uses.filter((u) => u.name === "delegate_task");
+  const coverage = uses.filter((u) => u.name.endsWith("coverage"));
+  if (!coverage.length) gaps.push("the coverage gate (`coverage` calculator over every driver in the map)");
+  else {
+    const ids = (u) => new Set((Array.isArray(u.args?.drivers) ? u.args.drivers : []).map((d) => d?.id));
+    const map = ids(coverage[0]);
+    const last = ids(coverage[coverage.length - 1]);
+    const dropped = [...map].filter((id) => !last.has(id));
+    if (dropped.length) gaps.push(`a final coverage run over the whole map: the last run left out ${dropped.slice(0, 8).join(", ")}`);
+  }
+  if (!uses.some((u) => u.name.endsWith("scenarios")))
+    gaps.push("the four-world comparison (`scenarios` calculator with monthly flows, using stated assumptions where the owner's numbers are missing)");
+  if (!uses.some((u) => u.name.endsWith("verify_quote")))
+    gaps.push("verification of the decisive figures with `verify_quote`");
+  const firstReview = rounds.findIndex((u) => briefs(u).includes(REVIEWER_TAG));
+  if (firstReview < 0)
+    gaps.push("the challenge round (a delegation whose brief starts with [council-reviewer]: pre-mortem, key-assumptions check, bold case)");
+  else if (firstReview === rounds.length - 1)
+    gaps.push("the objection round: send each surviving objection to the analyst who owns the claim, and have a [council-reviewer] judge the reply");
+  return gaps;
+}
 const nudged = new Map();
 export function missingPhases(messages = [], reply, names = []) {
   if ((reply.tool_calls ?? []).length || !names.includes("delegate_task")) return [];
-  const calls = messages.filter((m) => m.role === "assistant").flatMap((m) => m.tool_calls ?? []);
-  const rounds = calls.filter((c) => c?.function?.name === "delegate_task").length;
-  if (rounds < 2) return [];
-  const made = JSON.stringify(calls);
-  const missing = PHASES.filter(([needle]) => !made.includes(needle)).map(([, label]) => label);
+  const uses = toolUses(messages);
+  if (uses.filter((u) => u.name === "delegate_task").length < 2) return [];
+  const missing = phaseGaps(uses);
   if (!missing.length) return [];
   const key = runKey(messages);
   const count = nudged.get(key) ?? 0;
