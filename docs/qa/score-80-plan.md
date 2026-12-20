@@ -1,0 +1,121 @@
+# Reaching a score of 80: dissection of the deep run and the plan
+
+Recorded 2026-12-20. The owner set a floor: the council's analysis must score at least 80 out of 100 against the best human strategy teams, and must keep working when the model behind it is weak. This file dissects the war-risk deep run (`run-0e373dd8b5`, Sonnet at medium effort in every role, 70-minute cap), lists every defect with its evidence and fix, and gives the order of work. Nothing here is implemented yet.
+
+## How the score is measured
+
+The earlier 54 was a judgement. From now on the score is computed from twelve criteria, each with a measure, so "80" can be tested and cannot drift with mood. Speed and cost are reported beside the score, not inside it.
+
+| # | Criterion | Weight | Measure | Now | Target |
+|---|---|---|---|---|---|
+| 1 | Question framing | 6 | Blind judge: resolution is specific, dated and checkable | 80 | 88 |
+| 2 | Breadth of angles | 12 | Blind coverage of the expert checklist (`tools/eval/benchmarks.json`) | 55 | 90 |
+| 3 | Access to information | 14 | Share of decisive evidence that is an opened record, document or costly action, or computed (rungs 1–3) | 20 | 70 |
+| 4 | Depth per angle | 12 | Checklist items covered with substance, not only mentioned; needs per lens; evidence rows per need | 45 | 80 |
+| 5 | Evidence discipline | 8 | Decisive figures verified on their page; origins counted once; gaps declared | 70 | 88 |
+| 6 | Structured method | 8 | Second look on decisive needs, contradictions examined with evidence, hypotheses matrix, red team with new evidence | 65 | 82 |
+| 7 | Probability quality | 10 | Anchored to base rates and market prices, aggregated from independent estimates, stable across reruns (spread under 8 points), scored over time | 55 | 75 |
+| 8 | Insight | 10 | Blind judge: non-obvious, decision-relevant findings; actor reasoning; deception check | 50 | 72 |
+| 9 | Independence of views | 6 | Estimates made on disjoint evidence; assigned rival cases; model tiers mixed; owner review point | 35 | 60 |
+| 10 | Honesty about limits | 4 | Gaps, blocked sources and weak evidence stated | 90 | 92 |
+| 11 | Actionability | 6 | Triggers with thresholds and dates, tied to the owner's decision | 60 | 82 |
+| 12 | Reproducibility | 4 | Two runs on the same question give the same lenses (overlap over 80 %) and close numbers | not measured | 80 |
+
+Weighted now: about 52. Weighted at the targets: about 80. The targets for criteria 3 and 9 are the hard ones and set the ceiling.
+
+## What the dissection found
+
+Board and transcript facts for the run: 230 model calls in 16 agent sessions; 135 attempts; 15 needs, 10 answered, 5 never touched; 84 pieces of evidence (30 at media level, 6 computed); 9 second opinions; 9 contradictions; 37 leads; coverage 55 %.
+
+### Capacity and structure
+
+| # | Defect | Evidence | Fix |
+|---|---|---|---|
+| D1 | Too few needs for a deep question | 15 needs; each operator added 1–3; a professional team would hold 40 or more | Expansion in code: each operator is its own scout call with a required minimum of candidate needs; two-level tree (lens → needs → checks); merge and rank by value of information |
+| D2 | Five needs were never worked | Gulf mediation, Iran's economy, information environment, China and Russia, calendar: 0 attempts | Already fixed in the stop rule (every need closed or dropped). Add scheduling in code so cheap needs run early |
+| D3 | Throughput is about ten analysts an hour | Each analyst took 6–25 minutes and 15–27 model calls; five at a time | Raise concurrency (shim 6 → 12, Hermes children 5 → 10); shrink each analyst's job (D9); cache fetched pages for the run |
+| D4 | The chair is a bottleneck and loses information | Chair prompt reached 517k characters; Hermes compacted the conversation twice; 37 of the chair's calls were lead bookkeeping | Move the loop into code (engine): the director model sees only compact board views, never raw reports. Bookkeeping becomes code |
+| D5 | No lens leads, no depth 2 | 0 lens nodes | Already required by the stop rule; the engine creates lenses and staffs each |
+| D6 | Second opinions cost half the capacity and found little | 9 duplicate analysts; 6 of 9 "contradictions" were the same view in other words, because verdicts are compared as text | Structured verdicts (direction, probability band, key figure); a contradiction only when bands do not overlap or figures differ beyond tolerance. Replace full duplicates with a cheaper verifier that re-derives the decisive claims, and keep full second analysts for the top needs by value of information |
+| D7 | Contradictions were settled by the chair alone | 9 `board_resolve` calls, no cross-examination | Engine runs a cross-examination call per real contradiction with the two evidence sets, judged by a reviewer |
+| D8 | Leads were all dismissed | 37 of 37 dismissed, most as "watchlist" or "blocked" | Leads scored by value of information in code; the top ones become needs automatically while budget remains |
+
+### Agents' work
+
+| # | Defect | Evidence | Fix |
+|---|---|---|---|
+| D9 | Each analyst carries a huge transcript | Analyst prompts reached 150–250k characters; `read_page` returns up to 12k characters each and stays in context | Shim keeps only the latest few tool results in full and trims older ones (evidence is already on the board); smaller default page excerpts; one need per analyst session |
+| D10 | Search-heavy, record-light | 114 searches, 90 page reads, 12 PDFs, 4 series, 2 tables; 30 of 84 evidence items at media level; 6 computed | Source registry (D14) put in every brief; a rule in code that a decisive need tries a registry source before general search; computed evidence required where a series exists |
+| D11 | Field scout was token work | 2 calls, 4 searches, 49 seconds | Scout becomes several narrow calls with required outputs: practitioner method, dimension scaffold, comparable coverage |
+| D12 | No actor desks, no backcast indicators, no integrator, no deception check | None appear in the delegation list | Engine steps, each mandatory for the question types that need them |
+| D13 | Reviewer brought no new evidence | 3 calls, no search | Reviewer briefs require searches against the leading conclusion; the engine rejects a review without attempts |
+
+### Access to information
+
+| # | Defect | Evidence | Fix |
+|---|---|---|---|
+| D14 | No knowledge of where primary data lives | Analysts searched the open web for things official APIs publish | Source registry per field with tested endpoints. Reachable today from this machine without keys: Polymarket and Metaculus APIs, Federal Register, World Bank, PubMed, ClinicalTrials.gov, openFDA, Wayback availability, Crossref, SEC EDGAR, Yahoo chart JSON, UN news feeds, FRED CSV, CBI, TGJU. A scheduled reachability test keeps the registry honest |
+| D15 | Many primary sites refuse the fetcher | Blocked: reuters, bbc, cnn, iaea, centcom, state.gov, senate.gov, crisisgroup, chathamhouse, axios, metaculus page, jpost | Level-1 routes in code: Wayback availability lookup then the archived copy, RSS and Atom feeds, official APIs. Never disguise the client |
+| D16 | Script-rendered pages return nothing | Silent: ukmto, eia, stooq, polymarket page, dvids, aljazeera, time | Enable Hermes' browser toolset for analysts, used only when a page is script-rendered; stop at any captcha or login |
+| D17 | Agents still tried hosts known to block | 8 rule violations through Hermes' own `web_extract`, which the board cannot see | The shim checks every requested fetch against the board's blocked list before Hermes runs it and sends the model back once with the alternative routes |
+| D18 | Nothing the owner alone can reach is used | Level 7 of the ladder never used | Owner inbox: the run lists what the owner could supply (an export, a paid report, a screenshot, a contact's answer); files dropped in a folder are read in the next round |
+| D19 | No paid or licensed data | Reuters, Bloomberg and similar stay closed | Owner decision. Optional keys for one news API and one market-data API would move criterion 3 most |
+
+### Judgement and numbers
+
+| # | Defect | Evidence | Fix |
+|---|---|---|---|
+| D20 | Probabilities are single judgements | 27 % came from the chair; the earlier run said 33–40 % | Forecast in code: independent estimates from analysts who saw different evidence, base-rate and market anchors as separate inputs, aggregation by median with the spread reported; rerun stability measured |
+| D21 | No track record | Forecast freeze requests are handed to the owner and never scored | With standing consent, forecasts are logged and scored automatically; calibration feeds lens weights |
+| D22 | Hypotheses matrix and scorecard were used once, with judged inputs | `ach` ×2, `composite` ×1 | Engine fills them from board evidence rows (rung and reliability set the weights) |
+| D23 | Findings missing from the answer | China and Russia absent; seven checklist items only mentioned | Answer assembled from the board: one section per lens generated from its verdicts and evidence, then edited by the director; a code check that every lens and decisive need appears |
+| D24 | Not reproducible | Not measured; two runs gave different lens sets | Lens library per field kept from past runs and merged with fresh expansion; reproducibility test in the benchmark |
+
+## Working with a weak model
+
+Haiku failed the first spike: it described a tool error instead of calling the tool. Sonnet at medium effort followed the protocol but spent most of its effort carrying long transcripts. The design that survives a weak model moves decisions out of the model wherever code can make them, and makes each model call small, single-purpose and checked.
+
+The engine (`council/engine.py`) drives the run in code and calls the model only for bounded steps, each with a JSON schema and a validator:
+
+1. Sharpen the question (one call; code checks for a date and a checkable event).
+2. Expand: one call per operator, each returning candidate needs; code merges, ranks and builds the tree.
+3. For each need: plan routes (one call, schema); code fetches registry and URL routes itself, classifies outcomes and logs attempts; the model is asked only to extract evidence rows from one document at a time (schema, with the quote); code verifies each quote on the page; one call writes the verdict from the evidence rows.
+4. Search stays an agent step, but narrow: "find three primary sources for this need", returning URLs only.
+5. Supervision in code from the board rubric; rework is a new bounded call with the missing items.
+6. Verifier, cross-examination, actor desks, backcast, integrator, red team: one bounded call each, fed from board rows.
+7. Forecast aggregation, hypotheses matrix, scorecard and the answer skeleton: code.
+8. The director model writes only the final prose from the assembled skeleton.
+
+Every step retries on an invalid schema, falls back to a stronger model tier after two failures, and records which tier produced which row. A weak model then fails small and visibly instead of derailing a whole run. Model tiers are assigned by step difficulty: extraction and classification on the cheapest tier, verdicts and cross-examination on the middle tier, sharpening, integration and the final prose on the strongest available.
+
+## Order of work
+
+Each step ends with a measured gate on the benchmarks. No step starts before the previous gate passes.
+
+| Step | Work | Gate |
+|---|---|---|
+| 1 | Scoring harness: the twelve criteria computed from the board and the blind judge; baseline for war, gold, kidney, lease | Baseline table recorded |
+| 2 | Source registry with tested endpoints per field; Wayback and feed routes in code; reachability test | Blocked-primary share falls by half on the war rerun |
+| 3 | Shim: veto fetches to blocked hosts before execution; trim old tool results; concurrency 12 | No rule violations; analyst prompt under 80k characters; twice the analysts per hour |
+| 4 | Engine, part 1: sharpen, expand per operator, tree, ranking, scheduling, every need closed or dropped | 40 or more needs on a deep question; no untouched need; lens overlap between two runs over 80 % |
+| 5 | Engine, part 2: per-need pipeline with code fetching, per-document extraction, quote verification, verdict from rows | Decisive primary share 60 % or more; every decisive figure verified |
+| 6 | Structured verdicts, verifier, real contradictions, cross-examination | Under 20 % trivial contradictions; each real one has an examined outcome |
+| 7 | Actor desks, backcast indicators, integrator with deception check, reviewer with evidence | Present in the war and gold runs; blind judge insight 70 or more |
+| 8 | Forecast aggregation, anchors, rerun stability, automatic forecast log with consent | Spread between two runs under 8 points |
+| 9 | Answer assembled from the board with a code check for completeness | Coverage 90 % or more; no lens missing |
+| 10 | Browser tool for script-rendered pages; owner inbox | Silent failures fall by half |
+| 11 | Weak-model run: the whole pipeline on the cheapest tier with fallbacks | Score within 10 points of the strong-model run |
+| 12 | Full scoring on all six benchmarks with the strong model, and a human-reference check | Weighted score 80 or more on each case, or the gap named with its cause |
+
+## What can stop the score at 80
+
+- **Non-public information.** Top human teams have sources and paid data. Without licensed news or market data and without the owner's own contacts, criterion 3 may stop near 60 on geopolitical questions. Markets, law, medicine and business questions depend far more on public records and should pass.
+- **One model family.** Independence is built from disjoint evidence, assigned rival cases and mixed tiers. It will not equal a room of different experts.
+- **No track record yet.** Probability quality cannot be proven before forecasts resolve; rerun stability and anchoring are the early proxies.
+- **The judge.** Blind scoring uses the same model family. Step 12 adds a check against a human-written reference for at least one case; the owner is the natural second judge.
+
+## Decisions for the owner
+
+1. Standing consent to log forecasts automatically in the private journal (needed for criterion 7).
+2. Whether to add any paid key (one news API, one market-data API). Not required to start; it decides how far criterion 3 can go.
+3. Enabling the browser toolset for analysts (a real browser on this machine, stopping at any captcha or login).

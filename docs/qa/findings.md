@@ -346,3 +346,7 @@ A hostile review of the bakery run against the practice of leading strategy team
 ## Deep multi-lens analysis (2026-12-20)
 
 Naive gold, medical and legal prompts showed the council stays shallow when a question needs many expert angles. Tests, 18 root causes and a 13-step plan are in [deep-analysis-plan.md](deep-analysis-plan.md). Not implemented yet.
+
+## Score-80 plan (2026-12-20)
+
+The war-risk deep run was dissected call by call. Twenty-four defects, a measurable twelve-criterion score (about 52 now, 80 at the targets), a code-driven engine for weak models and a twelve-step order of work are in [score-80-plan.md](score-80-plan.md). Not implemented yet.
