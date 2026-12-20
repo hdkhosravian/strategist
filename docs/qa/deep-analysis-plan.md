@@ -208,3 +208,85 @@ The owner rejected the plan above as not deep enough, and was right. A lens libr
 | 10 | Deep run as a job with live board in the interface; throughput | Owner can watch the map fill |
 | 11 | Learning: keep maps as templates, score forecasts, calibrate lens weights | A later run starts from a saved map |
 | 12 | Re-verification on all benchmarks including the unseen field | Targets in step 12 above, plus the unseen field passing without any field-specific preparation |
+
+## Revision 3 (2026-12-20): professional practice, blocked access and bounded depth
+
+The owner raised three further points. An agent that cannot reach a source tries twice and gives up, and an important part of the data is lost; it should move to an equivalent source, then to another kind of source, then research another way, without looping forever. The examples (trading, medicine, law, a question such as "will there be a war between Iran and the United States") stand for any hard question, where the agents must think about where to look, find the hidden side and use real information rather than media and social noise. And the design should rest on how professional teams in trading, politics, law, finance, planning and systems architecture actually work. Five research passes were run. This revision adds to revision 2; it does not replace it.
+
+### What the research found
+
+Sources marked (read) were opened by the researcher; others were seen as search summaries only and their wording is unconfirmed.
+
+| Field | Practice | What it gives the council |
+|---|---|---|
+| Intelligence | Requirements are broken down: priority requirement → indicators → specific information requirement → order to a named collector. The need stays independent of the source until the last step (FM 34-2 ch. 3, read; superseded by ATP 2-01, not opened) | A board of needs, not of fetch tasks |
+| Intelligence | Collectors are chosen by availability, capability, vulnerability and performance history. When one cannot collect: ask another echelon, redirect to the most important unmet requirement, switch system, plan around the gap (FM 34-2, read) | Route selection and a source history |
+| Intelligence | Indicator lists are written in advance from how an actor would have to prepare; costly, disruptive preparations (logistics, medical, reservists) are hard indications, statements are not (Grabo, *Anticipating Surprise*, read). "Ticking off items on an indicator list has never produced warning" | Backcasting to observable preconditions; weight by cost to fake; integration still needs judgement |
+| Intelligence | Key assumptions check, competing hypotheses, red-team first-person view, "what if" backcasting, high-impact low-probability, outside-in, Team A/Team B, devil's advocacy (CIA Tradecraft Primer, read) | Angle-generating and challenge techniques |
+| Intelligence | Source reliability A–F and information credibility 1–6, rated separately (Admiralty/NATO code, secondary source). Likelihood words and confidence levels kept apart (ICD 203, from summary) | Two-axis grading; likelihood separate from confidence |
+| Audit | "In the case of each non-response, the auditor shall perform alternative audit procedures" (ISA 505.12, read). If alternatives cannot give the evidence, the limitation goes into the opinion (ISA 505.13, ISA 705, read). A non-response may itself signal a risk (ISA 505 A19) | Substitute first; disclose a scoped limitation when substitutes fall short; never stay silent; absence is information |
+| Audit | External beats internal, direct beats indirect, originals beat copies; more of the same poor evidence cannot compensate; conflicts must be resolved (AS 1105, read). Supervision scaled to risk; an outside quality reviewer for significant judgements (AS 1201, AS 1220, summaries) | Evidence hierarchy; review proportional to risk |
+| Trading | World Gold Council attribution model: growth, risk and uncertainty, opportunity cost, momentum, with unexplained moves flagged (read). Hidden buyers estimated as a residual; disaggregated positioning, options open interest, ETF flows, curve and lease rates, regional premiums (summaries) | Footprint and residual methods for what cannot be seen |
+| Law | Written research plan before searching: facts known and unknown, issue, jurisdiction, sources in order, search terms, the opponent's case (Osborne 2016, read). Fallback order: persuasive primary authority, authoritative secondary, secondary as a finding aid, ask the supervisor (Georgetown, read). Stop when the same sources keep returning, then validate (Boston College, Queen's, read) | Plan routes before acting; ordered fallbacks; saturation |
+| Medicine | Differential with explicit pretest probabilities; "don't miss" lists; diagnostic time-out: did I accept the first idea, what does not fit (Ely & Graber 2016, Merck Manual, read). "A test should be done only if its results will affect management"; empiric treatment, test of time, second opinion as fallbacks | Can't-miss angles; time-out; value-of-information stop |
+| Planning | PMESII-PT, METT-TC, DIME, ASCOPE, STEEP (ADP 5-0 2012, read; others summaries). Assumptions become information requirements; requirements must be tied to a decision; branches and sequels if an assumption fails; wargaming by action, reaction, counteraction (CALL 15-06, read) | Dimension scaffolds; needs tied to decisions; options tested against a thinking opponent |
+| Planning | PACE: an ordered list where each level uses a different technology; shift on a measurable trigger, "miss twice = auto-shift and report", log every shift (West Point card, read; illustrative, not doctrine). One-third of the time for planning, two-thirds for execution | Fallback by rule, not by mood |
+| Engineering | Classify the fault before reacting: permanent → cancel, glitch → retry once, busy → retry after delay, long-lasting → circuit breaker and an alternative (Azure retry pattern, read). Retry budgets; retries at three layers multiply to 64 attempts (Google SRE, read) | Failure classes; shared circuit breakers; no multiplied retries |
+| Engineering | ATAM utility tree; spikes as time-boxed research; incident command with a live document and periodic "consider alternatives" (SEI, SRE, read) | Time-boxed unknowns; one live shared record |
+| Reviews | No objective stopping point; stop when added terms return no new relevant records; peer review of the search strategy before running it; search log kept exactly as run (Cochrane handbook ch. 4, read) | Saturation; review the plan, not only the result |
+| AI systems | Effort scaled to query type; sub-agents write artifacts and return references; briefs need objective, output format, source guidance and boundaries; never repeat the same query; never delegate the final report (Anthropic, read) | State outside any one context; brief quality |
+| AI systems | Agents struggle to form backup plans when a route is blocked although the task stays solvable (Hell or High Water); failures that look like success cut recovery by about 37 % and replanning is not fixed by model scale or prompting (ToolMaze); most common multi-agent failures: step repetition, reasoning-action mismatch, unaware of termination conditions, disobeying the specification, shallow verification (MAST). All abstract-level reads | The owner's give-up problem is documented and must be solved in the system's design, not by prompts |
+| AI systems | Budget shown to the agent after every tool call; a verifier returns success, continue or pivot (BATS). Perspectives discovered by surveying how similar topics are covered; a moderator asks from retrieved-but-unused information (STORM, Co-STORM). Reflection, ranking tournament, evolution and meta-review that feeds recurring critique back into prompts (AI co-scientist) | Budget awareness; perspective discovery; recovery of dropped findings; learning within a run |
+| AI systems | Debate with identical roles gives no gain; three to four diverse roles speaking in turn is best; more turns do not help; same-model debate does not reliably beat a single careful pass (ChatEval and later papers) | Deliberation must use differentiated roles and evidence, few rounds, and must not be oversold |
+
+No published system was found with a ladder for substituting a blocked source. That part is designed here.
+
+### Additions to the design
+
+**J · Needs, not tasks.** A board node is an information need tied to the decision it serves, with the answer that would change the decision. Sources are attached later as routes.
+
+**K · Route plan and escalation ladder.** Before its first call an agent writes the routes for its need, each a different kind of path:
+
+1. Same source, different access path (other endpoint or format, archive or cache, another tool).
+2. Equivalent source (another venue, registry or publisher of the same thing).
+3. Different class of source carrying the same information (regulator report, official release, aggregator, dataset).
+4. Method research, time-boxed: how do practitioners obtain this when it is not directly available.
+5. Footprint and proxy: infer from traces; accept only when two independent footprints agree, or use a residual.
+6. Bounded estimate from base rates, with a range.
+7. Owner-assisted collection: something the owner can log in to, export or ask.
+8. Declared gap: what is unknown, why, how sensitive the decision is to it, and what would close it. An absence that is itself informative is recorded as a finding.
+
+**L · Failure classes and rules held in code.** Each attempt is logged on the board with a route signature and classified: success, partial, transient failure, permanent block, or silent failure (the call succeeds but the content is empty, stale or not what was asked; detected by comparing with what the agent expected). Rules: one retry for a transient failure; none for a permanent block; two misses on a route force a shift to the next level; a repeated signature is refused; a source that blocks is marked for every agent in the run (circuit breaker) and remembered across runs with its history; a return that says "no access" without the ladder walked is rejected by the supervisor.
+
+**M · Budgets and the anytime answer.** Budget is set per run (depth tier), per lens and per need, in proportion to value of information: how much the answer could move the decision, how uncertain it is, how likely the route is to work. Remaining budget is shown to the agent after every tool call. At each checkpoint the director marks every branch success, continue or pivot. After the breadth pass there is always a current best answer; later work improves it, and the owner can stop at any time and receive it with the open items.
+
+**N · Stop rules.** A need stops when its evidence is sufficient for its risk, when the ladder is exhausted, or when its budget is spent (then a declared gap). A lens stops when its needs are closed. The run stops at saturation (the last expansion and audit pass added no decision-relevant need), at the deadline, or when the budget tier is spent. Kill criteria (a state and a date) are written before a branch starts. The director spends at most one third of the time planning.
+
+**O · How every agent thinks.** One protocol, enforced by the supervisor: restate the need and the decision it serves; state what you expect to find; write the route plan; act; after each result classify it, compare with the expectation and check the budget; shift by the ladder; before reporting take a time-out (did I accept the first thing, what does not fit, what else could it be, what is the worst case); report the answer, graded evidence, routes tried, gaps with impact, new leads and what this implies for other lenses.
+
+**P · Finding angles and the hidden side.** Before staffing: sharpen the question into something that can be resolved (what exactly counts, by when). A field scout chooses the dimension scaffolds that fit (for example PMESII-PT and DIME for a conflict, a utility tree for an architecture, a differential with a can't-miss list for a diagnosis), researches the practitioners' method, and surveys how comparable questions have been covered. Then the operators of revision 2 run, plus: actor desks, one first-person strategist per actor (interests, limits, domestic pressures, options, what it believes about the others, what it would hide and the trace that would leave); backcasting from the event to its necessary preconditions and their observable indicators; and a moderator that asks questions from material retrieved but not yet used.
+
+**Q · Real information and noise.** Every piece of evidence is graded on two separate axes (source reliability, information credibility) and placed on a ladder: physical and transactional records; binding acts and documents; costly actions; on-record statements by decision makers; analysis by people with a track record; media reports; social chatter. Lower rungs are leads for finding higher ones, not evidence. Weight goes to what is expensive to fake. Reports that trace to one origin count once. A deception check asks what we would see if someone wanted us to believe this.
+
+**R · Supervision.** Review effort follows risk. A rubric judge scores each return (answered the need, evidence grade, computed rather than copied, completeness, protocol followed). Verification checks the objective, not only the form. The route plan of a decisive need is reviewed before it runs. An outside reviewer examines the significant judgements. Recurring criticism is fed back into the briefs of agents still to run.
+
+**S · Deliberation that earns its cost.** Independent verdicts first. Then assigned rival cases (Team A and Team B, devil's advocate, actor desks) bound to evidence on the board, at most two rounds, speaking in turn, judged by a reviewer; a competing-hypotheses matrix scores each hypothesis against each piece of evidence by calculator. Because all agents share one model family, deliberation is a way to force rival cases and expose gaps, not a vote on truth.
+
+### Revised order of work
+
+| Step | Work | Acceptance |
+|---|---|---|
+| 0 | Hermes spike (as revision 2) | Each capability shown or ruled out |
+| 1 | Benchmarks: gold, kidney disease, shop lease, bakery, war-risk question, one unseen field; plus two behavioural tests: a deliberately blocked source, and a need that cannot be answered | Baseline recorded |
+| 2 | Board of needs, routes and attempts with the ladder, failure classes, signature refusal, circuit breaker, source history and budgets held in code | Blocked-source test ends on another route; unanswerable test ends in a declared gap inside its budget; no repeated attempt |
+| 3 | Agent thinking protocol, brief format, output schema, budget line after each tool call | Supervisor rejects a return that skipped the ladder |
+| 4 | Question sharpening, field scout, dimension scaffolds, operators, actor desks, backcast indicators, moderator | With no hints: gold map as in revision 2; war-risk map contains every actor's desk, hard indicators and hidden-side traces |
+| 5 | Evidence grading on two axes and the rung ladder; coverage gate uses it | Decisive claims rest on the top rungs or are labelled |
+| 6 | Supervision: rubric judge, objective check, plan review, outside reviewer, critique fed forward | At least one rework and one plan correction in a run |
+| 7 | Deliberation: independent verdicts, rival teams, hypotheses matrix, two rounds, judge | Contradiction list with outcomes |
+| 8 | Director cycle, value-of-information budgets, checkpoints, anytime answer, stop rules | Run ends by saturation or budget with a usable answer at every checkpoint |
+| 9 | Tools the lenses ask for (series, tables, PDF, rendered pages, statistics, analogue search) | Decisive figures primary or computed |
+| 10 | Recursive staffing with lens leads | A lead staffs and reviews its own workers |
+| 11 | Answer format, field safety lines, live board in the interface | Owner watches the map and may stop early |
+| 12 | Learning: after-action note, route history, calibration | A later run starts with known routes and blocked sources |
+| 13 | Re-verification on every benchmark | Targets of step 12 in the first plan, plus both behavioural tests |
