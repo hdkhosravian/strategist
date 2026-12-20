@@ -70,7 +70,7 @@ Verdict in one line: the council behaves like a news-research desk, not a strate
 | B17 | Cost and waste | 201 k chars of panels, about a third of compute wasted, no interim result before minute 21 | Compact returns, interim first take | partial: compact returns, stage-1 first take in minutes |
 | B18 | Fragile shim patches | Regex "see above" detection; report cache keyed by first message; estimated tokens; relay matches workers by 60-char goal prefix and time | Key caches by session id; match workers by delegation id | fixed: report cache expires after one hour; relay matches on the 480-character goal prefix |
 | B19 | Security and privacy gaps | Web search without approval; analysts reading untrusted web text can call `skill_manage`; local path in prompts; UI without login; real financial data leaves the machine | Remove `skill_manage` from analysts, scrub paths, optional UI auth, privacy notice | partial: skill writes already staged (`skills.write_approval: true`) |
-| B20 | No evidence the council beats one model | No blind comparison with a single Opus plus search; grading done by the same model family | Blind A/B evaluation with a rubric from part A | partial: blind judge `tools/eval/ab_judge.py`; baseline run pending |
+| B20 | No evidence the council beats one model | No blind comparison with a single Opus plus search; grading done by the same model family | Blind A/B evaluation with a rubric from part A | done for one case: council preferred in 5 of 5 blind judgments; more cases needed |
 
 ## Part C: order of work
 
@@ -92,3 +92,14 @@ Agreed with the owner on 2026-12-20: implement everything in this order.
 - **Stage 2** (same case with synthetic owner answers, 19.5 min, 11 workers in three rounds plus a tagged challenger; two coverage runs, three cash replays): answer-first structure, three reasons, crux ("is the workshop still profitable at today's prices"), seven options including a bold one (dissolution or contract manufacturing), four named futures with probabilities, 30/60/90 plan with a 60-day decision point, five field tasks, reversal indicators, six dated forecasts, evidence labelled by confidence and single source, open dissent kept. Confirms A5–A8, A12–A14, A16, A17, A20–A22 and B12, B15 at prompt level.
 - **Defects still seen in stage 2**, fixed in the method afterwards: the forecast freeze request did not match the journal format; objections were not sent back for a reply round; the `scenarios` calculator was skipped because fixed costs were unknown, and the cash replay assumed zero operating income; no independent valuation was computed (an analyst's 2.5–5 bn range only). The shim phase gate (added after this run started) would now force coverage, scenarios and the challenge.
 - **Tooling note**: the `rtk` shell hook rewrote `curl` and truncated the captured stream, so the answer was recovered from `state.db`. Capture with `rtk proxy curl` in future tests.
+
+## Blind A/B evaluation (2026-12-20)
+
+`tools/eval/ab_judge.py` (Opus judge, answers shown as X/Y in random order, 11 criteria from part A, 0–5 each, maximum 55) compared the stage-2 council answer with a single Opus run on the same question and owner answers in a clean Hermes home with only web tools.
+
+| Baseline | Judge runs (both orders) | Council | Single Opus | Preferred |
+|---|---|---|---|---|
+| Opus, web tools offered, did not search (one model call) | 3 | 45, 46, 51 | 27, 28, 26 | council every time |
+| Opus told to research first (10 web calls) | 2 | 50, 47 | 31, 34 | council every time |
+
+The council's lead comes from futures (4–5 vs 0–1), challenge (4–5 vs 1), options and action. Its weak points in every run: clarity (3, process jargon) and numbers (3). The researching baseline found one insight the council missed, the real loss on 75-day receivables under ~90 % inflation. Both were added to the method afterwards. Limits: one case, the judge is the same model family as both answers, and the council used about 20 times more model calls and time (19.5 min vs a few minutes). B20 is answered for this case only.

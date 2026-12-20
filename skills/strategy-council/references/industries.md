@@ -5,7 +5,7 @@ Use the notebook for the owner's field during diagnosis (method phase 2), when s
 ## Food and light manufacturing (bakery, confectionery, packaged food, small plants)
 
 - **Owner data.** Output per month and capacity per shift; gross margin per main product; raw materials as a share of sales (flour, sugar, oil, packaging, eggs, dairy); energy cost per kilogram; waste and returns rate; payroll and headcount; receivable days from supermarkets and distributors; top three customers' share of sales; licences (health, standard mark, industrial park).
-- **Common mistakes.** Treating revenue as profit; ignoring shelf life and the cold chain when planning distant sales; underpricing because input prices are read from old lists; assuming capacity is free when overtime, shifts and power cuts limit it; ignoring returns from retailers.
+- **Common mistakes.** Ignoring that long receivable terms lose real value every month under high inflation; treating revenue as profit; ignoring shelf life and the cold chain when planning distant sales; underpricing because input prices are read from old lists; assuming capacity is free when overtime, shifts and power cuts limit it; ignoring returns from retailers.
 - **Iran specifics.** Subsidised versus free-market input prices and quota allocation; winter gas and summer electricity cuts for industry; mandated price lists for some goods; wage decree every Farvardin; payment delays from chain stores; export repatriation rules and customs codes.
 - **Practitioner questions.** What margin do comparable plants make on this product now? Which inputs are short this season? How long do chain stores take to pay? What is the realistic shelf life for this route?
 

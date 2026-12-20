@@ -80,6 +80,7 @@ Give the model owner the agreed inputs and have them compute through the council
 - the value of each option in money per year and over the horizon, in nominal and real terms with one stated inflation rate used everywhere;
 - the dated cash path of each option against the owner's floor;
 - a sanity check: every figure compared with the size of the business or household it belongs to.
+- the inflation cost of time: in a high-inflation economy, every receivable, payment delay, instalment or stock held loses real value each month (for example 75 days of receivables at 90 % annual inflation lose about 12 % of their real value). Price it for every option and for the business as it runs today.
 
 When the owner's numbers are incomplete, do not skip the model: build it on stated assumptions taken from the industry notebook and the ledger (for example net margin, fixed costs, operating cash flow), label them as assumptions, and show which conclusion would change if they are wrong. A cash replay that sets operating income to zero is not a model of the business.
 
@@ -113,4 +114,4 @@ Write the answer in the owner's language, answer first:
 9. **Dissent and changes.** What changed from the day-one answer and the objections that remain.
 10. **Method note.** Analysts and rounds, searches, calculators, the coverage result, and that analysts sharing one model are one source family.
 
-Replace the owner, sector and date in the draft. Where the advice would still read the same, it is generic: make it specific or cut it.
+Write for the owner, not for the team: no internal labels (gate, ledger, ready=false, tool names, analyst letters) outside the method note, which stays at the end and under eight short lines. Every figure in the reasoning carries its date and source in plain words. Replace the owner, sector and date in the draft. Where the advice would still read the same, it is generic: make it specific or cut it.
