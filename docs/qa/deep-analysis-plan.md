@@ -138,3 +138,73 @@ Work in this order. Each step has a deliverable and a check. Do not start a step
 - Live intraday feeds are limited to what free sources publish.
 - Medical and legal output supports a professional; it does not replace one.
 - A deep run costs 45–90 minutes and a large share of the Claude Code allowance.
+
+## Revision 2 (2026-12-20): the investigation engine
+
+The owner rejected the plan above as not deep enough, and was right. A lens library and more tools are static aids. They do not make the council understand by itself where to go, how to staff and supervise the work, or when it is not finished. Token cost is accepted. One model family is accepted. Hidden variables are to be inferred from their footprints (order placement, parallel and related markets), not written off. This revision supersedes steps 2 and 5–7 above and reorders the rest.
+
+### Why the council collapses (the real causes)
+
+| # | Cause |
+|---|---|
+| F1 | The chair plans once, from its prior picture of a reasonable answer, and stops when the answer is plausible. Nothing represents what has not been examined yet |
+| F2 | The problem has no persistent structure outside the chair's context. Questions, findings and gaps live in one agent's memory and are compressed away |
+| F3 | Discovery of unknown angles is left to chance. There is no procedure that generates them |
+| F4 | Depth is one level. Analysts cannot break their question down or staff it |
+| F5 | Nobody supervises analysts. Every return is accepted; nothing is sent back for rework |
+| F6 | Analysts never see each other's work. There is no deliberation, only a challenger at the end |
+| F7 | There is no stop rule. The run ends when the chair feels done |
+| F8 | The loop is held by the chair's disposition, not by code |
+| F9 | Analysts get a job title, not a practitioner's way of working that angle |
+| F10 | Hermes is run in its flattest mode. `max_spawn_depth: 1` and `orchestrator_enabled: false` forbid sub-teams. The chat path joins delegation inline, which strips `continue`, `steer` and `list` (resuming, correcting and reading a child). The kanban board with review and request-changes is unused. `output_schema` validation is unused |
+
+### Design
+
+**A · Investigation board.** A persistent map outside every agent: question → lens → sub-question → check (a leaf is one data pull or one calculation). Each node carries why it matters, status, owner, findings, confidence, evidence tier, links (supports, contradicts, depends on) and open issues. Every agent reads and writes it. The run cannot end while a decisive node is open.
+
+**B · Expansion operators.** Field-free procedures, run by scout agents at the root and again inside each decisive lens. They are how the council finds angles nobody named:
+
+1. Practitioner method: research how the best professionals in this field work such a problem.
+2. Actors: everyone who acts, decides, holds, gains, loses or regulates, including hidden ones.
+3. Mechanism: the causal chain upstream and downstream, and feedback loops.
+4. Adjacency: parallel venues, substitutes, complements, derivatives and linked systems (parallel markets; other organ systems; related statutes and forums).
+5. Unobservable to footprint: for each important thing that cannot be seen directly, list the traces it leaves and triangulate (hidden money through order placement, options, related markets and premiums; a disease process through markers and imaging; a counterparty's intent through filings and behaviour).
+6. Time: history and analogues, current state, scheduled events, horizons.
+7. Information environment: narratives, who says what and why, whether news agrees with data.
+8. Strategy: the game among the actors.
+9. Rules and constraints: law, regulation, physical or biological limits, cost and access.
+10. Disagreement: where experts differ, and the contrarian case.
+11. Surprise: any finding that contradicts an expectation or another finding opens new nodes.
+12. Negative space: an independent auditor reads the map and names what a top specialist would say is missing.
+
+**C · Recursive staffing.** The chair becomes research director and owns the map and the cross-lens work. Each lens has a lead who breaks it down, staffs leaf workers, reviews them and writes the lens verdict. Uses Hermes orchestrator children (`max_spawn_depth` 2 or 3).
+
+**D · Supervision.** Every return is reviewed against a rubric: did it answer its question, use primary data, compute rather than copy, reach the needed depth, stay consistent, and say what is missing. Outcome: accept or request changes, at most two reworks, sent to the same agent with its context (Hermes `continue`). Decisive lenses get two independent analysts; disagreement between them is a finding. Key claims are re-derived by spot check.
+
+**E · Deliberation.** Rounds over the board: independent verdicts; each lead reads the others and states what changes for it and what it disputes; contradictions are paired into cross-examinations judged by a reviewer; an integrator builds the causal and consistency picture, including whether indices, positions and news agree or whether the picture is being staged; a game-theory pass; a red team.
+
+**F · Stop rule and depth allocation.** Stop only when every operator has run at the root and on decisive lenses, the last expansion and audit pass added no decision-relevant node (saturation), every decisive node is answered or declared unreachable with a reason, contradictions are resolved or explicitly open, or the budget tier is spent. Breadth first across all lenses, then depth where the decision is most sensitive and uncertain.
+
+**G · Loop in code.** Plan, expand, dispatch, supervise, integrate, audit, repeat. The engine decides what is next and when to stop; agents supply judgement at each node. A deep run is a job with a live board in the interface, not one chat turn.
+
+**H · Practitioner briefs.** For each lens the scout writes how an expert works it: order of checks, traps, what good output looks like. The brief plus an enforced output schema go to the analyst.
+
+**I · Data and computation follow the lenses.** Each lens states the data and calculations it needs. Small generic tools are added where several fields need them: series, tables, PDF, statistics, analogue search. Evidence tiers stay as in step 3 above.
+
+### Revised order of work
+
+| Step | Work | Acceptance |
+|---|---|---|
+| 0 | Spike on Hermes: depth-2 orchestrators through the shim, `continue` and `list` outside inline mode, kanban, `output_schema`. Choose the driver for the board and loop | Each capability shown working or ruled out, in writing |
+| 1 | Benchmarks and behavioural metrics: four cases plus one unseen field; lens coverage against expert checklists, unprompted lenses found, depth reached, reworks, contradictions surfaced, silent drops | Baseline recorded |
+| 2 | Investigation board and the rule that a run cannot end with open decisive nodes | Board survives a full run; gate test |
+| 3 | Expansion operators as scouts, negative-space auditor, map shown to the owner in stage 1; depth tier taken from the request | With no hints, the gold map contains parallel and related markets, footprints of hidden money, positioning by size and side, the indices-politics-news loop and game theory; medical and legal maps reach 90 % of the expert checklists |
+| 4 | Recursive staffing with lens leads, practitioner briefs and output schemas | A lens lead staffs and reviews its own workers |
+| 5 | Supervision: rubric, rework on the same agent, duplicate analysts on decisive lenses, spot re-derivation | At least one rework and one duplicate disagreement handled in a run |
+| 6 | Deliberation rounds, cross-examination, integrator, game-theory pass, red team | Contradiction list with outcomes in the answer |
+| 7 | Stop rule, saturation counter, depth allocation, budget tiers | Run ends by saturation, not by the chair |
+| 8 | Data and computation tools named by the lenses; evidence tiers | Decisive figures primary or computed |
+| 9 | Answer: lens scorecard, contradictions, unknowns, plan; no reframing of the owner's goal; field safety lines | Blind judge above current council on every case |
+| 10 | Deep run as a job with live board in the interface; throughput | Owner can watch the map fill |
+| 11 | Learning: keep maps as templates, score forecasts, calibrate lens weights | A later run starts from a saved map |
+| 12 | Re-verification on all benchmarks including the unseen field | Targets in step 12 above, plus the unseen field passing without any field-specific preparation |
