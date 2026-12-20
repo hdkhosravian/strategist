@@ -342,3 +342,7 @@ Generalization check (career and family relocation, Tehran remote job versus a B
 ## Strategy-quality critique (2026-12-20)
 
 A hostile review of the bakery run against the practice of leading strategy teams found 23 thinking defects and 20 technical defects. The full register, evidence, fixes and the agreed order of work live in [strategy-quality.md](strategy-quality.md). Track progress there.
+
+## Deep multi-lens analysis (2026-12-20)
+
+Naive gold, medical and legal prompts showed the council stays shallow when a question needs many expert angles. Tests, 18 root causes and a 13-step plan are in [deep-analysis-plan.md](deep-analysis-plan.md). Not implemented yet.
