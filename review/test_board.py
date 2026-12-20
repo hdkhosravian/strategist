@@ -290,7 +290,16 @@ class BoardServerTests(unittest.TestCase):
             listed = mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
                                        tools=board_mcp.TOOLS, required=board_mcp.REQUIRED, server="council-board")
             names = {t["name"] for t in listed["result"]["tools"]}
-            self.assertEqual(names, set(board_mcp.SPECS))
+            self.assertEqual(names, set(board_mcp.SPECS) | {"engine_start", "engine_wait"})
+            with self.assertRaises(ValueError):
+                board_mcp.engine_start({"question": "hi"})
+            with self.assertRaises(ValueError):
+                board_mcp.engine_wait({"job_id": "../../etc"})
+            runs = Path(tmp) / "runs"
+            runs.mkdir(exist_ok=True)
+            (runs / "job-abc123.engine.json").write_text(json.dumps({"phase": "researching", "round": 2}))
+            waited = board_mcp.engine_wait({"job_id": "job-abc123", "seconds": 1})
+            self.assertEqual((waited["phase"], waited["round"]), ("researching", 2))
             call = lambda name, args: mcp_server.handle(
                 {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": name, "arguments": args}},
                 tools=board_mcp.TOOLS, required=board_mcp.REQUIRED)["result"]

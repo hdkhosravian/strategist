@@ -105,7 +105,7 @@ def _db_path():
 def connect(path=None):
     path = Path(path or _db_path())
     path.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(path, timeout=10)
+    db = sqlite3.connect(path, timeout=30)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA journal_mode=WAL")
     db.executescript(SCHEMA)
@@ -973,7 +973,7 @@ def _publish(db, run_id):
                  blocked=[r["host"] for r in db.execute("SELECT DISTINCT host FROM attempts WHERE run=? AND "
                                                          "outcome='blocked' AND host!=''", (run_id,))])
     for name, text in ((f"{run_id}.json", json.dumps(state, ensure_ascii=False)), (f"{run_id}.md", _markdown(db, run))):
-        temp = folder / (name + ".tmp")
+        temp = folder / f"{name}.{uuid.uuid4().hex[:8]}.tmp"   # unique: several threads publish at once
         temp.write_text(text, encoding="utf-8")
         temp.replace(folder / name)
 

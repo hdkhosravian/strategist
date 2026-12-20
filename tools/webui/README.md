@@ -63,3 +63,7 @@ SHIM_FORCE_MODEL=sonnet SHIM_EFFORT=medium SHIM_DUMP_DIR=/path/to/dumps tools/we
 ```
 
 `SHIM_FORCE_MODEL` replaces every requested model (haiku drops tool calls in multi-step work; sonnet at medium effort is the cheapest that follows the protocol), `SHIM_EFFORT` sets the CLI effort, and `SHIM_DUMP_DIR` keeps one owner-only file per model call (prompt, offered tools, reply) for auditing how each agent reasoned. `python3 tools/eval/board_metrics.py RUN_ID --case war --answer answer.md` reports board behaviour and a blind checklist coverage score against `tools/eval/benchmarks.json`.
+
+### Engine, browser and forecast log
+
+For deep questions the chair starts the engine (`engine_start`, then `engine_wait`): the investigation loop runs in code on the board and calls the model only for small checked steps, so it keeps working with weaker models. The engine writes progress to `~/.hermes-strategist/board/runs/<job>.engine.json` and the answer to `<run>.answer.md`. Files you drop in `~/.hermes-strategist/inbox/<run_id>/` are read in the next round. Script-rendered pages are read through your installed browser, headless, with an empty temporary profile; every connection goes through a loopback proxy that refuses private addresses, and a captcha or login is treated as a block. The council's forecasts are logged on the board and scored with `board_score_forecast`; `board_calibration` shows the track record.

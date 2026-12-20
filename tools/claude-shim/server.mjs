@@ -298,6 +298,17 @@ const nudged = new Map();
 export function missingPhases(messages = [], reply, names = []) {
   if ((reply.tool_calls ?? []).length || !names.includes("delegate_task")) return [];
   const uses = toolUses(messages);
+  if (uses.some((u) => u.name.endsWith("engine_start"))) {
+    // An engine job is running: the chair may only answer once engine_wait reports phase done.
+    const results = messages.filter((m) => m.role === "tool").map((m) => text(m.content));
+    const done = results.some((r) => /"phase"\s*:\s*"done"/.test(r));
+    if (done) return [];
+    const key = `${runKey(messages)}#engine`;
+    const count = nudged.get(key) ?? 0;
+    if (count >= 40) return [];
+    nudged.set(key, count + 1);
+    return ["the engine job's result: call engine_wait with the job_id again (up to 280 seconds per call) until phase is done, then answer from its result"];
+  }
   const deep = uses.some((u) => u.name.endsWith("board_start"));
   if (!deep && uses.filter((u) => u.name === "delegate_task").length < 2) return [];
   const missing = deep ? [...boardGaps(messages), ...phaseGaps(uses).filter((g) => !g.startsWith("the coverage gate") && !g.startsWith("a final coverage"))] : phaseGaps(uses);

@@ -2,6 +2,10 @@
 
 Use this when the question is deep: a forecast, a diagnosis, a dispute, a market or political judgement, anything the owner asks to examine "deeply" or "from every angle", or anything with many interacting factors. The size of the owner's stake does not decide depth; the question does. You are the research director. You own the board, the map of angles and the cross-angle judgement. Analysts and lens leads do the research. The board (`board_*` tools from the council-board server, reached through `tool_search` and `tool_call`) holds every need, route, attempt, piece of evidence and verdict, and enforces the rules. Never keep the investigation only in your own context.
 
+## Use the engine for deep runs
+
+For the deep tier, start the engine with `engine_start` (question, tier, minutes, and in `context` the owner's answers and your stated assumptions), then call `engine_wait` with the job id until its phase is `done`. The engine runs this whole cycle in code on the same board: sharpening, every expansion operator, lens teams, route plans, fetching with the escalation ladder, evidence extraction with every quote checked on its page, supervision and rework, second opinions with structured verdicts, cross-examination, lead promotion, actor desks, backcasting, the hypotheses matrix, the lens scorecard, red team with new searches, forecast aggregation and logging, and an answer that keeps every lens. It is built so a weaker model can drive it. Present its answer to the owner in their language; you may tighten the prose but keep every lens, number, source and gap. Run the manual cycle below only if the engine cannot start.
+
 ## Tiers
 
 | Tier | Use for | Board tier | Analysts | Rounds |

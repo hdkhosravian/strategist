@@ -240,3 +240,14 @@ test("fetches aimed at hosts the board knows to block are caught before they run
   assert.match(vetoPrompt(["https://www.reuters.com/x"]), /archived copy/);
   assert.deepEqual(blockedTargets(reply, [{ role: "user", content: "no board" }], dir), []);
 });
+
+test("the chair waits for an engine job before answering", async () => {
+  const { missingPhases } = await import("./server.mjs");
+  const start = { role: "assistant", content: "", tool_calls: [{ id: "e", type: "function", function: { name: "tool_call", arguments: JSON.stringify({ calls: [{ name: "mcp__council_board__engine_start", arguments: {} }] }) } }] };
+  const running = { role: "tool", tool_call_id: "w", content: '{"phase": "researching", "round": 1}' };
+  const done = { role: "tool", tool_call_id: "w2", content: '{"phase": "done", "answer": "..."}' };
+  const names = ["delegate_task", "tool_call"];
+  const final = { content: "answer", tool_calls: [] };
+  assert.match(missingPhases([{ role: "user", content: "engine q" }, start, running], final, names)[0], /engine_wait/);
+  assert.deepEqual(missingPhases([{ role: "user", content: "engine q2" }, start, running, done], final, names), []);
+});

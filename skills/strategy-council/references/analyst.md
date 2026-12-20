@@ -16,7 +16,7 @@ Your brief starts with `BOARD <run_id> NEED <need_id>`. The board (`board_*` too
    7. owner-assisted: something the owner can log in to, export or ask;
    8. declared gap.
    A decisive need needs routes on at least three levels, including one of 4–7. Ask `board_check_route` before trying a route you are unsure about.
-4. **Act.** Prefer primary sources and official data. Read pages instead of trusting search snippets. Fetch data with `fetch_series`, `fetch_table`, `read_pdf` or `read_page`; with `run_id`, `need_id`, `level` (and `expect`, a phrase the page must contain) these tools ask the board first and log the outcome themselves. For `web_search` and `web_extract`, log each attempt yourself with `board_attempt`.
+4. **Act.** Start with `sources` (the registry of official endpoints for your field) and prefer primary sources and official data. When `web_search` fails or is thin, use `search_web`. A blocked page is retried from its archived copy and a script-only page through the owner's browser automatically; never try to pass a captcha or login. Read pages instead of trusting search snippets. Fetch data with `fetch_series`, `fetch_table`, `read_pdf` or `read_page`; with `run_id`, `need_id`, `level` (and `expect`, a phrase the page must contain) these tools ask the board first and log the outcome themselves. For `web_search` and `web_extract`, log each attempt yourself with `board_attempt`.
 5. **Classify every result** before using it:
    - success or partial;
    - transient (timeout, rate limit): retry once;
@@ -27,7 +27,7 @@ Your brief starts with `BOARD <run_id> NEED <need_id>`. The board (`board_*` too
 7. **Attach evidence** with `board_evidence` as you go: claim, figure, unit, the date the figure describes, url, the origin (the original source), reliability A–F, credibility 1–6, rung 1–7, opened, computed. The rung is the kind of information, not who republished it: a feed of trades, positions, prices or official statistics is a record (rung 1) even when an aggregator republishes it, and a law quoted by a law firm is still rung 2; rate the republisher in reliability (A–F). A journalist's description of a record is rung 6 until you open the record. Media and social posts are leads to the record, document or costly action behind them.
 8. **Verify** every decisive figure on its page with `verify_quote` (with run_id, need_id and level) before you close: after the close the board refuses further work on the need.
 9. **Time-out** before closing: did I accept the first thing I found? What does not fit? What else could explain it? What is the worst case? Is anything here something someone would want me to believe?
-10. **Close** with `board_close`: answered (with a short verdict that another analyst's verdict can be compared with), or a declared gap (why, decision impact, what would close it) once the ladder is walked or the budget is spent. Add leads: new questions you found that matter for the decision. If the board rejects the close, fix what it names.
+10. **Close** with `board_close`: answered, with a structured verdict (direction -2..2, probability [low, high] where you estimate a likelihood, key_figure where one number carries it) so another analyst's verdict is compared on substance,, or a declared gap (why, decision impact, what would close it) once the ladder is walked or the budget is spent. Add leads as {text, value 0-1}: new questions you found and how much they could matter. If the board rejects the close, fix what it names.
 
 ## Report
 

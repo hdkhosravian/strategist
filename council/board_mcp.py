@@ -3,6 +3,9 @@
 Every agent in a deep run shares one board through these tools. The rules (escalation ladder, no repeated
 routes, circuit breakers, budgets, evidence strength, stop rule) are enforced by the board, not by prompts.
 """
+import json
+from pathlib import Path
+
 from . import board, mcp_server
 
 RUN = "run_id (from board_start)"
@@ -119,6 +122,80 @@ SPECS = {
 }
 TOOLS = {name: (_tool(action), text) for name, (action, _, text) in SPECS.items()}
 REQUIRED = {name: fields for name, (_, fields, _) in SPECS.items()}
+
+
+def engine_start(request):
+    """Start the deep-investigation engine as a background job and return its job id at once."""
+    import subprocess, sys, uuid
+    question = request.get("question")
+    if not isinstance(question, str) or not 5 <= len(question) <= 4000:
+        raise ValueError("question must be 5 to 4000 characters")
+    tier = request.get("tier", "deep")
+    if tier not in board.TIERS:
+        raise ValueError("tier must be quick, standard or deep")
+    minutes = request.get("minutes", 70)
+    if type(minutes) is not int or not 5 <= minutes <= 600:
+        raise ValueError("minutes must be a whole number from 5 to 600")
+    context = request.get("context", "")
+    if not isinstance(context, str) or len(context) > 8000:
+        raise ValueError("context must be text of at most 8000 characters (owner answers, assumptions)")
+    job = "job-" + uuid.uuid4().hex[:10]
+    runs = board._db_path().parent / "runs"
+    runs.mkdir(parents=True, exist_ok=True)
+    (runs / f"{job}.engine.json").write_text('{"phase": "starting"}', encoding="utf-8")
+    log = open(runs / f"{job}.engine.log", "ab")
+    subprocess.Popen([sys.executable, "-B", "-m", "council.engine", question, "--tier", tier, "--minutes", str(minutes),
+                      "--context", context, "--job", job], stdout=log, stderr=log, stdin=subprocess.DEVNULL,
+                     start_new_session=True)
+    return dict(job_id=job, next="Call engine_wait with this job_id until phase is done; the board's live progress "
+                                 "is visible in the chat meanwhile.")
+
+
+def engine_wait(request):
+    """Wait up to `seconds` for a job, then report its progress, and the answer when it is done."""
+    import time
+    job = request.get("job_id")
+    if not isinstance(job, str) or not job.startswith("job-") or not job[4:].isalnum():
+        raise ValueError("job_id must come from engine_start")
+    seconds = request.get("seconds", 240)
+    if type(seconds) is not int or not 1 <= seconds <= 280:
+        raise ValueError("seconds must be a whole number from 1 to 280")
+    path = board._db_path().parent / "runs" / f"{job}.engine.json"
+    deadline = time.time() + seconds
+    state = {}
+    while True:
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            state = {"phase": "unknown"}
+        if state.get("phase") == "done" or time.time() >= deadline:
+            break
+        time.sleep(5)
+    out = dict(job_id=job, **{k: state.get(k) for k in ("phase", "round", "run_id", "resolution", "needs",
+                                                         "needs_done", "model_calls", "escalations", "errors")})
+    if state.get("run_id"):
+        try:
+            status = board.handle("status", {"run_id": state["run_id"]})
+            out["board"] = dict(needs=status["needs"], can_stop=status["can_stop"], blockers=status["stop_blockers"][:6],
+                                attempts=status["attempts_used"], blocked_hosts=status["blocked_hosts"][:10])
+        except ValueError:
+            pass
+    if state.get("phase") == "done" and state.get("answer_path"):
+        try:
+            out["answer"] = Path(state["answer_path"]).read_text(encoding="utf-8")[:40000]
+        except OSError:
+            out["answer"] = None
+    return out
+
+
+TOOLS["engine_start"] = (engine_start, "Run a deep investigation with the engine (the loop runs in code; the model "
+                         "fills small checked steps, robust even for weaker models). Fields: question, optional tier "
+                         "(default deep), minutes (default 70), context (owner answers and stated assumptions). Returns "
+                         "job_id immediately.")
+TOOLS["engine_wait"] = (engine_wait, "Wait for an engine job (job_id, optional seconds up to 280) and get its progress; "
+                        "when phase is done the result carries the answer. Call repeatedly until done.")
+REQUIRED["engine_start"] = ["question"]
+REQUIRED["engine_wait"] = ["job_id"]
 
 if __name__ == "__main__":
     mcp_server.main(tools=TOOLS, required=REQUIRED, server="council-board")

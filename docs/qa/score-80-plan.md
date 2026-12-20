@@ -119,3 +119,38 @@ Each step ends with a measured gate on the benchmarks. No step starts before the
 1. Standing consent to log forecasts automatically in the private journal (needed for criterion 7).
 2. Whether to add any paid key (one news API, one market-data API). Not required to start; it decides how far criterion 3 can go.
 3. Enabling the browser toolset for analysts (a real browser on this machine, stopping at any captcha or login).
+
+## Implementation status (2026-12-20, code only, no live run yet)
+
+Owner decisions: forecasts are logged automatically (board forecast log with Brier scoring; the protected journal is untouched); no paid keys, free alternatives only; the owner's installed browser may be used headless, with any captcha or login treated as a block.
+
+| Defect | Fix in code | Verified by |
+|---|---|---|
+| D1 thin expansion | `council/engine.py`: one call per operator with a minimum, pooled proposals ranked by value of information, lens tree, expansion inside every lens | engine run test (deep run, 30+ needs, lens passes) |
+| D2 untouched needs | board stop rule (every need closed or dropped) and the engine's `tidy` loop | board and engine tests |
+| D3 throughput | shim 12 parallel calls, Hermes 10 children, engine worker pool, trimmed transcripts | shim tests |
+| D4 chair bottleneck | the loop runs in code; the chair calls `engine_start` and `engine_wait` and presents the answer; the shim holds the answer until the job is done | engine and shim tests |
+| D5 no lens leads | engine creates lenses, expands and closes each | engine test |
+| D6 trivial contradictions | structured verdicts (direction, probability band, key figure); contradiction only on a real difference | board tests |
+| D7 chair settles contradictions alone | engine cross-examination per contradiction, recorded as an analysis | engine test |
+| D8 leads all dismissed | leads carry a value; the engine promotes those above 0.6 | board and engine tests |
+| D9 huge transcripts | shim trims older tool results in board runs; the engine sends one document per extraction call | shim tests |
+| D10 search-heavy | source registry (`council/sources.json`) given to every plan; computed series evidence | engine test |
+| D11 token scout | sharpening as its own strong call; operators as separate calls | engine test |
+| D12 missing desks, backcast, integrator, deception | engine steps: actor desks (traces become footprint needs), backcast (indicators become needs), integrator with staging check | engine test |
+| D13 reviewer without evidence | red team issues searches, the engine fetches and extracts, then rules | engine test |
+| D14 no knowledge of primary data | registry of tested free endpoints per field; `sources` tool | web tests |
+| D15 blocked primaries | automatic archived-copy fallback (Wayback availability); feeds in the registry | web tests |
+| D16 script-rendered pages | automatic fallback to the owner's browser, headless, empty profile, every connection through a private-refusing proxy | web tests, live smoke check on example.com |
+| D17 attempts on blocked hosts | shim sends back fetches aimed at hosts the board knows to block | shim tests |
+| D18 owner material unused | owner inbox (`~/.hermes-strategist/inbox/<run>`) read every round; gaps write owner requests | engine code |
+| D19 paid data | owner declined; free routes only | — |
+| D20 single-judgement probabilities | aggregation in code: median of independent estimates, anchors weighted, interquartile range, red-team shift | engine test (0.27 from 0.25 median and +0.02 shift) |
+| D21 no track record | forecast log, `board_score_forecast`, `board_calibration`, due forecasts shown at each start | board tests |
+| D22 judged ACH and scorecard inputs | built from evidence rows (rung and reliability weights) and structured verdicts | engine test |
+| D23 findings missing from the answer | answer written from a tagged skeleton; missing lens sections are restored by code | engine test |
+| D24 reproducibility | lens library per field seeds expansion; reproducibility criterion in `tools/eval/score.py` | board and score tests |
+| Weak models | every engine step schema-checked, retried, escalated cheap → mid → strong; unquoted claims discarded | model test |
+| Scoring | `tools/eval/score.py` computes the twelve criteria | score test |
+
+Not yet done: the live runs of steps 11 and 12 (weak-model run and full benchmark scoring). They wait for the owner's go-ahead.

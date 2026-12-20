@@ -1,0 +1,201 @@
+"""Engine: a whole deep run with a fake model and fake pages must end on the board's own stop rule."""
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+from council import board, engine, web_mcp
+
+QUOTE = "Official data show 107,000 contracts net long in December 2026."
+PAGE = ("Exchange report. " + QUOTE + " Analysts expect volatility to stay high. ") * 6
+TIMEOUT = dict(first_idea_accepted="no", what_does_not_fit="volume fell", alternatives="short covering",
+               worst_case="data stale")
+
+
+class FakeModel:
+    """Canned replies per step; every reply is validated against the engine's own schema."""
+
+    def __init__(self):
+        self.calls, self.escalations, self.counter, self.lock = 0, 0, 0, threading.Lock()
+
+    def ask(self, tier, task, schema, context=""):
+        with self.lock:
+            self.calls += 1
+            self.counter += 1
+            n = self.counter
+        reply = self.reply(schema, task, n)
+        problems = engine.check(schema, reply)
+        assert not problems, (schema, problems)
+        return reply
+
+    def reply(self, schema, task, n):
+        if schema is engine.SHARPEN:
+            return dict(resolution="Acknowledged strike before 2027-03-31", horizon_end="2027-03-31", field="geopolitics",
+                        is_forecast=True, hypotheses=["war", "coercion", "deal"], terms_en=["iran strike"], terms_fa=["حمله"])
+        if schema is engine.NEEDS:
+            operator = task.split("'")[1] if "'" in task else f"lens{n}"
+            if "Inside the lens" in task:
+                return dict(needs=[], considered=["covered by posture need", "covered by diplomacy need",
+                                                  "covered by market need"])
+            if operator in ("surprise", "negative_space"):
+                return dict(needs=[], considered=["no surprise beyond the contradictions examined",
+                                                  "map covers actors, markets and indicators",
+                                                  "hidden side covered by footprint needs"])
+            lens = ["Actors", "Markets", "Military"][hash(operator) % 3]
+            return dict(needs=[dict(lens=lens, title=f"{operator} need {i}", question=f"What about {operator} {i}?",
+                                    serves="the forecast", changes_if="a reversal", decisive=i == 0, value=0.8,
+                                    uncertainty=0.6) for i in range(3)],
+                        considered=["checked x thoroughly", "checked y thoroughly", "checked z thoroughly"])
+        if schema is engine.PLAN:
+            return dict(expectation="about 100k contracts", queries=["iran strike data"],
+                        routes=[dict(level=1, signature="data.example.org", description="primary",
+                                     url="https://data.example.org/report"),
+                                dict(level=2, signature="mirror.example.org", description="equivalent"),
+                                dict(level=4, signature="method:practitioners", description="method"),
+                                dict(level=6, signature="method:estimate", description="estimate")])
+        if schema is engine.EXTRACT:
+            return dict(rows=[dict(claim="Net long 107,000 contracts", quote=QUOTE, origin="Exchange", rung=1,
+                                   reliability="A", credibility="1", figure="107,000",
+                                   hypothesis_scores={"war": "C", "coercion": "CC", "deal": "I"}),
+                              dict(claim="Invented claim", quote="This sentence is not on the page at all.",
+                                   origin="Nobody", rung=1, reliability="A", credibility="1")])
+        if schema is engine.VERDICT:
+            return dict(status="answered", answer="Positioning is long but stable.", verdict="stable long",
+                        direction=1, confidence="moderate", probability=[0.2, 0.3], key_figure=107000.0,
+                        timeout=TIMEOUT, leads=[dict(text=f"follow-up lead {n}", value=0.3)])
+        if schema is engine.EXAMINE:
+            return dict(outcome="resolved", resolution="same reading")
+        if schema is engine.DESK:
+            return dict(actor="X", wants="w", fears="f", can_do="c", constraints="k", beliefs_about_others="b",
+                        would_hide="h", traces_of_hidden=[f"trace {n}"], likely_moves=["m"])
+        if schema is engine.BACKCAST:
+            return dict(preconditions=[dict(step="s", observable=f"tanker surge {n}", lead_time="weeks",
+                                            cost_to_fake="high")])
+        if schema is engine.INTEGRATE:
+            return dict(causal_chain="c", agreement="lenses agree", staging_check="no staging seen", non_obvious=["n"])
+        if schema is engine.REDTEAM:
+            return dict(pre_mortem=["a", "b", "c"], weakest_assumption="posture stays", searches=["counter evidence"],
+                        bold_case="sudden strike")
+        if schema is engine.REDVERDICT:
+            return dict(verdict="survives", probability_shift=0.02, survives=True)
+        if schema is engine.ESTIMATE:
+            return dict(low=0.1, high=0.3, basis="base rate")
+        if schema is engine.ANSWER:
+            return dict(text="Answer. " + " ".join(f"[L{i}] section" for i in range(1, 3)))
+        raise AssertionError(f"unexpected schema {schema}")
+
+
+class EngineRunTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "board" / "board.sqlite3"
+        self.env = mock.patch.dict(os.environ, {"COUNCIL_BOARD_DB": str(self.db)})
+        self.env.start()
+        self.patches = [
+            mock.patch.object(web_mcp, "fetch", return_value=("https://data.example.org/report", 200, PAGE)),
+            mock.patch.object(web_mcp, "search_web", side_effect=lambda r: dict(
+                engine="fake", results=[dict(title="t", url=f"https://news{abs(hash(r['query'])) % 97}.example.org/a",
+                                             snippet="s")])),
+            mock.patch.object(web_mcp, "chrome", return_value=None),
+            mock.patch.object(web_mcp, "wayback_url", return_value=None),
+        ]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def test_deep_run_ends_on_the_board_stop_rule(self):
+        model = FakeModel()
+        eng = engine.Engine(model=model, state_dir=Path(self.tmp.name) / "runs", job_id="job-test000001")
+        answer = eng.run("Will there be a war between Iran and the US?", tier="deep", minutes=60)
+        state = board.handle("status", {"run_id": eng.run_id})
+        self.assertTrue(state["can_stop"], state["stop_blockers"])
+        self.assertEqual(state["open_decisive"], [])
+        db = board.connect()
+        kinds = {r[0] for r in db.execute("SELECT DISTINCT kind FROM analyses WHERE run=?", (eng.run_id,))}
+        finished = db.execute("SELECT status FROM runs WHERE id=?", (eng.run_id,)).fetchone()[0]
+        claims = [r[0] for r in db.execute("SELECT claim FROM evidence WHERE run=?", (eng.run_id,))]
+        lenses = db.execute("SELECT COUNT(*) FROM needs WHERE run=? AND kind='lens'", (eng.run_id,)).fetchone()[0]
+        forecasts = db.execute("SELECT probability FROM forecasts WHERE run=?", (eng.run_id,)).fetchall()
+        db.close()
+        self.assertEqual(finished, "finished")
+        self.assertGreaterEqual(lenses, 3)
+        self.assertNotIn("Invented claim", claims)                 # an unquoted claim never reaches the board
+        self.assertIn("Net long 107,000 contracts", claims)
+        for kind in ("scout", "actor_desk", "backcast", "hypotheses", "scorecard", "integrator", "red_team",
+                     "forecast_inputs"):
+            self.assertIn(kind, kinds)
+        self.assertEqual(len(forecasts), 1)
+        self.assertAlmostEqual(forecasts[0][0], 0.27, places=2)    # median 0.25 plus the red-team shift
+        self.assertNotIn("[L1]", answer)
+        progress = json.loads((Path(self.tmp.name) / "runs" / "job-test000001.engine.json").read_text())
+        self.assertEqual(progress["phase"], "done")
+        self.assertEqual(progress["run_id"], eng.run_id)
+        self.assertTrue(board.handle("lens_library", {"field": "geopolitics"})["lenses"])
+
+    def test_missing_lens_sections_are_restored(self):
+        model = FakeModel()
+        eng = engine.Engine(model=model, state_dir=Path(self.tmp.name) / "runs")
+        eng.run_id = "x"
+        eng.language = "en"
+        with mock.patch.object(eng, "b", return_value={"saved": True}):
+            text = eng.write_answer("[L1] LENS A\n[L2] LENS B\n[L3] LENS C", ["[L1]", "[L2]", "[L3]"])
+        self.assertIn("LENS C", text)
+
+
+class ModelTests(unittest.TestCase):
+    def test_invalid_replies_are_retried_then_escalated(self):
+        model = engine.Model(url="http://127.0.0.1:1/none")
+        replies = iter(['not json', '{"answer": 3}', '{"wrong": 1}', '{"answer": "ok"}'])
+        seen = []
+
+        def complete(model_name, system, user):
+            seen.append(model_name)
+            return next(replies)
+        model.complete = complete
+        self.assertEqual(model.ask("cheap", "task", {"answer": "str"}), {"answer": "ok"})
+        self.assertEqual(seen[:3], [engine.TIERS["cheap"]] * 3)
+        self.assertEqual(seen[3], engine.TIERS["mid"])
+        self.assertEqual(model.escalations, 1)
+
+    def test_check_and_parse(self):
+        self.assertEqual(engine.check({"a": "int", "b?": ["str"]}, {"a": 1}), [])
+        self.assertTrue(engine.check({"a": "int"}, {"a": "1"}))
+        self.assertEqual(engine.parse_json('```json\n{"a": 1}\n```'), {"a": 1})
+        self.assertEqual(engine.language_of("جنگ"), "fa")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class ScoreTests(unittest.TestCase):
+    def test_score_combines_measured_criteria(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("score", Path(__file__).resolve().parents[1] / "tools/eval/score.py")
+        score = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(score)
+        self.assertEqual(sum(score.WEIGHTS.values()), 100)
+        self.assertEqual(score.combine({k: 80.0 for k in score.WEIGHTS}), 80.0)
+        partial = {k: 80.0 for k in score.WEIGHTS}
+        partial["reproducibility"] = None
+        self.assertEqual(score.combine(partial), 80.0)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"COUNCIL_BOARD_DB": tmp + "/b.sqlite3"}):
+            run = board.handle("start", dict(question="q", resolution="r", tier="quick"))["run_id"]
+            need = board.handle("add_need", dict(run_id=run, title="t", question="q", serves="s", changes_if="c",
+                                                 decisive=True, value=0.9, uncertainty=0.9))["need_id"]
+            board.handle("evidence", dict(run_id=run, need_id=need, claim="c", origin="o", reliability="A",
+                                          credibility="1", rung=1, opened=True, url="https://x.example.org"))
+            board.handle("evidence", dict(run_id=run, need_id=need, claim="m", origin="m", reliability="C",
+                                          credibility="3", rung=6, opened=False, url="https://m.example.org"))
+            parts = score.board_criteria(run)
+            self.assertEqual(parts["access"], 50.0)
+            self.assertEqual(parts["discipline"], 50.0)
+            self.assertIsNone(parts["reproducibility"])
