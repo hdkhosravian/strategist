@@ -48,7 +48,7 @@ class BoardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.call("start", question="q", resolution="r", tier="extreme")
         started = self.call("start", question="q", resolution="r", tier="deep")
-        self.assertEqual(started["limits"]["need_attempts"], 14)
+        self.assertEqual(started["limits"]["need_attempts"], 16)
         self.assertEqual(len(started["operators"]), 12)
 
     def test_budget_follows_value_of_information(self):
@@ -109,7 +109,7 @@ class BoardTests(unittest.TestCase):
         run, need, budget = self.run_with_need(decisive=False, value=0.1, uncertainty=0.1)
         for i in range(budget):
             self.call("attempt", run_id=run, need_id=need, level=min(i + 1, 7), signature=f"method:try{i}",
-                      outcome="transient")
+                      outcome="silent")
         check = self.call("check_route", run_id=run, need_id=need, level=8, signature="method:last")
         self.assertIn("budget is spent", " ".join(check["refused"]))
 
@@ -175,13 +175,18 @@ class BoardTests(unittest.TestCase):
         self.assertFalse(self.call("rework", run_id=run, need_id=need, reason="again")["reopened"])
 
     def test_stop_rule_saturation_and_forced_stop(self):
-        run, need, _ = self.run_with_need(decisive=False)
+        run, need, _ = self.run_with_need(tier="quick", decisive=False)
         state = self.call("status", run_id=run)
         self.assertFalse(state["can_stop"])
         self.assertTrue(any("root operators" in r for r in state["stop_blockers"]))
-        for op in board.OPERATORS:
-            self.call("pass", run_id=run, kind="expansion", scope="root", operator=op, added_need_ids=[])
-        self.call("pass", run_id=run, kind="audit", scope="root", added_need_ids=[])
+        extra = [self.call("add_need", run_id=run, title=f"Angle {i}", question="q", serves="s", changes_if="c",
+                           decisive=False, value=0.2, uncertainty=0.2)["need_id"] for i in range(2)]
+        considered = ["covered by positioning need", "not relevant to a two-week horizon", "no public data exists"]
+        for i, op in enumerate(board.OPERATORS):
+            added = [need, *extra] if i == 0 else []
+            self.call("pass", run_id=run, kind="expansion", scope="root", operator=op, added_need_ids=added,
+                      considered=considered)
+        self.call("pass", run_id=run, kind="audit", scope="root", added_need_ids=[], considered=considered)
         self.plan(run, need, levels=(1, 2))
         self.call("evidence", run_id=run, need_id=need, claim="c", url="https://www.cftc.gov/x", origin="CFTC",
                   reliability="A", credibility="1", rung=1, opened=True)
@@ -201,6 +206,28 @@ class BoardTests(unittest.TestCase):
         self.assertTrue(self.call("finish", run_id=run, lessons=["cftc.gov works for positioning"])["finished"])
         again = self.call("start", question="Where will gold trade next month?", resolution="r", tier="quick")
         self.assertIn("cftc.gov works for positioning", again["lessons"])
+
+    def test_empty_passes_must_show_work_and_thin_expansion_blocks_stop(self):
+        run, need, _ = self.run_with_need(tier="standard", decisive=False)
+        with self.assertRaises(ValueError):
+            self.call("pass", run_id=run, kind="expansion", scope="root", operator="actors", added_need_ids=[])
+        considered = ["Gulf states covered by the regional need", "Russia has no lever on this market",
+                      "China covered by the central-bank need"]
+        for op in board.OPERATORS:
+            self.call("pass", run_id=run, kind="expansion", scope="root", operator=op, added_need_ids=[],
+                      considered=considered)
+        blockers = self.call("status", run_id=run)["stop_blockers"]
+        self.assertTrue(any("root expansion is thin" in b for b in blockers))
+
+    def test_first_timeout_is_free_but_counts_for_the_run(self):
+        run, need, budget = self.run_with_need()
+        self.call("attempt", run_id=run, need_id=need, level=1, url="https://slow.example.com/a", outcome="transient")
+        state = json.loads((self.path.parent / "runs" / f"{run}.json").read_text())
+        self.assertEqual(state["needs"][need]["used"], 0)
+        self.assertEqual(state["attempts"], 1)
+        self.call("attempt", run_id=run, need_id=need, level=1, url="https://slow.example.com/a", outcome="transient")
+        state = json.loads((self.path.parent / "runs" / f"{run}.json").read_text())
+        self.assertEqual(state["needs"][need]["used"], 1)
 
     def test_deadline_forces_stop_only_with_snapshot(self):
         run, _, _ = self.run_with_need()

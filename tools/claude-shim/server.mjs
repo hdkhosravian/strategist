@@ -93,7 +93,7 @@ export function render({ messages = [], tools = [] }, nonce = randomUUID().repla
 // the shim adds the live budget of that need from the board's status file, and flags a last tool result that
 // looks like a wall, an empty page or a script-only page, so the agent logs it and moves down the ladder
 // instead of retrying or giving up.
-const BLOCK_SIGNS = /captcha|are you a robot|access denied|request blocked|forbidden|unusual traffic|verify you are human|attention required|HTTP 40[13]|HTTP 451|could not be fetched/i;
+const BLOCK_SIGNS = /captcha|are you a robot|access denied|request blocked|forbidden|unusual traffic|verify you are human|attention required|HTTP 40[13]|HTTP 451|could not be fetched|private (or internal )?(network )?address|only public internet addresses/i;
 const SILENT_SIGNS = /enable javascript|javascript is (disabled|required)|sign in to continue|subscribe to (read|continue)|log ?in to (view|continue)/i;
 export function classifyResult(body) {
   const value = String(body ?? "");

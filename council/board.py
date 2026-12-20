@@ -33,7 +33,7 @@ LADDER = {
 OUTCOMES = ("success", "partial", "transient", "blocked", "silent")
 MISSES = ("transient", "blocked", "silent")
 RUNGS = {
-    1: "physical or transactional record (movement, trade, registry entry, measurement)",
+    1: "physical or transactional record (movement, trade, position or price feed, registry entry, official data series, measurement), even when republished",
     2: "binding act or document (law, ruling, budget, order, contract, filing)",
     3: "costly action (spending, deployment, evacuation, position taken)",
     4: "on-record statement by a decision maker",
@@ -48,9 +48,9 @@ OPERATORS = (
     "information_environment", "strategy", "rules_constraints", "disagreement", "surprise", "negative_space",
 )
 TIERS = {   # needs, attempts per need (ceiling), attempts per run, reworks per need, deadline minutes
-    "quick": dict(needs=10, need_attempts=4, run_attempts=40, reworks=1, minutes=20),
-    "standard": dict(needs=30, need_attempts=8, run_attempts=240, reworks=2, minutes=60),
-    "deep": dict(needs=80, need_attempts=14, run_attempts=900, reworks=2, minutes=180),
+    "quick": dict(needs=10, need_attempts=5, run_attempts=50, reworks=1, minutes=20, root_needs=3),
+    "standard": dict(needs=30, need_attempts=10, run_attempts=300, reworks=2, minutes=60, root_needs=8),
+    "deep": dict(needs=80, need_attempts=16, run_attempts=1000, reworks=2, minutes=180, root_needs=15),
 }
 BLOCK_MEMORY_DAYS = 14
 TIMEOUT_FIELDS = ("first_idea_accepted", "what_does_not_fit", "alternatives", "worst_case")
@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS verdicts (id INTEGER PRIMARY KEY, run TEXT, need TEXT
 CREATE TABLE IF NOT EXISTS links (id INTEGER PRIMARY KEY, run TEXT, source TEXT, target TEXT, relation TEXT,
   note TEXT, outcome TEXT, resolution TEXT);
 CREATE TABLE IF NOT EXISTS passes (id INTEGER PRIMARY KEY, run TEXT, kind TEXT, scope TEXT, operator TEXT,
-  added INTEGER, decisive_added INTEGER, at TEXT);
+  added INTEGER, decisive_added INTEGER, at TEXT, considered TEXT);
 CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY, run TEXT, need TEXT, text TEXT, used INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS snapshots (id INTEGER PRIMARY KEY, run TEXT, answer TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS hosts (host TEXT PRIMARY KEY, blocks INTEGER DEFAULT 0, successes INTEGER DEFAULT 0,
@@ -350,7 +350,9 @@ def attempt(db, request):
                (run["id"], need["id"], level, signature, url, host, outcome,
                 None if expected is None else int(expected), request.get("note"), _iso(),
                 "; ".join(violations) or None))
-    db.execute("UPDATE needs SET used=used+1 WHERE id=?", (need["id"],))
+    # A first transient failure (timeout, rate limit) is retryable and does not spend the need's budget.
+    if not (outcome == "transient" and not prior):
+        db.execute("UPDATE needs SET used=used+1 WHERE id=?", (need["id"],))
     db.execute("UPDATE runs SET attempts=attempts+1 WHERE id=?", (run["id"],))
     if host and outcome == "blocked":
         db.execute("INSERT INTO hosts(host,blocks,last_block) VALUES(?,1,?) ON CONFLICT(host) DO UPDATE SET "
@@ -577,11 +579,17 @@ def record_pass(db, request):
     added = request.get("added_need_ids") or []
     if not isinstance(added, list):
         raise ValueError("added_need_ids must be a list")
+    considered = request.get("considered")
+    if not added:
+        # A pass that adds nothing must show what was examined, so an empty pass cannot fake saturation.
+        if not isinstance(considered, list) or len([c for c in considered if isinstance(c, str) and len(c.strip()) >= 15]) < 3:
+            raise ValueError("A pass that adds no need must list in considered[] at least three specific angles or "
+                             "candidates you examined and why each is already covered or irrelevant")
     decisive = 0
     for need_id in added:
         decisive += _need(db, run["id"], need_id)["decisive"]
-    db.execute("INSERT INTO passes(run,kind,scope,operator,added,decisive_added,at) VALUES(?,?,?,?,?,?,?)",
-               (run["id"], kind, scope, operator, len(added), decisive, _iso()))
+    db.execute("INSERT INTO passes(run,kind,scope,operator,added,decisive_added,at,considered) VALUES(?,?,?,?,?,?,?,?)",
+               (run["id"], kind, scope, operator, len(added), decisive, _iso(), json.dumps(considered or [])))
     db.commit()
     _publish(db, run["id"])
     return dict(recorded=True, **_saturation(db, run["id"]))
@@ -686,6 +694,15 @@ def _status(db, run):
         reasons.append(f"{len(unresolved)} contradictions are not resolved or declared open")
     if sat["root_operators_missing"]:
         reasons.append("root operators not run: " + ", ".join(sat["root_operators_missing"]))
+    root_added = db.execute("SELECT COALESCE(SUM(added),0) FROM passes WHERE run=? AND kind='expansion' AND scope='root'",
+                            (run["id"],)).fetchone()[0]
+    productive = db.execute("SELECT COUNT(DISTINCT operator) FROM passes WHERE run=? AND kind='expansion' AND scope='root' "
+                            "AND added > 0", (run["id"],)).fetchone()[0]
+    thin_ops = run["tier"] != "quick" and productive < 6
+    if root_added < limits["root_needs"] or thin_ops:
+        reasons.append(f"the root expansion is thin: {root_added} needs from {productive} productive operators (the "
+                       f"{run['tier']} tier expects at least {limits['root_needs']} needs and, above quick, six "
+                       "operators that each added a need)")
     if unexpanded:
         reasons.append(f"{len(unexpanded)} decisive lenses have no expansion pass of their own")
     if not sat["saturated"]:

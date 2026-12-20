@@ -146,7 +146,14 @@ def fetch_raw(url):
     # No proxies: the peer check must see the real destination.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _HTTP, _HTTPS, _NoRedirect)
     for _ in range(4):
-        _public(url)
+        try:
+            _public(url)
+        except ValueError as exc:
+            if "public internet" in str(exc):
+                # A public site that resolves to a private address here is usually DNS filtering: a block.
+                raise FetchFailure("The host resolves to a private address from this network (likely filtered); "
+                                   "use another route", "blocked") from None
+            raise
         request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; council-check)",
                                                        "Accept-Language": "fa,en;q=0.8"})
         try:
@@ -154,6 +161,8 @@ def fetch_raw(url):
                 body = response.read(MAX_BYTES + 1)
                 return url, response.status, response.headers.get("Content-Type", ""), body[:MAX_BYTES], \
                     response.headers.get_content_charset() or "utf-8"
+        except ValueError as exc:   # the connected peer turned out private (DNS rebinding or filtering)
+            raise FetchFailure(str(exc), "blocked") from None
         except urllib.error.HTTPError as exc:
             if exc.code in (301, 302, 303, 307, 308) and exc.headers.get("Location"):
                 url = urljoin(url, exc.headers["Location"])

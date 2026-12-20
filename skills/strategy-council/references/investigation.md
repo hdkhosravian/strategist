@@ -53,7 +53,7 @@ Then run each **expansion operator** at the root, yourself or through scouts, an
 11. `surprise`: anything found so far that contradicts an expectation (run again whenever findings surprise).
 12. `negative_space`: an independent auditor reads the whole map and names what a top specialist would say is missing.
 
-Each operator produces **needs**, not tasks: `board_add_need` with the decision the need serves, the answer that would change it, decisive or not, value and uncertainty (the board sizes the budget from them). Group needs under **lens** nodes (kind lens).
+Each operator produces **needs**, not tasks. Run an operator for real (research it, or delegate it to a scout); a pass that adds no need must list in `considered` at least three specific angles you examined and why each is covered or irrelevant, and the board refuses to stop while the root expansion is thin (fewer than 8 needs in a standard run or 15 in a deep run, or fewer than six operators that each added a need). `board_add_need` with the decision the need serves, the answer that would change it, decisive or not, value and uncertainty (the board sizes the budget from them). Group needs under **lens** nodes (kind lens).
 
 For questions about actors (geopolitics, negotiations, markets with large players, disputes), open an **actor desk** for each important actor: a first-person strategist who answers what this actor wants, fears, can do, is constrained by at home, believes about the others, would hide, and which traces the hidden part would leave.
 
@@ -72,7 +72,7 @@ Every brief starts with a line `BOARD <run_id> NEED <need_id> [NEED <need_id> �
 
 Decisive needs in a deep run get **two independent analysts** who do not see each other's work; the board compares their verdicts and opens a contradiction when they differ. Start the challenger's, objection reviewer's and outside reviewer's briefs with `[council-reviewer]`.
 
-Put at most six tasks in one `delegate_task` call. Run breadth first: one round across all lenses, then depth where the decision is most sensitive and uncertain.
+Put at most six tasks in one `delegate_task` call and at most eight calls in one `tool_call` batch. Run breadth first: one round across all lenses, then depth where the decision is most sensitive and uncertain.
 
 ### 4. Supervise
 
@@ -112,4 +112,4 @@ Rate every piece of evidence on two separate axes: source reliability A–F and 
 6. media report;
 7. social chatter or anonymous claim.
 
-Rungs 6 and 7 are leads for finding rungs 1–5, not evidence. Repeats of one origin count once. A decisive need closes only on a reliable rung 1–4 source or two independent origins at rung 5 or better; the board enforces this.
+The rung is the kind of information, not who republished it: a broker position feed republished by an aggregator is still a record (rung 1) with lower reliability. Rungs 6 and 7 are leads for finding rungs 1–5, not evidence. Repeats of one origin count once. A decisive need closes only on a reliable rung 1–4 source or two independent origins at rung 5 or better; the board enforces this.

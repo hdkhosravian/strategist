@@ -48,7 +48,7 @@ SPECS = {
                       "content was empty, stale, unreadable or about something else). Two misses on a level mean "
                       "shift to the next level. Returns the remaining need and run budget and the next level."),
     "board_evidence": ("evidence", ["run_id", "need_id", "claim", "origin", "reliability", "credibility", "rung", "opened"],
-                       "Attach one piece of evidence. Fields: claim; optional figure, unit, observed (date the figure "
+                       "Attach one piece of evidence. "+'Rung is the kind of information, not who republished it: a data feed of trades, positions, prices or official statistics is a record (rung 1) even when an aggregator republishes it, a law is rung 2 even when a law firm quotes it; rate the republisher in reliability. '+"Fields: claim; optional figure, unit, observed (date the figure "
                        "describes), url; origin (the original source, so repeats of one origin count once); "
                        "reliability A-F and credibility 1-6 (rated separately; F and 6 = cannot be judged); rung 1 "
                        "record or measurement, 2 binding document, 3 costly action, 4 on-record statement by a decision "
@@ -75,7 +75,9 @@ SPECS = {
                    "Record an expansion pass (kind expansion, operator one of practitioner_method, actors, mechanism, "
                    "adjacency, footprints, time, information_environment, strategy, rules_constraints, disagreement, "
                    "surprise, negative_space; scope root or a lens need_id) or an audit pass (kind audit), with "
-                   "added_need_ids. Saturation = every operator ran at the root and the latest expansion and audit "
+                   "added_need_ids. A pass that adds nothing must list in considered[] at least three specific angles "
+                   "examined and why each is covered or irrelevant. The board will not stop while the root expansion "
+                   "is thin. Saturation = every operator ran at the root and the latest expansion and audit "
                    "added no decisive need."),
     "board_use_lead": ("use_lead", ["run_id", "lead_id", "outcome"],
                        "Mark a lead (a question an analyst found) as turned into a need or dismissed, with the reason."),
