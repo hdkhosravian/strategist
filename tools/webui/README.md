@@ -51,3 +51,15 @@ Skills, public web research, delegated analysts (up to five in parallel and 24 p
 - Open WebUI's title, tag, follow-up and autocomplete generation are switched off because each would trigger a full council turn. Open WebUI stores these settings in its volume after the first launch; change them later in its admin settings, or remove the volume with `docker rm -f strategist-webui && docker volume rm strategist-webui` to start fresh.
 - Chat history lives in Open WebUI's volume and in Hermes session storage, separately from the journal.
 - Override ports or image with `SHIM_PORT`, `RELAY_PORT`, `UI_PORT`, `WEBUI_IMAGE` and the profile with `STRATEGIST_HOME`.
+
+## Deep investigations and test mode
+
+Deep questions (forecasts, diagnoses, disputes, markets, geopolitics, "examine deeply" or "from every angle") run on the investigation board: `council-board` (`python3 -B -m council.board_mcp`) holds every need, route, attempt, piece of evidence and verdict in `~/.hermes-strategist/board/board.sqlite3` and enforces the escalation ladder, budgets and the stop rule. The chat shows a live board line and, at the end, the board map. Delegation runs at depth 2 so lens leads can staff their own analysts.
+
+Test mode runs every role on one cheaper model:
+
+```sh
+SHIM_FORCE_MODEL=sonnet SHIM_EFFORT=medium SHIM_DUMP_DIR=/path/to/dumps tools/webui/start.sh
+```
+
+`SHIM_FORCE_MODEL` replaces every requested model (haiku drops tool calls in multi-step work; sonnet at medium effort is the cheapest that follows the protocol), `SHIM_EFFORT` sets the CLI effort, and `SHIM_DUMP_DIR` keeps one owner-only file per model call (prompt, offered tools, reply) for auditing how each agent reasoned. `python3 tools/eval/board_metrics.py RUN_ID --case war --answer answer.md` reports board behaviour and a blind checklist coverage score against `tools/eval/benchmarks.json`.

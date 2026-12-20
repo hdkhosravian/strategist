@@ -290,3 +290,22 @@ No published system was found with a ladder for substituting a blocked source. T
 | 11 | Answer format, field safety lines, live board in the interface | Owner watches the map and may stop early |
 | 12 | Learning: after-action note, route history, calibration | A later run starts with known routes and blocked sources |
 | 13 | Re-verification on every benchmark | Targets of step 12 in the first plan, plus both behavioural tests |
+
+## Implementation status (2026-12-20)
+
+| Step | Delivered | Evidence |
+|---|---|---|
+| 0 Hermes spike | Depth-2 orchestrators work through the shim (a lead spawned two leaves); `list` works; `continue` resumes a finished child with its memory; `steer` is unusable on the chat path because API delegations run synchronously; MCP tools are reached through `tool_search`/`tool_call`. Haiku invented a tool error instead of calling the tool, so tests use Sonnet at medium effort | Spike transcripts in the session scratchpad |
+| 1 Benchmarks | `tools/eval/benchmarks.json` (gold, kidney, lease, bakery, war, architecture, each with an expert checklist; blocked-source and unanswerable behaviour tests); `tools/eval/board_metrics.py` | `review/test_board.py` MetricsTests |
+| 2 Board, ladder, budgets | `council/board.py`, `council/board_mcp.py` (17 tools): needs tied to decisions, route plans on the 8-level ladder, `check_route`, attempts with failure classes, refusal of repeats, two misses force a shift, run and persistent circuit breakers, value-of-information budgets, first timeout free | 19 board tests; live behaviour test: blocked source walked down the ladder with zero rule violations |
+| 3 Agent protocol | `references/analyst.md` (restate, expect, plan routes, act, classify, compute, evidence, verify, time-out, close, report); shim injects the live board budget and failure hints after every tool result | shim tests; live analysts logged every attempt |
+| 4 Angles and hidden side | `references/investigation.md`: sharpened resolution, field scout and scaffolds, twelve operators recorded as passes, actor desks, backcasting, moderator via unused leads | live deep run (below) |
+| 5 Evidence grading | two axes (A–F, 1–6) plus seven rungs; decisive needs close only on reliable rung 1–4 or two independent origins; rung means kind of information, not republisher | board tests |
+| 6 Supervision | `board_review` rubric, `board_rework` (max two) and `delegate_task action=continue`; second opinions on decisive needs in deep runs; critique fed forward | live behaviour test: review rejected a gap without method research, rework, the same analyst returned with method research and footprints |
+| 7 Deliberation | contradictions from differing verdicts, `board_resolve`, `ach` and `composite` calculators, cross-examination, integrator, red team | board and series tests |
+| 8 Director cycle and stop rule | saturation needs all operators at the root, a non-thin expansion, expansion and audit adding nothing decisive, no open decisive need, contradictions handled, leads used, a snapshot; deadline or budget stops a run once a snapshot exists; shim holds a deep run's final answer until `can_stop` | board and shim tests |
+| 9 Tools | `fetch_series`, `fetch_table`, `read_pdf`, board-aware `read_page` and `verify_quote` (ask the board first, classify and log); `series_stats`, `touch_probability`, `analogues`, `correlation`, `ach`, `composite` | live: FRED real yield read, Fed PDF read |
+| 10 Recursive staffing | `max_spawn_depth: 2`, `orchestrator_enabled: true`; lens-lead role in analyst.md | spike |
+| 11 Answer and interface | scorecard, contradictions and gaps in the answer; field safety lines; no reframing of the owner's goal; live board line and board map in the chat | relay tests |
+| 12 Learning | host block history, routes that worked, lessons returned by `board_start` for similar questions | board tests |
+| 13 Re-verification | in progress | |
