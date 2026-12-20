@@ -136,10 +136,41 @@ export const REPORT_PROMPT = "\n\nYour last reply was short, but this run did su
   "delivered as your entire result. Write the complete final report now from the tool results above: every finding with " +
   "its figure, unit, date and source, the gaps, and your conclusion. Do not call tools and do not refer to earlier text.";
 
+export const REVIEWER_TAG = "[council-reviewer]";
+
+// Phase gate for the full council. A chair that ran two or more delegation rounds is in stage 2 of the
+// method; it may not finish without the coverage gate, the scenarios calculator and a reviewer-tagged
+// challenge. Each run is sent back at most twice so a model that cannot comply still answers.
+const PHASES = [
+  ["coverage", "the coverage gate (`coverage` calculator over every driver in the map)"],
+  ["scenarios", "the four-world comparison (`scenarios` calculator with monthly flows)"],
+  [REVIEWER_TAG, "the challenge round (a delegation whose brief starts with [council-reviewer]: pre-mortem, key-assumptions check, bold case)"],
+];
+const nudged = new Map();
+export function missingPhases(messages = [], reply, names = []) {
+  if ((reply.tool_calls ?? []).length || !names.includes("delegate_task")) return [];
+  const calls = messages.filter((m) => m.role === "assistant").flatMap((m) => m.tool_calls ?? []);
+  const rounds = calls.filter((c) => c?.function?.name === "delegate_task").length;
+  if (rounds < 2) return [];
+  const made = JSON.stringify(calls);
+  const missing = PHASES.filter(([needle]) => !made.includes(needle)).map(([, label]) => label);
+  if (!missing.length) return [];
+  const key = runKey(messages);
+  const count = nudged.get(key) ?? 0;
+  if (count >= 2) return [];
+  nudged.set(key, count + 1);
+  if (nudged.size > 200) nudged.delete(nudged.keys().next().value);
+  return missing;
+}
+export function phasePrompt(missing) {
+  return "\n\nYou are running the full council (stage 2) but tried to finish without these phases of the method: " +
+    missing.join("; ") + ". Run them now with tool calls, then write the final answer. If a phase truly cannot run, " +
+    "say why in the method note of the final answer.";
+}
+
 // Map Claude's structured reply to an OpenAI chat completion. Drop any tool not offered.
 // A delegated brief tagged REVIEWER_TAG (challenger, objection reviewer) runs on Opus even when
 // the delegation route asks for Sonnet, so the critique does not come from the analysts' model.
-export const REVIEWER_TAG = "[council-reviewer]";
 export function routeModel(body) {
   const requested = MODELS[body?.model] ? body.model : "claude-code-sonnet";
   if (requested !== "claude-code-sonnet") return requested;
@@ -246,6 +277,11 @@ export function server() {
         let reply = await ask(MODELS[model], system, prompt, names);
         rememberReport(body.messages, reply);
         reply = repairFinal(body.messages, reply);
+        const missing = missingPhases(body.messages, reply, names);
+        if (missing.length) {
+          const again = await ask(MODELS[model], system, prompt + phasePrompt(missing), names);
+          if ((again.tool_calls ?? []).length || String(again.content ?? "").length >= String(reply.content ?? "").length) reply = again;
+        }
         if (needsReport(body.messages, reply)) {
           const retry = await ask(MODELS[model], system, prompt + REPORT_PROMPT, []);
           if (String(retry.content ?? "").length > String(reply.content ?? "").length) reply = { content: retry.content, tool_calls: [] };

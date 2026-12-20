@@ -61,7 +61,7 @@ Verdict in one line: the council behaves like a news-research desk, not a strate
 | B8 | No sanity checks | 6–10 t per container at 2–3 USD/kg implies 7–17 bn toman exports a month for a firm valued at 20 bn; capacity calculator unused | Mandatory capacity and unit-consistency check | method v2 (sanity check in phase 7); verify |
 | B9 | One model for everyone | "Independent" challenger is the same Sonnet; challenge round 35 s, no search | Challenger on a different model or provider and required to bring dated evidence | partial: `[council-reviewer]` briefs run on Opus; same model family |
 | B10 | Author answers the critique | Owner of the numbers replied to objections | Separate reviewer for objection replies | method v2; verify |
-| B11 | Not reproducible | Same Fardis question got 0, 3, 5 and 10 analysts across runs; method is prompt-only | Orchestrator in code (state machine) that enforces phases | open |
+| B11 | Not reproducible | Same Fardis question got 0, 3, 5 and 10 analysts across runs; method is prompt-only | Orchestrator in code (state machine) that enforces phases | partial: shim phase gate sends a stage-2 chair back when coverage, scenarios or the reviewer challenge is missing; full code orchestrator open |
 | B12 | No sources in the answer | 38 URLs in panels, 0 in the final answer | Answer template with evidence table and links | method v2; verify |
 | B13 | Unverified legal assumption | LLC assumed; Article 102 leverage depends on it | Ask or branch on company type | done: stage-1 run branched on LLC vs civil partnership |
 | B14 | Topics dropped | 1406 wages, export insurance and LC, payment-route sanctions, backup power, new investor, sale of whole firm | Coverage of researched topics in the answer is checked | method v2; verify |

@@ -137,3 +137,21 @@ test("a remembered report expires after the run budget", (t) => {
   t.mock.timers.tick(3600 * 1000 + 1);
   assert.equal(repairFinal(messages, stub).content, "See above.");
 });
+
+test("a full council cannot finish without coverage, scenarios and a reviewer challenge", async () => {
+  const { missingPhases, phasePrompt } = await import("./server.mjs");
+  const round = (args) => ({ role: "assistant", content: "", tool_calls: [{ id: "x", type: "function", function: { name: "delegate_task", arguments: JSON.stringify(args) } }] });
+  const calc = (name) => ({ role: "assistant", content: "", tool_calls: [{ id: "y", type: "function", function: { name: "tool_call", arguments: JSON.stringify({ calls: [{ name: `mcp__council__${name}` }] }) } }] });
+  const user = { role: "user", content: "phase gate question" };
+  const names = ["delegate_task", "tool_call"];
+  const final = { content: "answer", tool_calls: [] };
+  assert.deepEqual(missingPhases([user, round({ tasks: [] })], final, names), []);           // stage 1: one round
+  assert.deepEqual(missingPhases([user, round({}), round({})], final, []), []);             // not the chair
+  const gaps = missingPhases([user, round({}), round({}), calc("coverage")], final, names);
+  assert.equal(gaps.length, 2);
+  assert.match(phasePrompt(gaps), /scenarios/);
+  const done = [{ role: "user", content: "phase gate complete" }, round({}), round({ tasks: [{ goal: "[council-reviewer] challenge" }] }), calc("coverage"), calc("scenarios")];
+  assert.deepEqual(missingPhases(done, final, names), []);
+  missingPhases([user, round({}), round({})], final, names);
+  assert.deepEqual(missingPhases([user, round({}), round({})], final, names), []);          // at most twice per run
+});
