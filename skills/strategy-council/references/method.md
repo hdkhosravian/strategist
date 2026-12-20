@@ -81,20 +81,22 @@ Give the model owner the agreed inputs and have them compute through the council
 - the dated cash path of each option against the owner's floor;
 - a sanity check: every figure compared with the size of the business or household it belongs to.
 
+When the owner's numbers are incomplete, do not skip the model: build it on stated assumptions taken from the industry notebook and the ledger (for example net margin, fixed costs, operating cash flow), label them as assumptions, and show which conclusion would change if they are wrong. A cash replay that sets operating income to zero is not a model of the business.
+
 ## 8 · Test the options against four futures
 
 Pick the two critical uncertainties with the most impact on the choice and the least predictability (for example currency path and export access). Cross them into four distinct worlds and name each. Give each world a numeric probability with the reasoning and base rate behind it. Evaluate every option in every world through the `scenarios` calculator: monthly net cash flows per option and world, each traced to a ledger figure or a named assumption, with the owner's opening cash, floor and one inflation rate. Never feed the calculators invented payoff scores. Report which option is robust, which is a bet on one world, which breaches the cash floor and the regret of each. Add a shock case for a ruinous tail event if none of the four worlds contains it. Write down the forecasts the recommendation depends on, each as a probability with a date by which it can be checked.
 
 ## 9 · Attack the answer
 
-Run the challenge as its own round with an analyst who has not seen the team's reasoning process, only its conclusion and evidence. Begin the challenger's brief, and every objection reviewer's brief, with the tag `[council-reviewer]`: on this installation that runs them on a stronger model than the analysts. It is still the same model family, so say so. The challenger must search for dated evidence against the recommendation, not only reason:
+Run the challenge as its own round with an analyst who has not seen the team's reasoning process, only its conclusion and evidence. Begin the challenger's brief, and every objection reviewer's brief, with the tag `[council-reviewer]`: on this installation the shim runs them on Opus although delegation manifests still show the analysts' model name. It is still the same model family, so say so. The challenger must search for dated evidence against the recommendation, not only reason:
 
 - **Pre-mortem.** Assume it is a year later and the recommendation failed badly. Write the three most likely stories of why.
 - **Key-assumptions check.** List every assumption the recommendation rests on, rate each as solid, supported with caveats or unsupported, and say what happens if the weakest one fails.
 - **Competing hypotheses.** For the crux, set the main diagnosis against the strongest rival and mark which evidence fits which.
 - **The bold case.** Build the full case for the most ambitious credible option the team rejected, so the final choice is a decision and not a reflex toward caution.
 
-Send each surviving objection to a reviewer other than the analyst who produced the claim. A reply from a fresh worker is a reconstruction; label it. Keep unresolved objections as open dissent.
+Send each surviving objection back as its own short delegation round: the owner of the claim replies, and a `[council-reviewer]` analyst other than that owner judges the reply. Skipping this round means no debate took place; say so. A reply from a fresh worker is a reconstruction; label it. Keep unresolved objections as open dissent.
 
 ## 10 · Deliver one clear position
 
@@ -106,7 +108,7 @@ Write the answer in the owner's language, answer first:
 4. **Options compared.** A table of the strongest options with value, cash need, risk and how each fares in the four worlds.
 5. **Action plan.** What to do in the next 30, 60 and 90 days: action, who, cost, and the decision point at each stage; and what to stop doing.
 6. **Field work.** Up to five calls, visits or documents the owner should obtain this week, each with the exact question to ask and what the answer would change. The council cannot make these contacts; the owner can.
-7. **Watch list.** The few indicators that would reverse the decision, each with its threshold and where to read it, and the forecasts with probabilities and check dates. Close it with a ready-to-run forecast freeze request for the owner's private journal, in the format of `docs/outcomes.md` (`{"op":"forecast","action":"freeze","case_id":"CASE_ID",...}`, origin `observed`, one event per forecast with its probability and `due_at`), so the owner can record the forecasts and score them later with `python3 strategist.py case`. Never claim it was recorded.
+7. **Watch list.** The few indicators that would reverse the decision, each with its threshold and where to read it, and the forecasts with probabilities and check dates. Close it with a forecast freeze request for the owner's private journal, in exactly this shape (aliases are letters, digits, dot, dash or underscore; probabilities are quoted decimals; `due_at` is a future UTC time): `{"op":"forecast","action":"freeze","case_id":"CASE_ID","if_version":1,"save_local":true,"cohort":"council-YYYY-MM-DD","origin":"observed","rule":"happens-by-deadline","population":"owner-case","events":[{"event":"margin-20","condition":"price-rise-applied","probability":"0.35","source":"council","due_at":"2027-02-19T12:00Z"}]}`. List what each event and condition alias means right above it, and tell the owner to replace CASE_ID and the version with their case's values and run it with `python3 strategist.py case`. Never claim it was recorded.
 8. **Evidence table.** Decisive figures with date, source link, whether the page was opened, and confidence. Single-source claims are labelled as such.
 9. **Dissent and changes.** What changed from the day-one answer and the objections that remain.
 10. **Method note.** Analysts and rounds, searches, calculators, the coverage result, and that analysts sharing one model are one source family.

@@ -85,3 +85,10 @@ Agreed with the owner on 2026-12-20: implement everything in this order.
 7. Field work and industry notebooks (A18, A19)
 8. Pyramid answer template and action plan (A21, A22)
 9. Technical part B in the order: B4/B1/B2/B5 evidence ledger, B11 orchestrator, B6–B8 business model, B12, B9/B10, B16, B20, B3, then the rest
+
+## Live verification (2026-12-20)
+
+- **Stage 1** (bakery question, 7 min): problem sheet, crux, competing partner motives, legal-form branches (LLC vs civil partnership) and five decisive questions, each with what its answer changes. A1–A4 and B13 confirmed.
+- **Stage 2** (same case with synthetic owner answers, 19.5 min, 11 workers in three rounds plus a tagged challenger; two coverage runs, three cash replays): answer-first structure, three reasons, crux ("is the workshop still profitable at today's prices"), seven options including a bold one (dissolution or contract manufacturing), four named futures with probabilities, 30/60/90 plan with a 60-day decision point, five field tasks, reversal indicators, six dated forecasts, evidence labelled by confidence and single source, open dissent kept. Confirms A5–A8, A12–A14, A16, A17, A20–A22 and B12, B15 at prompt level.
+- **Defects still seen in stage 2**, fixed in the method afterwards: the forecast freeze request did not match the journal format; objections were not sent back for a reply round; the `scenarios` calculator was skipped because fixed costs were unknown, and the cash replay assumed zero operating income; no independent valuation was computed (an analyst's 2.5–5 bn range only). The shim phase gate (added after this run started) would now force coverage, scenarios and the challenge.
+- **Tooling note**: the `rtk` shell hook rewrote `curl` and truncated the captured stream, so the answer was recovered from `state.db`. Capture with `rtk proxy curl` in future tests.

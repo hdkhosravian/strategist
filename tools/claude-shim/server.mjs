@@ -267,6 +267,7 @@ export function server() {
       let body;
       try { body = JSON.parse(raw); } catch { return send(res, 400, { error: { message: "invalid JSON" } }); }
       const model = routeModel(body);
+      if (model !== body.model && model === "claude-code-opus") console.error("[shim] reviewer brief routed to claude-code-opus");
       if (active >= MAX_ACTIVE) return send(res, 429, { error: { message: "busy" } }, { "retry-after": "5" });
       active += 1;
       try {
