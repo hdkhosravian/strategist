@@ -87,7 +87,7 @@ Pick the two critical uncertainties with the most impact on the choice and the l
 
 ## 9 · Attack the answer
 
-Run the challenge as its own round with an analyst who has not seen the team's reasoning process, only its conclusion and evidence:
+Run the challenge as its own round with an analyst who has not seen the team's reasoning process, only its conclusion and evidence. Begin the challenger's brief, and every objection reviewer's brief, with the tag `[council-reviewer]`: on this installation that runs them on a stronger model than the analysts. It is still the same model family, so say so. The challenger must search for dated evidence against the recommendation, not only reason:
 
 - **Pre-mortem.** Assume it is a year later and the recommendation failed badly. Write the three most likely stories of why.
 - **Key-assumptions check.** List every assumption the recommendation rests on, rate each as solid, supported with caveats or unsupported, and say what happens if the weakest one fails.

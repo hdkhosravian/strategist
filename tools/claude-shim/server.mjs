@@ -127,6 +127,18 @@ export const REPORT_PROMPT = "\n\nYour last reply was short, but this run did su
   "its figure, unit, date and source, the gaps, and your conclusion. Do not call tools and do not refer to earlier text.";
 
 // Map Claude's structured reply to an OpenAI chat completion. Drop any tool not offered.
+// A delegated brief tagged REVIEWER_TAG (challenger, objection reviewer) runs on Opus even when
+// the delegation route asks for Sonnet, so the critique does not come from the analysts' model.
+export const REVIEWER_TAG = "[council-reviewer]";
+export function routeModel(body) {
+  const requested = MODELS[body?.model] ? body.model : "claude-code-sonnet";
+  if (requested !== "claude-code-sonnet") return requested;
+  const first = (body.messages ?? []).find((m) => m?.role === "user");
+  const content = first?.content;
+  const textOf = Array.isArray(content) ? content.map((part) => part?.text ?? "").join("\n") : String(content ?? "");
+  return textOf.includes(REVIEWER_TAG) ? "claude-code-opus" : requested;
+}
+
 export function completion(model, reply, names = [], promptChars = 0) {
   const allowed = new Set(names);
   const calls = (reply.tool_calls ?? []).filter((c) => allowed.has(String(c.name))).map((c) => ({
@@ -213,7 +225,7 @@ export function server() {
     req.on("end", async () => {
       let body;
       try { body = JSON.parse(raw); } catch { return send(res, 400, { error: { message: "invalid JSON" } }); }
-      const model = MODELS[body.model] ? body.model : "claude-code-sonnet";
+      const model = routeModel(body);
       if (active >= MAX_ACTIVE) return send(res, 429, { error: { message: "busy" } }, { "retry-after": "5" });
       active += 1;
       try {

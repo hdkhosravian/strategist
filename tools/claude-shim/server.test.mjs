@@ -118,3 +118,12 @@ test("usage is estimated from prompt and reply size", () => {
   assert.equal(result.usage.completion_tokens, Math.ceil((350 + 2) / 3.5));
   assert.equal(result.usage.estimated, true);
 });
+
+test("reviewer briefs run on Opus, everything else keeps its model", async () => {
+  const { routeModel, REVIEWER_TAG } = await import("./server.mjs");
+  const brief = (text, model = "claude-code-sonnet") => ({ model, messages: [{ role: "system", content: "s" }, { role: "user", content: text }] });
+  assert.equal(routeModel(brief(`CONTEXT:\n${REVIEWER_TAG} Independent challenger.`)), "claude-code-opus");
+  assert.equal(routeModel(brief("CONTEXT:\nCurrency analyst.")), "claude-code-sonnet");
+  assert.equal(routeModel(brief(`x ${REVIEWER_TAG}`, "claude-code-haiku")), "claude-code-haiku");
+  assert.equal(routeModel({ model: "unknown", messages: [{ role: "user", content: [{ type: "text", text: REVIEWER_TAG }] }] }), "claude-code-opus");
+});
