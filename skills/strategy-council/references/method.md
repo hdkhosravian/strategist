@@ -83,7 +83,7 @@ Give the model owner the agreed inputs and have them compute through the council
 
 ## 8 · Test the options against four futures
 
-Pick the two critical uncertainties with the most impact on the choice and the least predictability (for example currency path and export access). Cross them into four distinct worlds and name each. Give each world a numeric probability with the reasoning and base rate behind it. Evaluate every option in every world, then report which option is robust, which is a bet on one world, and the regret of each. Add a shock case for a ruinous tail event if none of the four worlds contains it. Write down the forecasts the recommendation depends on, each as a probability with a date by which it can be checked.
+Pick the two critical uncertainties with the most impact on the choice and the least predictability (for example currency path and export access). Cross them into four distinct worlds and name each. Give each world a numeric probability with the reasoning and base rate behind it. Evaluate every option in every world through the `scenarios` calculator: monthly net cash flows per option and world, each traced to a ledger figure or a named assumption, with the owner's opening cash, floor and one inflation rate. Never feed the calculators invented payoff scores. Report which option is robust, which is a bet on one world, which breaches the cash floor and the regret of each. Add a shock case for a ruinous tail event if none of the four worlds contains it. Write down the forecasts the recommendation depends on, each as a probability with a date by which it can be checked.
 
 ## 9 · Attack the answer
 

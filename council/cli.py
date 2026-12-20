@@ -15,6 +15,7 @@ from .brief import prepare, project
 from . import revocations
 from .cash import calculate
 from .coverage import coverage
+from .scenarios import scenarios
 from .evidence import assess, research_plan
 from .intake import interview
 from .operations import calendar, capacity, timeline
@@ -167,6 +168,8 @@ def run(home, stream, *, advise=False):
         result = regret(request)
     elif request.get("op") == "coverage":
         result = coverage(request)
+    elif request.get("op") == "scenarios":
+        result = scenarios(request)
     else:
         try:
             with ledger(home) as store:

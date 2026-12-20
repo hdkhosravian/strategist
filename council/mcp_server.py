@@ -22,6 +22,7 @@ TOOLS = {
     "timeline": (cli.timeline, "One ordered commitment chain at one site. Fields: steps[{id, site, start, end}], sites[]."),
     "regret": (cli.regret, "Minimax regret among options within a loss limit. Fields: unit, loss_limit, options{name: {payoffs{state: value}, optional timing{signal_day, lead_days, deadline, late_payoffs{state: value}}}}."),
     "coverage": (cli.coverage, "Coverage gate for a decision map. Run it before answering a consequential question. Fields: as_of (YYYY-MM-DD), drivers[{id, question, max_age_days, decisive}], claims[{driver, observed (YYYY-MM-DD, the date the figure describes, converted from the original calendar), family (the original source, counted once however many outlets repeat it), confidence: high|medium|low, url (the page), opened (true only when the page was read; false for a search snippet, which is not counted)}]. Returns each driver as covered, stale, single_source or missing, the gaps to research and ready=true only when every decisive driver has current evidence from two independent families."),
+    "scenarios": (cli.scenarios, "Options across named futures in nominal and real money, from monthly cash flows. Use it instead of judgmental payoffs. Fields: unit, inflation_annual (decimal fraction, e.g. \"0.45\"), opening_cash, floor, worlds{name: probability, summing to 1}, options{name: {world: [monthly net flow, month 0 first]}}. Returns per option and world the nominal and real totals, lowest cash and the month the floor is breached, expected real value, regret, and the options that never breach the floor, keep a real gain in every world and have least regret."),
     "evidence": (cli.assess, "Status of one claim from declared sources, counting each origin family once. Fields as in docs/evidence.md (claim, as_of, scope, jurisdiction, unit, stage, period, sources[])."),
     "research_plan": (cli.research_plan, "Bilingual search prompts for a claim. Fields: subject_fa, subject_en, topic (settlement|service|trading|filing|band|identity), period. Runs no search."),
     "report_growth": (cli.report_growth, "Comparable growth after exclusions and coverage checks. Fields as in docs/source-review.md."),
@@ -40,6 +41,7 @@ REQUIRED = {
     "timeline": ["steps", "sites"],
     "regret": ["unit", "loss_limit", "options"],
     "coverage": ["as_of", "drivers", "claims"],
+    "scenarios": ["unit", "inflation_annual", "opening_cash", "floor", "worlds", "options"],
     "evidence": ["claim", "as_of", "scope", "jurisdiction", "unit", "stage", "period", "sources"],
     "research_plan": ["subject_fa", "subject_en", "topic", "period"],
 }
