@@ -197,6 +197,8 @@ class BoardTests(unittest.TestCase):
         self.assertTrue(any("snapshot" in b for b in blockers))
         lead = self.call("status", run_id=run)["unused_leads"][0]["id"]
         self.call("use_lead", run_id=run, lead_id=lead, outcome="dismissed: covered by positioning need")
+        for extra_need in extra:
+            self.call("drop", run_id=run, need_id=extra_need, reason="covered by the positioning need")
         self.call("snapshot", run_id=run, answer="Current best answer")
         state = self.call("status", run_id=run)
         self.assertTrue(state["can_stop"], state["stop_blockers"])
@@ -228,6 +230,23 @@ class BoardTests(unittest.TestCase):
         self.call("attempt", run_id=run, need_id=need, level=1, url="https://slow.example.com/a", outcome="transient")
         state = json.loads((self.path.parent / "runs" / f"{run}.json").read_text())
         self.assertEqual(state["needs"][need]["used"], 1)
+
+    def test_open_needs_block_stop_until_closed_or_dropped(self):
+        run, need, _ = self.run_with_need(tier="quick", decisive=False)
+        other = self.call("add_need", run_id=run, title="China and Russia", question="q", serves="s", changes_if="c",
+                          decisive=False, value=0.3, uncertainty=0.5)["need_id"]
+        blockers = self.call("status", run_id=run)["stop_blockers"]
+        self.assertTrue(any("China and Russia" in b for b in blockers))
+        with self.assertRaises(ValueError):
+            self.call("drop", run_id=run, need_id=other, reason="")
+        self.assertTrue(self.call("drop", run_id=run, need_id=other, reason="merged into the actors need")["dropped"])
+        self.assertFalse(any("China and Russia" in b for b in self.call("status", run_id=run)["stop_blockers"]))
+        deep = self.call("start", question="q", resolution="r", tier="deep")["run_id"]
+        self.assertTrue(any("three lenses" in b for b in self.call("status", run_id=deep)["stop_blockers"]))
+        decisive = self.call("add_need", run_id=deep, title="t", question="q", serves="s", changes_if="c",
+                             decisive=True, value=0.9, uncertainty=0.9)["need_id"]
+        with self.assertRaises(ValueError):
+            self.call("drop", run_id=deep, need_id=decisive, reason="no time")
 
     def test_deadline_forces_stop_only_with_snapshot(self):
         run, _, _ = self.run_with_need()

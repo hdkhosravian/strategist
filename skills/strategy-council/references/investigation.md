@@ -98,7 +98,7 @@ All agents share one model family. Debate here forces rival cases and exposes ga
 
 Run the `negative_space` audit (kind audit) after deliberation, and the `surprise` operator over everything found. Record both with `board_pass`. Expand every decisive lens at least once at its own scope. Repeat cycles 3–6 until `board_status` returns `can_stop: true`: every root operator ran, no decisive need is open, contradictions are resolved or declared open, every lead is used or dismissed, a snapshot exists, and the latest expansion and audit added no decisive need (saturation). The deadline or the run budget also stops the run, once a snapshot exists. Spend at most a third of the time on planning.
 
-Then `board_finish` with lessons (sources and routes that worked, hosts that blocked, what you would do differently) and write the answer (method.md phase 10, plus the scorecard, contradictions and gaps from the board). Include `board_export` as the appendix.
+Every need must end answered, as a declared gap or dropped with a reason (`board_drop`); a deep run must group its needs under at least three lenses. Then `board_finish` with lessons (sources and routes that worked, hosts that blocked, what you would do differently) and write the answer (method.md phase 10, plus the scorecard, contradictions and gaps from the board). The answer must carry one line per lens and per decisive need with its verdict, so nothing the team found is silently left out; actor desks each get their line. Include `board_export` as the appendix.
 
 ## Evidence ladder
 

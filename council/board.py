@@ -551,6 +551,21 @@ def rework(db, request):
                 next="Send the reason to the same analyst with delegate_task action=continue.")
 
 
+def drop(db, request):
+    """Retire a need on purpose, with the reason (merged into another, out of scope, superseded)."""
+    run = _run(db, request.get("run_id"))
+    need = _need(db, run["id"], request.get("need_id"))
+    if need["status"] in ("answered", "gap", "unreachable", "dropped"):
+        raise ValueError("This need is already closed")
+    if need["decisive"]:
+        raise ValueError("A decisive need cannot be dropped; answer it or declare a gap after the ladder")
+    reason = _text(request.get("reason"), "reason (why the need is no longer worth answering)", 1000)
+    db.execute("UPDATE needs SET status='dropped', answer=?, closed=? WHERE id=?", ("DROPPED: " + reason, _iso(), need["id"]))
+    db.commit()
+    _publish(db, run["id"])
+    return dict(dropped=True)
+
+
 def link(db, request):
     run = _run(db, request.get("run_id"))
     source, target = request.get("source"), request.get("target")
@@ -687,8 +702,12 @@ def _status(db, run):
     counts = {}
     for n in needs:
         counts[n["status"]] = counts.get(n["status"], 0) + 1
+    finished = ("answered", "gap", "unreachable", "dropped")
     open_decisive = [dict(id=n["id"], title=n["title"], status=n["status"]) for n in needs
-                     if n["decisive"] and n["status"] not in ("answered", "gap", "unreachable")]
+                     if n["decisive"] and n["status"] not in finished]
+    open_other = [dict(id=n["id"], title=n["title"], status=n["status"]) for n in needs
+                  if not n["decisive"] and n["status"] not in finished]
+    lens_rows = [n for n in needs if n["kind"] == "lens"]
     contradictions = db.execute("SELECT id, note, outcome FROM links WHERE run=? AND relation='contradicts'",
                                 (run["id"],)).fetchall()
     unresolved = [dict(id=c["id"], note=c["note"]) for c in contradictions if not c["outcome"]]
@@ -707,6 +726,12 @@ def _status(db, run):
         reasons.append("no needs on the board")
     if open_decisive:
         reasons.append(f"{len(open_decisive)} decisive needs are still open")
+    if open_other:
+        reasons.append(f"{len(open_other)} other needs are still open: answer them, declare gaps, or drop them with "
+                       "a reason (board_drop): " + ", ".join(n["title"] for n in open_other[:6]))
+    if run["tier"] == "deep" and len([l for l in lens_rows if any(n["parent"] == l["id"] for n in needs)]) < 3:
+        reasons.append("a deep run organises its needs under at least three lenses (kind lens, with needs as "
+                       "children), each led by a lens lead")
     if unresolved:
         reasons.append(f"{len(unresolved)} contradictions are not resolved or declared open")
     if sat["root_operators_missing"]:
@@ -733,7 +758,7 @@ def _status(db, run):
     hosts = [r["host"] for r in db.execute("SELECT DISTINCT host FROM attempts WHERE run=? AND outcome='blocked' AND host!=''",
                                            (run["id"],))]
     return dict(run_id=run["id"], tier=run["tier"], question=run["question"], resolution=run["resolution"],
-                needs=counts, open_decisive=open_decisive, unresolved_contradictions=unresolved,
+                needs=counts, open_decisive=open_decisive, open_other=open_other, unresolved_contradictions=unresolved,
                 unused_leads=unused, unexpanded_decisive_lenses=unexpanded, blocked_hosts=hosts,
                 attempts_used=run["attempts"], attempts_limit=limits["run_attempts"], deadline=run["deadline"],
                 out_of_time=out_of_time, out_of_budget=out_of_budget, last_snapshot=snap["at"] if snap else None,
@@ -818,7 +843,7 @@ def _publish(db, run_id):
 
 ACTIONS = {"start": start, "add_need": add_need, "plan_routes": plan_routes, "check_route": check_route,
            "attempt": attempt,
-           "evidence": add_evidence, "close": close, "rework": rework, "link": link, "resolve": resolve,
+           "evidence": add_evidence, "close": close, "rework": rework, "drop": drop, "link": link, "resolve": resolve,
            "pass": record_pass, "snapshot": snapshot, "review": review, "status": status, "use_lead": use_lead,
            "finish": finish, "export": export}
 

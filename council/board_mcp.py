@@ -67,6 +67,9 @@ SPECS = {
     "board_rework": ("rework", ["run_id", "need_id", "reason"],
                      "Supervisor: reopen a need with the reason (at most twice), adding budget. Then send the reason "
                      "to the same analyst with delegate_task action=continue."),
+    "board_drop": ("drop", ["run_id", "need_id", "reason"],
+                   "Retire a non-decisive need on purpose with the reason (merged, out of scope, superseded). Every "
+                   "need must end answered, as a gap or dropped before the run can stop."),
     "board_link": ("link", ["run_id", "source", "target", "relation", "note"],
                    "Record that one need's finding supports, contradicts or depends on another's."),
     "board_resolve": ("resolve", ["run_id", "link_id", "outcome", "resolution"],
