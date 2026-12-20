@@ -7,7 +7,7 @@ Your brief starts with `BOARD <run_id> NEED <need_id>`. The board (`board_*` too
 1. **Restate** the need, the decision it serves and the answer that would change that decision. If the need is vague, sharpen it before acting.
 2. **Expect.** Write what you expect to find and roughly what values. You will compare every result with this.
 3. **Plan routes** with `board_plan_routes` before your first attempt. A route is one way of reaching the information, on a ladder level:
-   1. same source, different access path (another endpoint or format, an archive or cache, `read_page` instead of `web_extract`);
+   1. same source, different access path: an archived copy (`https://web.archive.org/web/2026/<url>`), the site's RSS or Atom feed, another endpoint or format, `read_page` instead of `web_extract`. Never disguise the client to get past a block; take another route;
    2. equivalent source (another venue, registry or publisher of the same thing);
    3. a different class of source carrying the same information (regulator report, official release, aggregator, dataset);
    4. method research: how do practitioners obtain this when it is not directly available? (time-boxed)

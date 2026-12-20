@@ -390,6 +390,10 @@ def attempt(db, request):
         advice.append("Transient failure: you may retry this route once.")
     if outcome == "blocked":
         advice.append(f"{host or signature} is now marked as blocking for every agent. Take the next route.")
+        if url and "web.archive.org" not in url:
+            advice.append(f"Level 1 alternatives for the same source: an archived copy "
+                          f"(https://web.archive.org/web/2026/{url}), the site's RSS or Atom feed, an official mirror "
+                          "or the organisation's statement republished verbatim by a wire service.")
     if need["used"] >= need["budget"]:
         advice.append("Need budget spent: close the need now.")
     _publish(db, run["id"])

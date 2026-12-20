@@ -342,3 +342,13 @@ class MigrationTests(unittest.TestCase):
             self.assertIn("considered", {r[1] for r in db.execute("PRAGMA table_info(passes)")})
             self.assertIn("violation", {r[1] for r in db.execute("PRAGMA table_info(attempts)")})
             db.close()
+
+
+class AdviceTests(unittest.TestCase):
+    setUp, tearDown, call, plan = BoardTests.setUp, BoardTests.tearDown, BoardTests.call, BoardTests.plan
+    run_with_need = BoardTests.run_with_need
+
+    def test_blocked_url_suggests_archive_and_feed(self):
+        run, need, _ = self.run_with_need()
+        out = self.call("attempt", run_id=run, need_id=need, level=1, url="https://www.iaea.org/press", outcome="blocked")
+        self.assertTrue(any("web.archive.org/web/2026/https://www.iaea.org/press" in a for a in out["advice"]))
