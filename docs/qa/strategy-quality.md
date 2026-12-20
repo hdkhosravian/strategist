@@ -1,0 +1,87 @@
+# Strategy-quality critique and remediation plan
+
+Recorded 2026-12-20 after the Mashhad bakery test run (chair session `api-e157c3a12033cf8b`, 64 model calls, 21 minutes). The owner asked for a hostile review of the answer, the analysts' behaviour and the whole system, judged against how the best strategy teams work. Two lists came out of it: thinking defects (part A) and technical defects (part B). Part C is the agreed order of work. Update the status column as items land; do not delete rows.
+
+Verdict in one line: the council behaves like a news-research desk, not a strategy team. It gathers facts but does not frame the problem, diagnose the business, take a clear position or produce insight.
+
+## Reference practice
+
+| Principle | Source | Meaning for the council |
+|---|---|---|
+| Frame before analysing | McKinsey problem statement; Decision Quality (Stanford SDG) | Decision maker, objective, success criteria, constraints, horizon and decision rights are written down first |
+| Diagnosis, guiding policy, coherent action | Rumelt, *Good Strategy Bad Strategy* | Name the crux; a list of factors is not a diagnosis |
+| Hypothesis-driven | McKinsey / BCG day-one answer | Write the answer on day one; each analysis exists to prove or kill a hypothesis |
+| Where to play, how to win | Roger Martin; Porter | State the advantage and the choice; ask "what would have to be true" for each option |
+| Outside view and probability | Tetlock, *Superforecasting*; Kahneman | Base rates from comparable cases and numeric probabilities, not narrative |
+| Scenarios from critical uncertainties | Shell scenario practice | Two biggest uncertainties, four worlds, robustness test of every option |
+| Structured challenge | Heuer (ACH, key assumptions check); Klein (pre-mortem) | Competing hypotheses, assumption audit, pre-mortem, a real red team |
+| Primary research | Bain / due-diligence practice | Customer, competitor and expert contact, not only reading news |
+| Answer first, pyramid | Minto | One governing sentence, three supporting reasons, then detail |
+| Iterate with the client | Consulting engagement model | Several short loops, not one long monologue |
+
+## Part A: thinking and quality defects
+
+| # | Defect | Evidence from the bakery run | Fix | Status |
+|---|---|---|---|---|
+| A1 | Problem never framed | Four sub-questions answered tactically; no objective (keep, grow, exit), horizon, or must-not-lose | Mandatory problem sheet before any research | open |
+| A2 | Key counterparty question not asked | Why the partner leaves and what role they play was only guessed | Competing hypotheses for every counterparty behaviour plus the discriminating question | open |
+| A3 | Personal and family layer dropped | Loan collateral, household reserve, risk tolerance absent although the portfolio reference requires them | Owner-position check is part of the problem sheet | open |
+| A4 | "At most one closing question" over-corrected | 21-minute monologue with no knowledge of the client | Two-stage flow: fast first take plus 3–5 decisive questions with reasons, deep work after the reply | open |
+| A5 | Environment diagnosed, business not | No margin per product, customer concentration, receivable days, break-even, spare capacity | Business-diagnosis phase with an industry metric list asked of the owner | open |
+| A6 | No crux | Fifteen equal drivers; "survival and liquidity" came by chance from a 44-second challenger call | Chair must name one crux and justify it after the driver map | open |
+| A7 | No strategic insight | Good analytical points, no statement of advantage or why this workshop should win | Mandatory "advantage and where to play" section | open |
+| A8 | Obvious opportunities missed | Afghanistan/Turkmenistan border, Iraqi pilgrims coming to Mashhad, distressed competitors at <50 % capacity, shelf life and freight to Iraq | Geography-and-rivals analyst; standing question "who gains share in this crisis?" | open |
+| A9 | Topic-driven, not hypothesis-driven research | Everything researched at equal depth; Tehran stock P/E reported for a bakery decision | Briefs phrased as "prove or kill hypothesis H; if killed the decision becomes X"; drop analysis that cannot change the decision | open |
+| A10 | Size of the prize never computed | No option valued in toman per year; no unit economics per Iraq container | Value every option and compute unit economics before comparing | open |
+| A11 | Anchored on the counterparty's number | 8 bn for 40 % taken as given, firm value set at 20 bn | Independent valuation (normalised earnings, asset value) before using the ask | open |
+| A12 | No outside view or probabilities | No base rates; scenarios unweighted; nothing scoreable later | Numeric probability and deadline for every key event, logged for scoring | open |
+| A13 | Arbitrary scenarios | Base/adverse/shock invented by the chair, not tied to critical uncertainties | Two highest-impact uncertainties, four worlds, test every option in all four | open |
+| A14 | Narrow option set inside the owner's frame | Missing: sell own stake or whole firm, merge, alternative investor, convert partner's stake to instalment debt, buy only 15 % to reach 75 %, private label, product/channel change, export management company, cash sales at the border | Option-generation step with a checklist of option families | open |
+| A15 | Half-built negotiation | No BATNA for either side, no view of the partner's levers (e.g. court dissolution), urgency or real need | Full bargaining model from the bargaining reference | open |
+| A16 | Parallel collection, not a team | Analysts delivered findings, owned no answer; integration was a 51-second call | Each analyst owns one question and answers "so what"; a real problem-solving round on disagreements | open |
+| A17 | Ceremonial challenge | No pre-mortem, key-assumptions check or ACH; same model as the team, 35 seconds | Structured challenge protocol | open |
+| A18 | No primary research | All evidence from news; no field work designed for the owner | Fixed output "five calls and visits this week" with exact questions; next round uses the results | open |
+| A19 | No industry expertise | Nobody knows food-plant operations (waste, energy per kg, shelf life, seasonality) | Industry notebooks with metrics and common mistakes; interview guide for a practitioner | open |
+| A20 | Caution bias | Fardis and bakery both ended in "don't commit, stage it, conditional" | Build a full case for the strongest bold option and accept or reject it explicitly | open |
+| A21 | No coherent action plan | Advice scattered; no 30/60/90-day plan with owner, cost and decision points; no "stop doing" | Action plan section in the answer template | open |
+| A22 | Not pyramid-structured | Wall of text, no governing sentence | Answer template: governing sentence, three reasons, detail | open |
+| A23 | No learning loop | No post-outcome review or accuracy tracking | Log case, forecasts and triggers in the journal; surface them in later conversations | open |
+
+## Part B: technical and evidence defects
+
+| # | Defect | Evidence | Fix | Status |
+|---|---|---|---|---|
+| B1 | Sources not opened | Final-basis round: 5 analysts, 5–9 searches each, `web_extract=0`; 26 "snippet" and 69 "undated" mentions | Opening the page is mandatory for decisive claims; unopened claims do not count in coverage | open |
+| B2 | No quote verification | Nothing checks that a figure exists in its source | Quote-check tool that fetches the page and confirms figure and date; ledger marks verified/unverified | open |
+| B3 | No access to primary Iranian sources | Free foreign search returns news and ads; SCI, CBI, Codal not opened; one site resolved to filtering IP `10.10.34.36` | Direct connectors for reference sources, run on the owner's network | open |
+| B4 | Best research thrown away | Round 1 output (139,557 chars) spilled to a file the chair could not read; recovery worker also failed. Cause: `max_summary_chars: 100000` | Analysts return compact structured ledger rows (~8 k chars); full text only for display | open |
+| B5 | Coverage gate fed by self-report | Chair types dates and families (two families dated `2026-06-01`); third gate run covered 2 of 15 drivers | Feed the gate from the ledger, derive family from URL domain, always check the whole map | open |
+| B6 | Regret table is theatre | Inputs are round judgment numbers; the winner was created and scored by the chair | Real business model (sales, inputs, FX, instalment) generating scenarios from ledger figures, with sensitivity | open |
+| B7 | Inconsistent deflation | Text says 91 % inflation, instalment discounted at 4.7 %/month (~74 %/yr); dollar real return +27 % here, +14–18 % in Fardis | Single real-return calculator with explicit inflation; no hand arithmetic | open |
+| B8 | No sanity checks | 6–10 t per container at 2–3 USD/kg implies 7–17 bn toman exports a month for a firm valued at 20 bn; capacity calculator unused | Mandatory capacity and unit-consistency check | open |
+| B9 | One model for everyone | "Independent" challenger is the same Sonnet; challenge round 35 s, no search | Challenger on a different model or provider and required to bring dated evidence | open |
+| B10 | Author answers the critique | Owner of the numbers replied to objections | Separate reviewer for objection replies | open |
+| B11 | Not reproducible | Same Fardis question got 0, 3, 5 and 10 analysts across runs; method is prompt-only | Orchestrator in code (state machine) that enforces phases | open |
+| B12 | No sources in the answer | 38 URLs in panels, 0 in the final answer | Answer template with evidence table and links | open |
+| B13 | Unverified legal assumption | LLC assumed; Article 102 leverage depends on it | Ask or branch on company type | open |
+| B14 | Topics dropped | 1406 wages, export insurance and LC, payment-route sanctions, backup power, new investor, sale of whole firm | Coverage of researched topics in the answer is checked | open |
+| B15 | Single-source claims stated as fact | Qazvin story, "40 % drop" for Mashhad confectioners | Confidence labels carried into the answer | open |
+| B16 | No memory | Nothing written to the decision journal | Auto-log case, forecasts and indicators; recall next time | open |
+| B17 | Cost and waste | 201 k chars of panels, about a third of compute wasted, no interim result before minute 21 | Compact returns, interim first take | open |
+| B18 | Fragile shim patches | Regex "see above" detection; report cache keyed by first message; estimated tokens; relay matches workers by 60-char goal prefix and time | Key caches by session id; match workers by delegation id | open |
+| B19 | Security and privacy gaps | Web search without approval; analysts reading untrusted web text can call `skill_manage`; local path in prompts; UI without login; real financial data leaves the machine | Remove `skill_manage` from analysts, scrub paths, optional UI auth, privacy notice | open |
+| B20 | No evidence the council beats one model | No blind comparison with a single Opus plus search; grading done by the same model family | Blind A/B evaluation with a rubric from part A | open |
+
+## Part C: order of work
+
+Agreed with the owner on 2026-12-20: implement everything in this order.
+
+1. Problem sheet and two-stage flow (A1–A4)
+2. Business diagnosis and crux (A5–A7)
+3. Hypothesis-driven briefs and size of the prize (A9–A11)
+4. Broad option generation and advantage (A8, A14, A15)
+5. Probabilities, four-world scenarios and forecast logging (A12, A13, A23)
+6. Structured challenge (A17, A16, A20)
+7. Field work and industry notebooks (A18, A19)
+8. Pyramid answer template and action plan (A21, A22)
+9. Technical part B in the order: B4/B1/B2/B5 evidence ledger, B11 orchestrator, B6–B8 business model, B12, B9/B10, B16, B20, B3, then the rest
