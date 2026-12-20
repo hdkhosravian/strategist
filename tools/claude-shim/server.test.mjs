@@ -251,3 +251,12 @@ test("the chair waits for an engine job before answering", async () => {
   assert.match(missingPhases([{ role: "user", content: "engine q" }, start, running], final, names)[0], /engine_wait/);
   assert.deepEqual(missingPhases([{ role: "user", content: "engine q2" }, start, running, done], final, names), []);
 });
+
+test("a safeguard refusal falls back to another model", async () => {
+  const { SAFEGUARD, fallbackModel } = await import("./server.mjs");
+  assert.ok(SAFEGUARD.test("claude exited 1: API Error: Opus 5's safeguards flagged this message"));
+  assert.ok(!SAFEGUARD.test("claude exited 1: timeout"));
+  assert.equal(fallbackModel("opus", {}), "sonnet");
+  assert.equal(fallbackModel("sonnet", {}), "opus");
+  assert.equal(fallbackModel("opus", { SHIM_FALLBACK_MODEL: "opus" }), null);
+});

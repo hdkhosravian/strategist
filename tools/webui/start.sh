@@ -69,7 +69,8 @@ if "  council-board:" not in text and "\nmcp_servers:\n" in "\n" + text:
 if "mcp-council-board" not in text:
     text = text.replace("mcp-council-web, web]", "mcp-council-web, mcp-council-board, web]", 1)
 for old, new in (("  max_spawn_depth: 1\n", "  max_spawn_depth: 2\n"), ("  orchestrator_enabled: false\n", "  orchestrator_enabled: true\n"),
-                 ("  max_concurrent_children: 5\n", "  max_concurrent_children: 10\n")):
+                 ("  max_concurrent_children: 5\n", "  max_concurrent_children: 10\n"),
+                 ("  run_budget_seconds: 3600\n", "  run_budget_seconds: 7200\n")):
     text = text.replace(old, new)
 if "  council-web:" not in text and "\nmcp_servers:\n" in "\n" + text:
     text = text.replace("mcp_servers:\n", f"mcp_servers:\n  council-web:\n    command: {python}\n    args: [\"-B\", \"-m\", \"council.web_mcp\"]\n    env:\n      PYTHONPATH: {root}\n", 1)

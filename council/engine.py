@@ -36,7 +36,8 @@ SHIM = os.environ.get("COUNCIL_SHIM_URL", "http://127.0.0.1:8787/v1/chat/complet
 WORKERS = int(os.environ.get("COUNCIL_ENGINE_WORKERS", "10"))
 MAX_LENSES = {"quick": 4, "standard": 7, "deep": 10}
 MIN_NEEDS = {"quick": 1, "standard": 2, "deep": 3}
-GOOD_DOCS = {True: 4, False: 2}       # documents to gather per need: decisive or not
+GOOD_DOCS = {True: 3, False: 2}       # documents to gather per need: decisive or not
+EXPANSION_SHARE = 0.6                 # the first expansion may use this share of the tier's need limit
 MAX_ROUNDS = {"quick": 1, "standard": 2, "deep": 4}
 RUNG_WEIGHT = {1: 3.0, 2: 2.6, 3: 2.2, 4: 1.8, 5: 1.4, 6: 0.6, 7: 0.3}
 RELIABILITY_WEIGHT = {"A": 1.0, "B": 0.9, "C": 0.75, "D": 0.5, "E": 0.3, "F": 0.5}
@@ -286,6 +287,9 @@ class Engine:
         proposals = [(operator, need) for operator, reply in filter(None, results) for need in reply["needs"]]
         proposals.sort(key=lambda p: (not p[1]["decisive"], -float(p[1]["value"]) * float(p[1]["uncertainty"])))
         added_by = {}
+        cap = int(board.TIERS[self.tier]["needs"] * EXPANSION_SHARE)
+        if scope_note == "":                     # the first expansion leaves room for indicators, footprints and leads
+            proposals = proposals[:max(0, cap - len(titles))]
         for operator, need in proposals:
             need_id = self._add_need(need, operator, titles)
             if need_id:
@@ -446,7 +450,7 @@ class Engine:
             if self.deadline_passed():
                 return
             result = self._safe(self.work_need, need)
-            if result is None:                      # a step failed: one retry, then close it as a gap
+            if result is None and not self.deadline_passed():   # a step failed: one retry, then close it as a gap
                 result = self._safe(self.work_need, need, None, "A previous attempt failed; be brief.")
             if result is None:
                 owner = "analyst-b" if need["status"] == "second_opinion" else "analyst-a"
@@ -461,6 +465,8 @@ class Engine:
             list(pool.map(one, needs))
 
     def work_need(self, need, owner=None, instructions=""):
+        if self.deadline_passed():
+            raise EngineError("deadline passed")
         owner = owner or ("analyst-b" if need["status"] == "second_opinion" else "analyst-a")
         exclude = set(self.used_urls.get(need["id"], set())) if owner == "analyst-b" else set()
         sources = web_mcp.sources(dict(field=self.frame["field"], query=need["title"] + " " + need["question"]))["sources"][:10]
@@ -509,7 +515,7 @@ class Engine:
                 candidates.append((2, hit))
         floor = 1
         for level, url in candidates:
-            if len(docs) >= wanted:
+            if len(docs) >= wanted or self.deadline_passed():
                 break
             if url in tried or url in exclude or _host(url) in self.known_blocked:
                 continue
@@ -530,6 +536,8 @@ class Engine:
         return url.replace("{q}", quote(terms)) if "{q}" in url else url
 
     def _search(self, need, query):
+        if self.deadline_passed():
+            return []
         try:
             found = web_mcp.search_web(dict(query=query[:290], max_results=6))
             self.b("attempt", run_id=self.run_id, need_id=need["id"], level=2, signature=f"search:{query[:80]}",

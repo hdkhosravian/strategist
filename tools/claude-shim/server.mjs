@@ -372,12 +372,32 @@ export function cliArgs(model, names, file, env = process.env) {
   return args;
 }
 
-function ask(model, system, prompt, names) {
+// A model's safety classifier sometimes refuses an ordinary request ("safeguards flagged this message ...
+// change your model"). Retrying the same model fails the same way, so such a refusal is retried once on the
+// fallback model, even in forced test mode, and logged.
+export const SAFEGUARD = /safeguards flagged|change your model/i;
+export function fallbackModel(model, env = process.env) {
+  const fallback = env.SHIM_FALLBACK_MODEL || (model === "sonnet" ? "opus" : "sonnet");
+  return fallback === model ? null : fallback;
+}
+async function ask(model, system, prompt, names) {
+  try {
+    return await askOnce(model, system, prompt, names);
+  } catch (error) {
+    const effective = process.env.SHIM_FORCE_MODEL || model;
+    const fallback = fallbackModel(effective);
+    if (!SAFEGUARD.test(String(error.message)) || !fallback) throw error;
+    console.error(`[shim] ${effective} refused by its safeguard; retrying on ${fallback}`);
+    return askOnce(model, system, prompt, names, fallback);
+  }
+}
+
+function askOnce(model, system, prompt, names, override = null) {
   const bin = process.env.CLAUDE_BIN || "claude";
   const dir = mkdtempSync(join(tmpdir(), "claude-shim-"));
   const file = join(dir, "system.txt");
   writeFileSync(file, system, { mode: 0o600 });
-  const args = cliArgs(model, names, file);
+  const args = cliArgs(model, names, file, override ? { ...process.env, SHIM_FORCE_MODEL: override } : process.env);
   return new Promise((resolve, reject) => {
     // Empty working directory: no CLAUDE.md or project files are discovered.
     const child = spawn(bin, args, { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
