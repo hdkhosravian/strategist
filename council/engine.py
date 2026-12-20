@@ -336,8 +336,10 @@ class Engine:
             overlap = _overlap(clean, lens["title"].replace(" (lens)", ""))
             if overlap > score:
                 best, score = lens["id"], overlap
-        if best and (score >= 0.5 or len(lenses) >= MAX_LENSES[self.tier]):
+        if best and score >= 0.5:
             return best
+        if lenses and len(lenses) >= MAX_LENSES[self.tier]:
+            return best or lenses[0]["id"]          # at the cap: the closest lens, or the first one
         title = f"{clean} (lens)"
         return self.b("add_need", run_id=self.run_id, kind="lens", title=title, question=f"What does the {name} lens show?",
                       serves=self.frame["resolution"], changes_if="its verdict differs from the other lenses",
