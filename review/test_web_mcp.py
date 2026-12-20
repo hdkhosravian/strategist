@@ -48,11 +48,19 @@ class WebCheckTests(unittest.TestCase):
         listed = mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
                                    tools=web_mcp.TOOLS, required=web_mcp.REQUIRED, server="council-web")
         self.assertEqual(sorted(t["name"] for t in listed["result"]["tools"]),
-                         ["fetch_series", "fetch_table", "read_page", "read_pdf", "verify_quote"])
+                         ["fetch_series", "fetch_table", "read_page", "read_pdf", "render_page", "search_web",
+                          "sources", "verify_quote"])
         refused = mcp_server.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                                      "params": {"name": "verify_quote", "arguments": {"url": "http://10.0.0.1/", "figures": ["1"]}}},
                                     tools=web_mcp.TOOLS, required=web_mcp.REQUIRED)
-        self.assertTrue(refused["result"]["isError"])
+        from unittest import mock
+        self.assertIn('"fetched": false', refused["result"]["content"][0]["text"])
+        with mock.patch.object(web_mcp, "wayback_url") as lookup:
+            web_mcp.TOOLS["read_page"][0](dict(url="http://10.0.0.1/"))
+        lookup.assert_not_called()    # a private address is never sent to the archive
+        self.assertTrue(web_mcp._local_name("http://192.168.1.4/x"))
+        self.assertTrue(web_mcp._local_name("http://printer.local/"))
+        self.assertFalse(web_mcp._local_name("https://www.myfxbook.com/x"))   # filtered public name: archive allowed
 
 
 class DataToolTests(unittest.TestCase):
@@ -99,6 +107,75 @@ class DataToolTests(unittest.TestCase):
             with mock.patch.object(web_mcp, "fetch", return_value=("https://ok.example.com", 200, page)):
                 plain = tool(dict(url="https://ok.example.com"))
             self.assertNotIn("_text", plain)
+
+
+class FallbackTests(unittest.TestCase):
+    def setUp(self):
+        import os, tempfile
+        from unittest import mock
+        from council import board
+        self.tmp = tempfile.TemporaryDirectory()
+        self.env = mock.patch.dict(os.environ, {"COUNCIL_BOARD_DB": self.tmp.name + "/b.sqlite3"})
+        self.env.start()
+        self.board = board
+        self.run = board.handle("start", dict(question="q", resolution="r", tier="standard"))["run_id"]
+        self.need = board.handle("add_need", dict(run_id=self.run, title="t", question="q", serves="s", changes_if="c",
+                                                  decisive=False, value=0.5, uncertainty=0.5))["need_id"]
+
+    def tearDown(self):
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def test_blocked_page_falls_back_to_archived_copy(self):
+        from unittest import mock
+        page = "IAEA Board report on Iran: 440.9 kg of 60 percent uranium. " * 10
+        def fake_fetch(url):
+            if "web.archive.org" in url:
+                return url, 200, page
+            raise web_mcp.FetchFailure("The page answered HTTP 403", "blocked")
+        tool = web_mcp.TOOLS["read_page"][0]
+        with mock.patch.object(web_mcp, "fetch", side_effect=fake_fetch), \
+                mock.patch.object(web_mcp, "wayback_url", return_value="https://web.archive.org/web/2026/https://www.iaea.org/r"):
+            out = tool(dict(url="https://www.iaea.org/r", run_id=self.run, need_id=self.need, level=1))
+        self.assertEqual(out["route_used"], "archived copy")
+        self.assertEqual(out["outcome"], "success")
+        db = self.board.connect()
+        outcomes = [r["outcome"] for r in db.execute("SELECT outcome FROM attempts WHERE run=? ORDER BY id", (self.run,))]
+        db.close()
+        self.assertEqual(outcomes, ["blocked", "success"])
+
+    def test_script_page_falls_back_to_system_browser_and_captcha_is_a_block(self):
+        from unittest import mock
+        tool = web_mcp.TOOLS["read_page"][0]
+        rendered = "UKMTO incident: vessel approached by small craft near Hormuz on 18 December. " * 8
+        with mock.patch.object(web_mcp, "fetch_raw", return_value=("u", 200, "text/html", b"<html>Please enable JavaScript</html>", "utf-8")), \
+                mock.patch.object(web_mcp, "chrome", return_value="/bin/chrome"), \
+                mock.patch.object(web_mcp, "render_html", return_value=("https://www.ukmto.org/i", 200, rendered)):
+            out = tool(dict(url="https://www.ukmto.org/i", run_id=self.run, need_id=self.need, level=1))
+        self.assertIn("system browser", out["route_used"])
+        with mock.patch.object(web_mcp, "fetch_raw", return_value=("u", 200, "text/html", b"<html>Please enable JavaScript</html>", "utf-8")), \
+                mock.patch.object(web_mcp, "chrome", return_value="/bin/chrome"), \
+                mock.patch.object(web_mcp, "render_html", return_value=("https://x.example.com/p", 200, "Verify you are human captcha")):
+            out = tool(dict(url="https://x.example.com/p", run_id=self.run, need_id=self.need, level=2))
+        self.assertNotIn("route_used", out)
+        db = self.board.connect()
+        last = db.execute("SELECT outcome, signature FROM attempts WHERE run=? ORDER BY id DESC LIMIT 1", (self.run,)).fetchone()
+        db.close()
+        self.assertEqual((last["outcome"], last["signature"]), ("silent", "render:x.example.com"))
+
+    def test_search_parsing_refusal_and_registry(self):
+        from unittest import mock
+        html = '<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example.org%2Fp">A</a>'
+        with mock.patch.object(web_mcp, "fetch", return_value=("u", 200, html)):
+            self.assertEqual(web_mcp.search_web(dict(query="iran iaea"))["results"][0]["url"], "https://a.example.org/p")
+        with mock.patch.object(web_mcp, "fetch", return_value=("u", 202, "anomaly detected, unusual traffic")):
+            with self.assertRaises(web_mcp.FetchFailure):
+                web_mcp.search_web(dict(query="iran iaea"))
+        with self.assertRaises(ValueError):
+            web_mcp.search_web(dict(query="x", site="bad site/"))
+        with self.assertRaises(ValueError):
+            web_mcp.sources(dict(field="astrology"))
+        self.assertTrue(web_mcp.sources(dict(field="medicine"))["sources"])
 
 
 if __name__ == "__main__":

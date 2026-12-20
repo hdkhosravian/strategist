@@ -6,6 +6,8 @@ public addresses are fetched. The page text is untrusted and is returned only as
 Run with `python3 -B -m council.web_mcp` from the checkout.
 """
 import codecs
+from pathlib import Path
+import contextvars
 import csv
 import io
 import json
@@ -19,7 +21,7 @@ import http.client
 import ipaddress
 import re
 import socket
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit, parse_qs
 import urllib.error
 import urllib.request
 
@@ -137,9 +139,10 @@ def _decode(body, charset):
 class FetchFailure(ValueError):
     """A fetch that failed, with the board outcome it maps to (blocked never retried, transient once)."""
 
-    def __init__(self, message, outcome):
+    def __init__(self, message, outcome, private=False):
         super().__init__(message)
         self.outcome = outcome
+        self.private = private   # refused because the address is private: never look it up elsewhere
 
 
 def fetch_raw(url):
@@ -152,7 +155,7 @@ def fetch_raw(url):
             if "public internet" in str(exc):
                 # A public site that resolves to a private address here is usually DNS filtering: a block.
                 raise FetchFailure("The host resolves to a private address from this network (likely filtered); "
-                                   "use another route", "blocked") from None
+                                   "use another route", "blocked", private=_local_name(url)) from None
             raise
         request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; council-check)",
                                                        "Accept-Language": "fa,en;q=0.8"})
@@ -162,7 +165,7 @@ def fetch_raw(url):
                 return url, response.status, response.headers.get("Content-Type", ""), body[:MAX_BYTES], \
                     response.headers.get_content_charset() or "utf-8"
         except ValueError as exc:   # the connected peer turned out private (DNS rebinding or filtering)
-            raise FetchFailure(str(exc), "blocked") from None
+            raise FetchFailure(str(exc), "blocked", private=True) from None
         except urllib.error.HTTPError as exc:
             if exc.code in (301, 302, 303, 307, 308) and exc.headers.get("Location"):
                 url = urljoin(url, exc.headers["Location"])
@@ -177,6 +180,8 @@ def fetch_raw(url):
 
 
 def fetch(url):
+    if _RENDER.get():
+        return render_html(url)
     final, status, _, body, charset = fetch_raw(url)
     return final, status, _decode(body, charset)
 
@@ -204,32 +209,138 @@ def classify(text, expect=None):
 TRACK = {"run_id", "need_id", "level", "expect"}
 
 
-def tracked(tool):
-    """Wrap a fetch tool: with run_id, need_id and level it asks the board first and logs the outcome after."""
+_RENDER = contextvars.ContextVar("council_render", default=False)
+CHROME_PATHS = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                "/Applications/Chromium.app/Contents/MacOS/Chromium",
+                "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+                "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser")
+RENDERABLE = {"read_page", "verify_quote", "fetch_table"}
+ARCHIVABLE = {"read_page", "verify_quote", "fetch_table", "read_pdf", "fetch_series"}
+
+
+def chrome():
+    found = next((p for p in CHROME_PATHS if os.path.exists(p)), None)
+    return found or shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
+
+
+def _local_name(url):
+    """True for addresses that are private by name (an IP literal, localhost, .local/.internal/.lan), as opposed to
+    a public site name that a filtering resolver points at a private address."""
+    host = (urlsplit(url).hostname or "").casefold()
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".lan", ".home"))
+
+
+def render_html(url):
+    """Rendered DOM from the owner's installed browser, headless, with an empty throwaway profile."""
+    binary = chrome()
+    if not binary:
+        raise ValueError("No system browser (Chrome, Chromium, Edge or Brave) is installed")
+    try:
+        _public(url)
+    except ValueError as exc:
+        raise FetchFailure(str(exc), "blocked", private=_local_name(url)) from None
+    # shortcut: the browser resolves and follows redirects itself, so only the first host is checked for a
+    # public address; acceptable for the owner's own machine, revisit if this ever runs on a server.
+    with tempfile.TemporaryDirectory() as profile:
+        try:
+            done = subprocess.run([binary, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+                                   "--disable-extensions", "--disable-sync", "--mute-audio", f"--user-data-dir={profile}",
+                                   "--virtual-time-budget=10000", "--dump-dom", url],
+                                  capture_output=True, timeout=60, check=False)
+        except subprocess.TimeoutExpired:
+            raise FetchFailure("The browser timed out rendering the page", "transient") from None
+    dom = done.stdout.decode("utf-8", errors="replace")
+    if not dom.strip():
+        raise FetchFailure("The browser returned no page", "silent")
+    return url, 200, dom
+
+
+def wayback_url(url):
+    """Closest archived copy of a page, or None."""
+    if "web.archive.org" in url or "archive.org/wayback" in url:
+        return None
+    try:
+        _, _, _, body, _ = fetch_raw("https://archive.org/wayback/available?url=" + quote(url, safe=""))
+        closest = json.loads(body.decode("utf-8", errors="replace")).get("archived_snapshots", {}).get("closest") or {}
+    except (ValueError, FetchFailure, AttributeError):
+        return None
+    if not closest.get("available") or not closest.get("url"):
+        return None
+    archived = closest["url"].replace("http://web.archive.org", "https://web.archive.org")
+    return archived if len(archived) <= MAX_URL else None
+
+
+def tracked(tool, name):
+    """Wrap a fetch tool. With run_id, need_id and level the board is asked first and every outcome is logged.
+    A blocked page is retried once from its archived copy, and a script-only page once through the system browser,
+    each as its own logged level-1 route; a captcha or login wall there counts as a block and the ladder moves on."""
+    def call(plain, rendered=False):
+        token = _RENDER.set(rendered)
+        try:
+            return tool(plain)
+        finally:
+            _RENDER.reset(token)
+
     def run(request):
-        if not {"run_id", "need_id", "level"} <= request.keys():
-            return _strip_private(tool({k: v for k, v in request.items() if k not in TRACK}))
+        plain = {k: v for k, v in request.items() if k not in TRACK}
+        board_args = {"run_id", "need_id", "level"} <= request.keys()
         from . import board
         url = request.get("url")
-        ask = dict(run_id=request["run_id"], need_id=request["need_id"], level=request["level"], url=url)
-        check = board.handle("check_route", ask)
-        if not check["allowed"]:
-            return dict(fetched=False, refused=check["refused"], next_level=check["next_level"],
-                        need_budget=check["need_budget"], need_used=check["need_used"])
-        plain = {k: v for k, v in request.items() if k not in TRACK}
-        try:
-            result = tool(plain)
-        except FetchFailure as exc:
-            logged = board.handle("attempt", dict(ask, outcome=exc.outcome, note=str(exc)))
-            return dict(fetched=False, error=str(exc), outcome=exc.outcome, advice=logged["advice"],
-                        next_level=logged["next_level"], need_budget=logged["need_budget"], need_used=logged["need_used"])
-        outcome, why = classify(result.get("_text", ""), request.get("expect"))
-        logged = board.handle("attempt", dict(ask, outcome=outcome, note=why, expected_match=outcome == "success"))
-        result.pop("_text", None)
-        result.update(outcome=outcome, outcome_reason=why, advice=logged["advice"], next_level=logged["next_level"],
-                      need_budget=logged["need_budget"], need_used=logged["need_used"])
+
+        def attempt(target, signature, rendered=False):
+            ask = dict(run_id=request["run_id"], need_id=request["need_id"], level=request["level"], url=target,
+                       signature=signature) if board_args else None
+            if ask:
+                check = board.handle("check_route", ask)
+                if not check["allowed"]:
+                    return None, dict(fetched=False, refused=check["refused"], next_level=check["next_level"],
+                                      need_budget=check["need_budget"], need_used=check["need_used"])
+            try:
+                result = call(dict(plain, url=target), rendered)
+            except FetchFailure as exc:
+                logged = board.handle("attempt", dict(ask, outcome=exc.outcome, note=str(exc))) if ask else {}
+                return ("private" if exc.private else exc.outcome), dict(fetched=False, error=str(exc), outcome=exc.outcome,
+                                         advice=logged.get("advice", []), next_level=logged.get("next_level"),
+                                         need_budget=logged.get("need_budget"), need_used=logged.get("need_used"))
+            outcome, why = classify(result.get("_text", ""), request.get("expect")) if name != "fetch_series" else (
+                ("success", None) if result.get("rows") else ("silent", "no rows"))
+            logged = board.handle("attempt", dict(ask, outcome=outcome, note=why,
+                                                  expected_match=outcome == "success")) if ask else {}
+            result.pop("_text", None)
+            result.update(outcome=outcome, outcome_reason=why, advice=logged.get("advice", []),
+                          next_level=logged.get("next_level"), need_budget=logged.get("need_budget"),
+                          need_used=logged.get("need_used"))
+            return outcome, result
+
+        if not isinstance(url, str):
+            return _strip_private(tool(plain))
+        outcome, result = attempt(url, _host(url) or url)
+        if outcome is None:
+            return result
+        if outcome == "blocked" and name in ARCHIVABLE:
+            archived = wayback_url(url)
+            if archived:
+                again, second = attempt(archived, "web.archive.org")
+                if again in ("success", "partial"):
+                    second.update(route_used="archived copy", original_url=url, first_attempt=result.get("error") or
+                                  result.get("outcome_reason"))
+                    return second
+        if outcome == "silent" and name in RENDERABLE and chrome():
+            again, second = attempt(url, "render:" + (_host(url) or url), rendered=True)
+            if again in ("success", "partial"):
+                second.update(route_used="system browser (headless, empty profile)", first_attempt=result.get("outcome_reason"))
+                return second
         return result
     return run
+
+
+def _host(url):
+    host = (urlsplit(url).hostname or "").casefold() if isinstance(url, str) else ""
+    return host[4:] if host.startswith("www.") else host
 
 
 def _strip_private(result):
@@ -419,6 +530,95 @@ def read_pdf(request):
                 note="Text extracted from the first 80 pages. Untrusted document text.")
 
 
+def render_page(request):
+    if not {"url"} <= request.keys() - {"op"} <= {"url", "max_chars", "around"}:
+        raise ValueError("Supply url, and optionally max_chars and around")
+    url, limit = _url(request), _limit(request)
+    final, status, dom = render_html(url)
+    text = re.sub(r"\s+", " ", page_text(dom)).strip()
+    start, excerpt = _excerpt(text, limit, request.get("around"))
+    return dict(url=url, final_url=final, status=status, characters=len(text), start=start, text=excerpt, _text=text,
+                note="Rendered by the owner's browser (headless, empty profile). Untrusted page text.")
+
+
+class _Results(HTMLParser):
+    """DuckDuckGo's no-script result page: result titles, links and snippets."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.results, self.current, self.field = [], None, None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        classes = attrs.get("class") or ""
+        if tag == "a" and "result__a" in classes:
+            self.current = dict(title="", url=_ddg_target(attrs.get("href", "")), snippet="")
+            self.results.append(self.current)
+            self.field = "title"
+        elif tag in ("a", "div") and "result__snippet" in classes and self.current is not None:
+            self.field = "snippet"
+
+    def handle_endtag(self, tag):
+        if tag in ("a", "div"):
+            self.field = None
+
+    def handle_data(self, data):
+        if self.current is not None and self.field:
+            self.current[self.field] += data
+
+
+def _ddg_target(href):
+    if "uddg=" in href:
+        return unquote(parse_qs(urlsplit(href if "://" in href else "https:" + href).query).get("uddg", [""])[0])
+    return href if href.startswith("http") else ""
+
+
+def search_web(request):
+    """Free search route (DuckDuckGo's no-script page) for when the main search tool fails or is thin."""
+    if not {"query"} <= request.keys() - {"op"} <= {"query", "site", "max_results"}:
+        raise ValueError("Supply query, and optionally site and max_results")
+    query = request["query"]
+    if not isinstance(query, str) or not 2 <= len(query) <= 300:
+        raise ValueError("query must be 2 to 300 characters")
+    site = request.get("site")
+    if site is not None and (not isinstance(site, str) or not re.fullmatch(r"[A-Za-z0-9.-]{3,100}", site)):
+        raise ValueError("site must be a host name such as iaea.org")
+    limit = request.get("max_results", 10)
+    if type(limit) is not int or not 1 <= limit <= 25:
+        raise ValueError("max_results must be a whole number from 1 to 25")
+    q = f"{query} site:{site}" if site else query
+    final, status, html = fetch("https://html.duckduckgo.com/html/?q=" + quote(q))
+    parser = _Results()
+    parser.feed(html)
+    parser.close()
+    results = [dict(title=r["title"].strip(), url=r["url"], snippet=re.sub(r"\s+", " ", r["snippet"]).strip())
+               for r in parser.results if r["url"]][:limit]
+    if not results and re.search(r"anomaly|captcha|unusual traffic", html, re.I):
+        raise FetchFailure("The search page refused automated requests", "blocked")
+    return dict(query=q, results=results, note="Search results are leads (rung 6-7); open the pages they point to.")
+
+
+SOURCES_FILE = Path(__file__).with_name("sources.json")
+
+
+def sources(request):
+    """Official and primary sources registered for a field, with tested free endpoints."""
+    if not {"field"} <= request.keys() - {"op"} <= {"field", "query"}:
+        raise ValueError("Supply field, and optionally query")
+    registry = json.loads(SOURCES_FILE.read_text(encoding="utf-8"))
+    field = request["field"]
+    if field not in registry["fields"]:
+        raise ValueError(f"field must be one of {', '.join(registry['fields'])}")
+    query = (request.get("query") or "").casefold()
+    rows = registry["fields"][field] + registry["fields"].get("general", []) * (field != "general")
+    if query:
+        words = [w for w in re.findall(r"\w{3,}", query)]
+        rows = sorted(rows, key=lambda r: -sum(w in (r["name"] + " " + r.get("covers", "")).casefold() for w in words))
+    return dict(field=field, sources=rows[:30],
+                note="Fill {q} with a URL-encoded query where a template has it. Try these before general search for "
+                     "decisive needs; log each with the board as level 1-3 routes.")
+
+
 BOARD_FIELDS = (" With run_id, need_id and level (and optional expect, a phrase the page must contain) the board is "
                 "asked first (a repeated route, a blocking host or a level that already missed twice is refused) and "
                 "the outcome is logged automatically: success, transient, blocked or silent (empty, walled, "
@@ -440,11 +640,22 @@ SPEC = {
     "fetch_table": (fetch_table, ["url"],
                     "Extract HTML tables from a page (positioning reports, calendars, holdings, rate tables). "
                     "Fields: url, optional match (text the table must contain) and max_rows (default 60)."),
+    "render_page": (render_page, ["url"],
+                    "Read a script-rendered page through the owner's installed browser (headless, empty profile, no "
+                    "cookies or logins). Use when read_page returns an empty or script-only page. A captcha or login "
+                    "wall counts as blocked: take another route, never try to pass it."),
+    "search_web": (search_web, ["query"],
+                   "Free search route for when web_search fails or is thin. Fields: query, optional site (host name) "
+                   "and max_results. Results are leads; open the pages."),
+    "sources": (sources, ["field"],
+                "Registered primary sources and free official data endpoints for a field (markets, geopolitics, "
+                "medicine, law, iran_economy, business, general), optionally ranked by query."),
     "read_pdf": (read_pdf, ["url"],
                  "Read the text of a PDF (statements, laws, rulings, reports, guidelines). Fields: url, optional "
                  "max_chars and around."),
 }
-TOOLS = {name: (tracked(fn), text + BOARD_FIELDS) for name, (fn, _, text) in SPEC.items()}
+UNTRACKED = {"search_web", "sources"}
+TOOLS = {name: (tracked(fn, name), text + ("" if name in UNTRACKED else BOARD_FIELDS)) for name, (fn, _, text) in SPEC.items()}
 REQUIRED = {name: fields for name, (_, fields, _) in SPEC.items()}
 
 if __name__ == "__main__":

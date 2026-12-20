@@ -153,11 +153,11 @@ class BoardTests(unittest.TestCase):
         self.call("evidence", run_id=run, need_id=need, claim="COT", url="https://www.cftc.gov/x", origin="CFTC",
                   reliability="A", credibility="1", rung=1, opened=True)
         first = self.call("close", run_id=run, need_id=need, status="answered", owner="a", answer="Longs dominate",
-                          verdict="bullish positioning", confidence="moderate", timeout=TIMEOUT)
+                          verdict="bullish positioning", direction=1, confidence="moderate", timeout=TIMEOUT)
         self.assertEqual(first["status"], "second_opinion")
         self.assertFalse(first["closed"])
         second = self.call("close", run_id=run, need_id=need, status="answered", owner="b", answer="Longs fading",
-                           verdict="bearish positioning", confidence="moderate", timeout=TIMEOUT)
+                           verdict="bearish positioning", direction=-1, confidence="moderate", timeout=TIMEOUT)
         self.assertTrue(second["closed"])
         self.assertIsNotNone(second["contradiction"])
         state = self.call("status", run_id=run)
@@ -371,3 +371,68 @@ class AdviceTests(unittest.TestCase):
         run, need, _ = self.run_with_need()
         out = self.call("attempt", run_id=run, need_id=need, level=1, url="https://www.iaea.org/press", outcome="blocked")
         self.assertTrue(any("web.archive.org/web/2026/https://www.iaea.org/press" in a for a in out["advice"]))
+
+
+class StructuredVerdictTests(unittest.TestCase):
+    setUp, tearDown, call, plan = BoardTests.setUp, BoardTests.tearDown, BoardTests.call, BoardTests.plan
+    run_with_need = BoardTests.run_with_need
+
+    def two_verdicts(self, a, b):
+        run, need, _ = self.run_with_need(tier="deep")
+        self.plan(run, need)
+        self.call("evidence", run_id=run, need_id=need, claim="c", url="https://www.cftc.gov/x", origin="CFTC",
+                  reliability="A", credibility="1", rung=1, opened=True)
+        base = dict(run_id=run, need_id=need, status="answered", confidence="moderate", timeout=TIMEOUT)
+        self.call("close", owner="a", answer="first", verdict="blockade grinds on", **a, **base)
+        return self.call("close", owner="b", answer="second", verdict="grinding blockade is the modal path", **b, **base)
+
+    def test_rewording_is_not_a_contradiction(self):
+        out = self.two_verdicts(dict(direction=-1, probability=[0.15, 0.25]), dict(direction=-1, probability=[0.2, 0.3]))
+        self.assertIsNone(out["contradiction"])
+
+    def test_non_overlapping_bands_and_figures_are(self):
+        out = self.two_verdicts(dict(probability=[0.1, 0.2]), dict(probability=[0.4, 0.5]))
+        self.assertIn("probability", out["contradiction"])
+        out = self.two_verdicts(dict(key_figure=9.0), dict(key_figure=14.0))
+        self.assertIn("key figure", out["contradiction"])
+        with self.assertRaises(ValueError):
+            self.two_verdicts(dict(probability=[0.5, 0.2]), dict())
+
+    def test_unstructured_decisive_verdict_is_flagged(self):
+        run, need, _ = self.run_with_need()
+        self.plan(run, need)
+        self.call("evidence", run_id=run, need_id=need, claim="c", url="https://www.cftc.gov/x", origin="CFTC",
+                  reliability="A", credibility="1", rung=1, opened=True)
+        self.call("close", run_id=run, need_id=need, status="answered", owner="a", answer="x", confidence="high",
+                  timeout=TIMEOUT, leads=[{"text": "low value lead", "value": 0.1}, {"text": "high value lead", "value": 0.9}])
+        issues = self.call("review", run_id=run)["findings"][0]["issues"]
+        self.assertTrue(any("not structured" in i for i in issues))
+        leads = self.call("status", run_id=run)["unused_leads"]
+        self.assertEqual(leads[0]["text"], "high value lead")
+
+
+class ForecastAndLibraryTests(unittest.TestCase):
+    setUp, tearDown, call = BoardTests.setUp, BoardTests.tearDown, BoardTests.call
+
+    def test_forecast_log_scoring_and_calibration(self):
+        run = self.call("start", question="q", resolution="r", tier="quick")["run_id"]
+        with self.assertRaises(ValueError):
+            self.call("forecast", run_id=run, event="e", probability=1.5, due="2027-03-31", criteria="c")
+        past = self.call("forecast", run_id=run, event="strike by March", probability=0.27, due="2020-01-01",
+                         criteria="acknowledged strike")["forecast_id"]
+        self.assertEqual(self.call("calibration")["due_for_scoring"][0]["id"], past)
+        self.assertEqual(self.call("start", question="q2", resolution="r", tier="quick")["forecasts_due"][0]["id"], past)
+        scored = self.call("score_forecast", forecast_id=past, outcome=False)
+        self.assertAlmostEqual(scored["brier"], 0.0729)
+        cal = self.call("calibration")
+        self.assertEqual(cal["scored"], 1)
+        self.assertEqual(cal["due_for_scoring"], [])
+
+    def test_lens_library_and_analyses(self):
+        run = self.call("start", question="q", resolution="r", tier="quick")["run_id"]
+        self.call("lens_library", field="Geopolitics", save=["Actors", "Force posture"])
+        self.call("lens_library", field="geopolitics", save=["Force posture"])
+        self.assertEqual(self.call("lens_library", field="geopolitics")["lenses"][0], "Force posture")
+        with self.assertRaises(ValueError):
+            self.call("analysis", run_id=run, kind="poem", title="t", body="x")
+        self.assertTrue(self.call("analysis", run_id=run, kind="actor_desk", title="China", body={"wants": "oil"})["saved"])

@@ -70,12 +70,17 @@ CREATE TABLE IF NOT EXISTS evidence (id TEXT PRIMARY KEY, run TEXT, need TEXT, c
   observed TEXT, url TEXT, origin TEXT, reliability TEXT, credibility TEXT, rung INTEGER, opened INTEGER,
   computed INTEGER, by TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS verdicts (id INTEGER PRIMARY KEY, run TEXT, need TEXT, owner TEXT, verdict TEXT,
-  answer TEXT, confidence TEXT, at TEXT);
+  answer TEXT, confidence TEXT, at TEXT, direction INTEGER, plow REAL, phigh REAL, key_figure REAL);
 CREATE TABLE IF NOT EXISTS links (id INTEGER PRIMARY KEY, run TEXT, source TEXT, target TEXT, relation TEXT,
   note TEXT, outcome TEXT, resolution TEXT);
 CREATE TABLE IF NOT EXISTS passes (id INTEGER PRIMARY KEY, run TEXT, kind TEXT, scope TEXT, operator TEXT,
   added INTEGER, decisive_added INTEGER, at TEXT, considered TEXT);
-CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY, run TEXT, need TEXT, text TEXT, used INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY, run TEXT, need TEXT, text TEXT, used INTEGER DEFAULT 0,
+  value REAL DEFAULT 0.5);
+CREATE TABLE IF NOT EXISTS analyses (id INTEGER PRIMARY KEY, run TEXT, kind TEXT, title TEXT, body TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS forecasts (id INTEGER PRIMARY KEY, run TEXT, event TEXT, probability REAL, due TEXT,
+  criteria TEXT, source TEXT, outcome INTEGER, resolved TEXT, brier REAL, at TEXT);
+CREATE TABLE IF NOT EXISTS lens_library (field TEXT, title TEXT, uses INTEGER DEFAULT 1, PRIMARY KEY(field, title));
 CREATE TABLE IF NOT EXISTS snapshots (id INTEGER PRIMARY KEY, run TEXT, answer TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS hosts (host TEXT PRIMARY KEY, blocks INTEGER DEFAULT 0, successes INTEGER DEFAULT 0,
   last_block TEXT, last_success TEXT, note TEXT);
@@ -109,7 +114,9 @@ def connect(path=None):
 
 
 # Columns added after a board file may already exist; CREATE TABLE IF NOT EXISTS does not add them.
-MIGRATIONS = (("attempts", "violation", "TEXT"), ("passes", "considered", "TEXT"))
+MIGRATIONS = (("attempts", "violation", "TEXT"), ("passes", "considered", "TEXT"), ("verdicts", "direction", "INTEGER"),
+              ("verdicts", "plow", "REAL"), ("verdicts", "phigh", "REAL"), ("verdicts", "key_figure", "REAL"),
+              ("leads", "value", "REAL DEFAULT 0.5"))
 
 
 def _migrate(db):
@@ -215,6 +222,7 @@ def start(db, request):
     _publish(db, run_id)
     return dict(run_id=run_id, tier=tier, limits=TIERS[tier], deadline=_iso(deadline),
                 ladder=LADDER, rungs=RUNGS, operators=OPERATORS, known_blocked_hosts=blocked, lessons=lessons,
+                forecasts_due=calibration(db)["due_for_scoring"],
                 next="Run every expansion operator at the root (board_pass), add needs (board_add_need), "
                      "then staff analysts with the run_id and their need_ids.")
 
@@ -502,9 +510,11 @@ def close(db, request):
     if problems:
         return dict(closed=False, rejected=problems, **_ladder_view(db, run, need))
     verdict = _text(request.get("verdict", answer[:120]), "verdict", 200)
-    db.execute("INSERT INTO verdicts(run,need,owner,verdict,answer,confidence,at) VALUES(?,?,?,?,?,?,?)",
-               (run["id"], need["id"], owner, verdict, answer, confidence, _iso()))
-    owners = db.execute("SELECT owner, verdict, confidence FROM verdicts WHERE run=? AND need=? ORDER BY id DESC",
+    structure = _structure(request)
+    db.execute("INSERT INTO verdicts(run,need,owner,verdict,answer,confidence,at,direction,plow,phigh,key_figure) "
+               "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+               (run["id"], need["id"], owner, verdict, answer, confidence, _iso(), *structure))
+    owners = db.execute("SELECT * FROM verdicts WHERE run=? AND need=? ORDER BY id DESC",
                         (run["id"], need["id"])).fetchall()
     distinct = {}
     for row in owners:
@@ -512,16 +522,21 @@ def close(db, request):
     needs_second = (bool(need["decisive"]) and need["kind"] != "lens" and run["tier"] == "deep"
                     and status == "answered" and len(distinct) < 2)
     for lead in request.get("leads") or []:
-        if isinstance(lead, str) and lead.strip():
-            db.execute("INSERT INTO leads(run,need,text) VALUES(?,?,?)", (run["id"], need["id"], lead.strip()[:500]))
+        text, value = (lead, 0.5) if isinstance(lead, str) else (
+            (lead.get("text"), lead.get("value", 0.5)) if isinstance(lead, dict) else (None, None))
+        if isinstance(text, str) and text.strip():
+            value = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1 else 0.5
+            db.execute("INSERT INTO leads(run,need,text,value) VALUES(?,?,?,?)",
+                       (run["id"], need["id"], text.strip()[:500], value))
     contradiction = None
     if len(distinct) >= 2:
-        verdicts = list(distinct.values())[:2]
-        if verdicts[0]["verdict"].casefold() != verdicts[1]["verdict"].casefold():
+        first, second = list(distinct.values())[:2]
+        reason = _differ(first, second)
+        if reason:
             db.execute("INSERT INTO links(run,source,target,relation,note) VALUES(?,?,?,?,?)",
                        (run["id"], need["id"], need["id"], "contradicts",
-                        f"Independent analysts differ: '{verdicts[0]['verdict']}' vs '{verdicts[1]['verdict']}'"))
-            contradiction = "The two independent verdicts differ. A contradiction was opened for cross-examination."
+                        f"Independent analysts differ ({reason}): '{first['verdict']}' vs '{second['verdict']}'"))
+            contradiction = f"The independent verdicts differ ({reason}). A contradiction was opened for cross-examination."
     final = "second_opinion" if needs_second else status
     db.execute("UPDATE needs SET status=?, answer=?, confidence=?, likelihood=?, gap=?, timeout=?, closed=? WHERE id=?",
                (final, answer, confidence, request.get("likelihood"), json.dumps(request.get("gap")) if
@@ -532,6 +547,39 @@ def close(db, request):
     return dict(closed=final != "second_opinion", status=final, contradiction=contradiction,
                 next="A decisive need in a deep run needs a second independent analyst before it counts as closed."
                 if needs_second else None)
+
+
+def _structure(request):
+    """Optional structured verdict: direction -2..2, probability [low, high] in 0..1, key_figure (a number)."""
+    direction = request.get("direction")
+    if direction is not None and (type(direction) is not int or not -2 <= direction <= 2):
+        raise ValueError("direction must be a whole number from -2 (strongly against) to 2 (strongly for)")
+    band = request.get("probability")
+    low = high = None
+    if band is not None:
+        if (not isinstance(band, list) or len(band) != 2 or any(isinstance(x, bool) or not isinstance(x, (int, float))
+                                                                for x in band) or not 0 <= band[0] <= band[1] <= 1):
+            raise ValueError("probability must be [low, high] with 0 <= low <= high <= 1")
+        low, high = float(band[0]), float(band[1])
+    figure = request.get("key_figure")
+    if figure is not None and (isinstance(figure, bool) or not isinstance(figure, (int, float))):
+        raise ValueError("key_figure must be a number")
+    return direction, low, high, None if figure is None else float(figure)
+
+
+def _differ(a, b):
+    """Why two structured verdicts genuinely disagree, or None. Different wording alone is not a disagreement."""
+    if a["direction"] is not None and b["direction"] is not None:
+        if a["direction"] * b["direction"] < 0 or abs(a["direction"] - b["direction"]) >= 2:
+            return f"direction {a['direction']} vs {b['direction']}"
+    if None not in (a["plow"], a["phigh"], b["plow"], b["phigh"]):
+        if a["phigh"] + 0.05 < b["plow"] or b["phigh"] + 0.05 < a["plow"]:
+            return f"probability {a['plow']:.2f}-{a['phigh']:.2f} vs {b['plow']:.2f}-{b['phigh']:.2f}"
+    if a["key_figure"] is not None and b["key_figure"] is not None:
+        base = max(abs(a["key_figure"]), abs(b["key_figure"]), 1e-9)
+        if abs(a["key_figure"] - b["key_figure"]) / base > 0.15:
+            return f"key figure {a['key_figure']:g} vs {b['key_figure']:g}"
+    return None
 
 
 def rework(db, request):
@@ -678,6 +726,11 @@ def review(db, request):
         timeout = json.loads(need["timeout"]) if need["timeout"] else {}
         if timeout and len(timeout.get("what_does_not_fit", "")) < 15:
             issues.append("diagnostic time-out is perfunctory")
+        if need["decisive"] and need["kind"] != "lens" and need["status"] == "answered" and not db.execute(
+                "SELECT 1 FROM verdicts WHERE need=? AND (direction IS NOT NULL OR plow IS NOT NULL OR key_figure IS NOT NULL)",
+                (need["id"],)).fetchone():
+            issues.append("decisive verdict is not structured (direction, probability or key_figure); it cannot be "
+                          "compared with a second opinion")
         broken = db.execute("SELECT COUNT(*) FROM attempts WHERE run=? AND need=? AND violation IS NOT NULL",
                             (run["id"], need["id"])).fetchone()[0]
         if broken:
@@ -711,8 +764,8 @@ def _status(db, run):
     contradictions = db.execute("SELECT id, note, outcome FROM links WHERE run=? AND relation='contradicts'",
                                 (run["id"],)).fetchall()
     unresolved = [dict(id=c["id"], note=c["note"]) for c in contradictions if not c["outcome"]]
-    unused = [dict(id=r["id"], need=r["need"], text=r["text"]) for r in
-              db.execute("SELECT * FROM leads WHERE run=? AND used=0", (run["id"],))][:20]
+    unused = [dict(id=r["id"], need=r["need"], text=r["text"], value=r["value"]) for r in
+              db.execute("SELECT * FROM leads WHERE run=? AND used=0 ORDER BY value DESC, id", (run["id"],))][:20]
     lenses = [n for n in needs if n["kind"] == "lens" and n["decisive"]]
     lens_scopes = {p["scope"] for p in db.execute("SELECT scope FROM passes WHERE run=? AND kind='expansion'", (run["id"],))}
     unexpanded = [dict(id=n["id"], title=n["title"]) for n in lenses if n["id"] not in lens_scopes]
@@ -796,6 +849,90 @@ def finish(db, request):
     return dict(finished=True, stop_reason=state["stop_reason"])
 
 
+ANALYSIS_KINDS = ("scout", "actor_desk", "backcast", "integrator", "deception", "red_team", "cross_examination",
+                  "scorecard", "hypotheses", "forecast_inputs", "owner_request", "answer_check")
+
+
+def add_analysis(db, request):
+    """Record a cross-need analysis (an actor desk, the integrator, a red team) so it survives and can be audited."""
+    run = _run(db, request.get("run_id"))
+    kind = request.get("kind")
+    if kind not in ANALYSIS_KINDS:
+        raise ValueError(f"kind must be one of {', '.join(ANALYSIS_KINDS)}")
+    body = request.get("body")
+    if not isinstance(body, (dict, list, str)) or not body:
+        raise ValueError("body must be the analysis as text or JSON")
+    db.execute("INSERT INTO analyses(run,kind,title,body,at) VALUES(?,?,?,?,?)",
+               (run["id"], kind, _text(request.get("title"), "title", 300), json.dumps(body, ensure_ascii=False), _iso()))
+    db.commit()
+    _publish(db, run["id"])
+    return dict(saved=True)
+
+
+def forecast(db, request):
+    """Log a dated forecast for later scoring (the owner consented to automatic logging)."""
+    run = _run(db, request.get("run_id"))
+    probability = request.get("probability")
+    if isinstance(probability, bool) or not isinstance(probability, (int, float)) or not 0 <= probability <= 1:
+        raise ValueError("probability must be a number from 0 to 1")
+    due = _text(request.get("due"), "due (YYYY-MM-DD, when the event can be judged)", 40)
+    try:
+        datetime.fromisoformat(due)
+    except ValueError:
+        raise ValueError("due must be a date written as YYYY-MM-DD") from None
+    cur = db.execute("INSERT INTO forecasts(run,event,probability,due,criteria,source,at) VALUES(?,?,?,?,?,?,?)",
+                     (run["id"], _text(request.get("event"), "event", 500), float(probability), due,
+                      _text(request.get("criteria"), "criteria (exactly what makes it true)", 1000),
+                      request.get("source", "council"), _iso()))
+    db.commit()
+    return dict(forecast_id=cur.lastrowid)
+
+
+def score_forecast(db, request):
+    forecast_id = request.get("forecast_id")
+    row = db.execute("SELECT * FROM forecasts WHERE id=?", (forecast_id,)).fetchone()
+    if row is None:
+        raise ValueError("Unknown forecast_id")
+    outcome = request.get("outcome")
+    if type(outcome) is not bool:
+        raise ValueError("outcome must be true (it happened) or false")
+    brier = round((row["probability"] - (1.0 if outcome else 0.0)) ** 2, 6)
+    db.execute("UPDATE forecasts SET outcome=?, resolved=?, brier=? WHERE id=?", (int(outcome), _iso(), brier, forecast_id))
+    db.commit()
+    return dict(forecast_id=forecast_id, brier=brier)
+
+
+def calibration(db, request=None):
+    rows = db.execute("SELECT probability, outcome, brier, source FROM forecasts WHERE outcome IS NOT NULL").fetchall()
+    due = [dict(id=r["id"], event=r["event"], due=r["due"], probability=r["probability"]) for r in
+           db.execute("SELECT * FROM forecasts WHERE outcome IS NULL AND due <= ? ORDER BY due", (_iso()[:10],))][:20]
+    buckets = {}
+    for r in rows:
+        b = min(int(r["probability"] * 5), 4)
+        buckets.setdefault(b, []).append(r)
+    table = [dict(range=f"{b * 20}-{b * 20 + 20}%", forecasts=len(v),
+                  happened=round(sum(x["outcome"] for x in v) / len(v), 3)) for b, v in sorted(buckets.items())]
+    return dict(scored=len(rows), mean_brier=round(sum(r["brier"] for r in rows) / len(rows), 4) if rows else None,
+                buckets=table, due_for_scoring=due,
+                note="Brier 0 is perfect, 0.25 is a coin flip. Score due forecasts with board_score_forecast.")
+
+
+def lens_library(db, request):
+    """Lenses used for a field in earlier runs, most used first, so reruns start from the same map."""
+    field = _text(request.get("field"), "field", 80).casefold()
+    save = request.get("save")
+    if save is not None:
+        if not isinstance(save, list):
+            raise ValueError("save must be a list of lens titles")
+        for title in save[:60]:
+            if isinstance(title, str) and title.strip():
+                db.execute("INSERT INTO lens_library(field,title) VALUES(?,?) ON CONFLICT(field,title) DO UPDATE SET "
+                           "uses=uses+1", (field, title.strip()[:200]))
+        db.commit()
+    return dict(field=field, lenses=[r["title"] for r in db.execute(
+        "SELECT title FROM lens_library WHERE field=? ORDER BY uses DESC, title LIMIT 40", (field,))])
+
+
 def export(db, request):
     run = _run(db, request.get("run_id"))
     return dict(markdown=_markdown(db, run))
@@ -844,7 +981,8 @@ def _publish(db, run_id):
 ACTIONS = {"start": start, "add_need": add_need, "plan_routes": plan_routes, "check_route": check_route,
            "attempt": attempt,
            "evidence": add_evidence, "close": close, "rework": rework, "drop": drop, "link": link, "resolve": resolve,
-           "pass": record_pass, "snapshot": snapshot, "review": review, "status": status, "use_lead": use_lead,
+           "pass": record_pass, "snapshot": snapshot, "analysis": add_analysis, "forecast": forecast,
+           "score_forecast": score_forecast, "calibration": calibration, "lens_library": lens_library, "review": review, "status": status, "use_lead": use_lead,
            "finish": finish, "export": export}
 
 

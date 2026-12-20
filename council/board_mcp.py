@@ -59,7 +59,9 @@ SPECS = {
                     "verdict (for comparing independent analysts) and likelihood; confidence high|moderate|low; "
                     "timeout{first_idea_accepted, what_does_not_fit, alternatives, worst_case} (the diagnostic "
                     "time-out); for a gap also gap{why, decision_impact, would_close}; optional leads[] (new questions "
-                    "you found). Rejected if: no route plan; answered without opened or computed evidence; a decisive "
+                    "you found, as text or {text, value 0-1}); for answered needs a structured verdict: direction -2..2 "
+                    "(against..for the resolution or decision), probability [low, high] and key_figure where it "
+                    "applies, so independent verdicts are compared on substance, not wording. Rejected if: no route plan; answered without opened or computed evidence; a decisive "
                     "need without a rung 1-4 reliable source or two independent origins; a gap declared before the "
                     "ladder was walked (including method research, footprint or estimate) unless the budget is spent. "
                     "In deep runs a decisive need needs two independent analysts; differing verdicts open a "
@@ -99,6 +101,21 @@ SPECS = {
                      "Finish the run when can_stop is true. lessons[]: what worked, what failed, which sources and "
                      "routes to prefer or avoid next time (kept for future runs)."),
     "board_export": ("export", ["run_id"], "The board as a readable map (markdown)."),
+    "board_analysis": ("analysis", ["run_id", "kind", "title", "body"],
+                       "Record a cross-need analysis: kind scout, actor_desk, backcast, integrator, deception, red_team, "
+                       "cross_examination, scorecard, hypotheses, forecast_inputs, owner_request or answer_check; body as "
+                       "text or JSON."),
+    "board_forecast": ("forecast", ["run_id", "event", "probability", "due", "criteria"],
+                       "Log a dated forecast (probability 0-1, due YYYY-MM-DD, criteria that make it true) for automatic "
+                       "scoring later. The owner consented to automatic logging of the council's forecasts."),
+    "board_score_forecast": ("score_forecast", ["forecast_id", "outcome"],
+                             "Score a forecast that can now be judged: outcome true or false. Returns its Brier score."),
+    "board_calibration": ("calibration", [],
+                          "Track record: scored forecasts, mean Brier, calibration buckets and forecasts now due for "
+                          "scoring."),
+    "board_lens_library": ("lens_library", ["field"],
+                           "Lenses used for a field in earlier runs (optionally save[] new ones) so reruns start from "
+                           "the same map."),
 }
 TOOLS = {name: (_tool(action), text) for name, (action, _, text) in SPECS.items()}
 REQUIRED = {name: fields for name, (_, fields, _) in SPECS.items()}

@@ -1,0 +1,65 @@
+{
+  "note": "Primary and official sources with free endpoints. status: tested = fetched from the owner's machine on 2026-12-20; refuses_fetcher = answered 403 to the council fetcher (use the archived copy or feed); untested = not yet checked. {q} is a URL-encoded query.",
+  "fields": {
+    "general": [
+      {"name": "Wayback Machine availability", "url": "https://archive.org/wayback/available?url={q}", "kind": "api", "covers": "archived copy of any blocked page", "status": "tested"},
+      {"name": "Crossref works search", "url": "https://api.crossref.org/works?query={q}&rows=10", "kind": "api", "covers": "academic papers metadata", "status": "tested"},
+      {"name": "UN News Middle East feed", "url": "https://news.un.org/feed/subscribe/en/news/region/middle-east/feed/rss.xml", "kind": "feed", "covers": "UN statements and Security Council", "status": "tested"},
+      {"name": "Federal Register documents", "url": "https://www.federalregister.gov/api/v1/documents.json?per_page=20&conditions[term]={q}", "kind": "api", "covers": "US executive orders, sanctions rules, regulations", "status": "tested"},
+      {"name": "World Bank indicators", "url": "https://api.worldbank.org/v2/country/{country}/indicator/{indicator}?format=json&per_page=60", "kind": "api", "covers": "GDP inflation unemployment trade by country", "status": "tested"}
+    ],
+    "markets": [
+      {"name": "Yahoo Finance chart JSON", "url": "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=2y&interval=1d", "kind": "series", "covers": "price history futures (GC=F gold, SI=F silver, CL=F oil, DX-Y.NYB dollar index, ^VIX), daily OHLC and volume", "status": "tested"},
+      {"name": "FRED series CSV", "url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}", "kind": "series", "covers": "real yields DFII10, nominal DGS10, breakevens T10YIE, dollar DTWEXBGS, fed funds DFF", "status": "tested"},
+      {"name": "CFTC Commitments of Traders, COMEX disaggregated", "url": "https://www.cftc.gov/dea/futures/deacmxsf.htm", "kind": "page", "covers": "positioning by trader group: managed money, swap dealers, producers, open interest", "status": "tested"},
+      {"name": "CME FedWatch", "url": "https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html", "kind": "page", "covers": "market-implied Fed rate path", "status": "tested"},
+      {"name": "World Gold Council ETF holdings and flows", "url": "https://www.gold.org/goldhub/data/gold-etfs-holdings-and-flows", "kind": "page", "covers": "gold ETF holdings flows by region", "status": "tested"},
+      {"name": "World Gold Council central bank reserves", "url": "https://www.gold.org/goldhub/data/gold-reserves-by-country", "kind": "page", "covers": "central bank gold holdings and purchases", "status": "tested"},
+      {"name": "Investing.com economic calendar", "url": "https://www.investing.com/economic-calendar/", "kind": "page", "covers": "release dates consensus and previous values", "status": "tested"},
+      {"name": "Forex Factory calendar", "url": "https://www.forexfactory.com/calendar", "kind": "page", "covers": "release dates, forecast and actual", "status": "tested"},
+      {"name": "SEC EDGAR full-text search", "url": "https://efts.sec.gov/LATEST/search-index?q={q}", "kind": "api", "covers": "company filings, 13F holdings of large funds", "status": "tested"},
+      {"name": "Polymarket markets", "url": "https://gamma-api.polymarket.com/markets?limit=50&closed=false&search={q}", "kind": "api", "covers": "prediction-market probabilities", "status": "tested"},
+      {"name": "Caldara-Iacoviello geopolitical risk index", "url": "https://www.matteoiacoviello.com/gpr.htm", "kind": "page", "covers": "GPR index threats and acts", "status": "tested"}
+    ],
+    "geopolitics": [
+      {"name": "Metaculus questions", "url": "https://www.metaculus.com/api2/questions/?search={q}&limit=20", "kind": "api", "covers": "community forecasts on wars, elections, crises", "status": "tested"},
+      {"name": "Polymarket markets", "url": "https://gamma-api.polymarket.com/markets?limit=50&closed=false&search={q}", "kind": "api", "covers": "prediction-market probabilities on strikes, ceasefires, leaders", "status": "tested"},
+      {"name": "IAEA top news feed", "url": "https://www.iaea.org/feeds/topnews", "kind": "feed", "covers": "IAEA statements, Board of Governors, Iran reports", "status": "tested"},
+      {"name": "UK Maritime Trade Operations incidents", "url": "https://www.ukmto.org/recent-incidents", "kind": "page", "covers": "Gulf, Hormuz and Red Sea shipping incidents", "status": "tested"},
+      {"name": "US Congress bills and votes", "url": "https://www.congress.gov/search?q={q}", "kind": "page", "covers": "war powers resolutions, sanctions bills", "status": "untested"},
+      {"name": "House Clerk roll call votes", "url": "https://clerk.house.gov/Votes", "kind": "page", "covers": "recorded votes", "status": "untested"},
+      {"name": "EASA conflict zone bulletins", "url": "https://www.easa.europa.eu/en/domains/air-operations/czibs", "kind": "page", "covers": "airspace risk notices", "status": "untested"},
+      {"name": "Lloyd's Market Association Joint War Committee listed areas", "url": "https://lmalloyds.com/committee/joint-war-committee/", "kind": "page", "covers": "war-risk insurance listed areas", "status": "untested"},
+      {"name": "CENTCOM press releases (archived copy)", "url": "https://archive.org/wayback/available?url=centcom.mil/MEDIA/PRESS-RELEASES/", "kind": "api", "covers": "US military statements", "status": "refuses_fetcher"},
+      {"name": "US State Department press releases (archived copy)", "url": "https://archive.org/wayback/available?url=state.gov/press-releases/", "kind": "api", "covers": "US diplomatic statements, travel advisories", "status": "refuses_fetcher"},
+      {"name": "Yahoo Finance chart JSON for oil and gold", "url": "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=1y&interval=1d", "kind": "series", "covers": "market-implied risk: CL=F, BZ=F, GC=F, ^OVX oil volatility", "status": "tested"}
+    ],
+    "medicine": [
+      {"name": "PubMed search", "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term={q}&retmax=20&retmode=json&sort=relevance", "kind": "api", "covers": "studies, reviews, guidelines", "status": "tested"},
+      {"name": "PubMed summaries", "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&id={ids}&retmode=json", "kind": "api", "covers": "titles, journals, dates for PubMed ids", "status": "untested"},
+      {"name": "ClinicalTrials.gov studies", "url": "https://clinicaltrials.gov/api/v2/studies?query.cond={q}&pageSize=20", "kind": "api", "covers": "trials, status, results", "status": "tested"},
+      {"name": "openFDA drug labels", "url": "https://api.fda.gov/drug/label.json?search=openfda.generic_name:{q}&limit=3", "kind": "api", "covers": "indications, dosing, renal adjustment, contraindications", "status": "tested"},
+      {"name": "KDIGO guidelines", "url": "https://kdigo.org/guidelines/", "kind": "page", "covers": "kidney disease guidelines", "status": "untested"},
+      {"name": "NICE guidance", "url": "https://www.nice.org.uk/search?q={q}", "kind": "page", "covers": "clinical guidance", "status": "untested"},
+      {"name": "Iran Food and Drug Administration", "url": "https://www.fda.gov.ir/", "kind": "page", "covers": "drug availability and approvals in Iran", "status": "untested"}
+    ],
+    "law": [
+      {"name": "Iran Majlis Research Center law database", "url": "https://rc.majlis.ir/fa/law/search?q={q}", "kind": "page", "covers": "official text of Iranian statutes", "status": "untested"},
+      {"name": "Iran official gazette", "url": "https://rrk.ir/", "kind": "page", "covers": "official publication of laws and company notices", "status": "untested"},
+      {"name": "Iran judiciary unified precedents and advisory opinions", "url": "https://www.eadl.ir/", "kind": "page", "covers": "advisory opinions of the judiciary legal department", "status": "untested"},
+      {"name": "Federal Register documents", "url": "https://www.federalregister.gov/api/v1/documents.json?per_page=20&conditions[term]={q}", "kind": "api", "covers": "US rules", "status": "tested"}
+    ],
+    "iran_economy": [
+      {"name": "Central Bank of Iran", "url": "https://www.cbi.ir/", "kind": "page", "covers": "official rates, inflation, circulars", "status": "tested"},
+      {"name": "TGJU market prices", "url": "https://www.tgju.org/", "kind": "page", "covers": "free-market dollar, gold coin, gold gram prices", "status": "tested"},
+      {"name": "Statistical Centre of Iran", "url": "https://amar.org.ir/", "kind": "page", "covers": "official inflation and statistics", "status": "refuses_fetcher"},
+      {"name": "Codal disclosures", "url": "https://www.codal.ir/", "kind": "page", "covers": "listed company filings", "status": "untested"},
+      {"name": "World Bank indicators for Iran", "url": "https://api.worldbank.org/v2/country/IRN/indicator/{indicator}?format=json&per_page=60", "kind": "api", "covers": "macro series", "status": "tested"}
+    ],
+    "business": [
+      {"name": "SEC EDGAR full-text search", "url": "https://efts.sec.gov/LATEST/search-index?q={q}", "kind": "api", "covers": "company filings and comparable cases", "status": "tested"},
+      {"name": "Crossref works search", "url": "https://api.crossref.org/works?query={q}&rows=10", "kind": "api", "covers": "research and case studies", "status": "tested"},
+      {"name": "World Bank indicators", "url": "https://api.worldbank.org/v2/country/{country}/indicator/{indicator}?format=json&per_page=60", "kind": "api", "covers": "market size and macro context", "status": "tested"}
+    ]
+  }
+}
