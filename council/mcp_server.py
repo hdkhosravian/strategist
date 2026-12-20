@@ -56,38 +56,41 @@ EXAMPLES = {
 PROTOCOL = "2024-11-05"
 
 
-def call(name, arguments):
-    if name not in TOOLS or not isinstance(arguments, dict):
+def call(name, arguments, tools=None):
+    tools = TOOLS if tools is None else tools
+    if name not in tools or not isinstance(arguments, dict):
         raise ValueError("Unknown tool or arguments")
     request = dict(arguments, op=name)
     bounded(request)
-    return TOOLS[name][0](request)
+    return tools[name][0](request)
 
 
-def handle(message):
+def handle(message, tools=None, required=None, server="council"):
+    tools = TOOLS if tools is None else tools
+    required = REQUIRED if required is None else required
     method, ident = message.get("method"), message.get("id")
     if ident is None:
         return None  # Notifications such as notifications/initialized need no reply.
     if method == "initialize":
         result = {"protocolVersion": PROTOCOL, "capabilities": {"tools": {}},
-                  "serverInfo": {"name": "council", "version": "1"}}
+                  "serverInfo": {"name": server, "version": "1"}}
     elif method == "ping":
         result = {}
     elif method == "tools/list":
         result = {"tools": [{"name": name, "description": text + EXAMPLES.get(name, ""),
                              "inputSchema": {"type": "object", "additionalProperties": True,
-                                             "required": REQUIRED.get(name, []),
-                                             "properties": {field: {} for field in REQUIRED.get(name, [])}}}
-                            for name, (_, text) in TOOLS.items()]}
+                                             "required": required.get(name, []),
+                                             "properties": {field: {} for field in required.get(name, [])}}}
+                            for name, (_, text) in tools.items()]}
     elif method == "tools/call":
         params = message.get("params") or {}
         try:
-            output = encode_result(call(params.get("name"), params.get("arguments") or {}))
+            output = encode_result(call(params.get("name"), params.get("arguments") or {}, tools))
             result = {"content": [{"type": "text", "text": output}], "isError": False}
         except (ValueError, TypeError, KeyError, RecursionError) as exc:
             # Return the field contract so the caller can correct the request and call again.
-            hint = (TOOLS[params.get("name")][1] + EXAMPLES.get(params.get("name"), "")
-                    if params.get("name") in TOOLS else "Unknown tool.")
+            hint = (tools[params.get("name")][1] + EXAMPLES.get(params.get("name"), "")
+                    if params.get("name") in tools else "Unknown tool.")
             result = {"content": [{"type": "text", "text": f"Rejected input: {exc}. Expected: {hint} "
                                    "Correct the fields and call again."}], "isError": True}
     else:
@@ -95,7 +98,7 @@ def handle(message):
     return {"jsonrpc": "2.0", "id": ident, "result": result}
 
 
-def main(stdin=sys.stdin, stdout=sys.stdout):
+def main(stdin=sys.stdin, stdout=sys.stdout, **server):
     for line in stdin:
         if not line.strip():
             continue
@@ -104,7 +107,7 @@ def main(stdin=sys.stdin, stdout=sys.stdout):
         except ValueError:
             reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
         else:
-            reply = handle(message) if isinstance(message, dict) else None
+            reply = handle(message, **server) if isinstance(message, dict) else None
         if reply is not None:
             stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
             stdout.flush()
