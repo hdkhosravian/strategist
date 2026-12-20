@@ -10,7 +10,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 
 const MODELS = { "claude-code-sonnet": "sonnet", "claude-code-opus": "opus", "claude-code-haiku": "haiku" };
 const MAX_BODY = 8 * 1024 * 1024;
-const MAX_ACTIVE = Number(process.env.SHIM_MAX_ACTIVE || 6);
+const MAX_ACTIVE = Number(process.env.SHIM_MAX_ACTIVE || 12);
 let active = 0;
 
 // Restrict tool names at generation time to the tools Hermes offered in this request.
@@ -56,15 +56,23 @@ export function render({ messages = [], tools = [] }, nonce = randomUUID().repla
   const names = new Map();
   for (const m of messages) for (const c of m.tool_calls ?? []) names.set(c.id, c.function?.name);
   const clipped = (m) => (CLIPPED_TOOLS.has(names.get(m.tool_call_id)) ? clip(text(m.content)) : text(m.content));
-  for (const m of messages) {
+  // In a board run, findings live on the shared board, so older tool results are trimmed to keep the
+  // transcript small enough for weaker models; the latest KEEP_RECENT stay whole.
+  const boardRun = isBoardRun(messages);
+  const toolIndexes = messages.map((m, i) => (m.role === "tool" ? i : -1)).filter((i) => i >= 0);
+  const recent = new Set(toolIndexes.slice(-KEEP_RECENT));
+  messages.forEach((m, index) => {
     if (m.role === "system" || m.role === "developer") system.push(text(m.content));
-    else if (m.role === "tool") turn("tool_result", clipped(m), ` call="${String(m.tool_call_id ?? "")}"`);
+    else if (m.role === "tool") {
+      const body = clipped(m);
+      turn("tool_result", boardRun && !recent.has(index) ? trimOld(body) : body, ` call="${String(m.tool_call_id ?? "")}"`);
+    }
     else if (m.role === "assistant") {
       const body = text(m.content);
       if (body) turn("assistant", body);
       for (const c of m.tool_calls ?? []) turn("assistant_tool_call", `${c.function?.name} ${c.function?.arguments ?? "{}"}`, ` call="${String(c.id)}"`);
     } else turn(m.role === "user" ? "user" : "other", text(m.content));
-  }
+  });
   const offered = tools.filter((t) => t.type === "function" && t.function?.name);
   const catalog = offered.map((t) => `- ${t.function.name}: ${t.function.description ?? ""}\n  parameters: ${JSON.stringify(t.function.parameters ?? {})}`);
   system.push(
@@ -87,6 +95,47 @@ export function render({ messages = [], tools = [] }, nonce = randomUUID().repla
   if (status) turns.push(status);
   turns.push("Write the next assistant turn.");
   return { system: system.join("\n\n"), prompt: turns.join("\n\n"), names: offered.map((t) => t.function.name) };
+}
+
+export const KEEP_RECENT = Number(process.env.SHIM_KEEP_RECENT || 4);
+const OLD_RESULT_CHARS = 1500;
+export function isBoardRun(messages = []) {
+  const firstUser = text(messages.find((m) => m.role === "user")?.content);
+  if (/BOARD run-[0-9a-f]{10}/.test(firstUser)) return true;
+  return messages.some((m) => (m.tool_calls ?? []).some((c) => /board_start/.test(`${c.function?.name} ${c.function?.arguments}`)));
+}
+export function trimOld(body) {
+  const value = String(body ?? "");
+  if (value.length <= OLD_RESULT_CHARS) return value;
+  return `${value.slice(0, OLD_RESULT_CHARS)}\n[older result trimmed from ${value.length} characters; its findings are on the board]`;
+}
+
+// Fetches aimed at hosts the board knows to block are sent back once before Hermes runs them.
+const FETCH_TOOLS = /web_extract|read_page|verify_quote|fetch_table|fetch_series|read_pdf|render_page/;
+export function blockedTargets(reply, messages = [], dir = boardDir()) {
+  const run = /BOARD (run-[0-9a-f]{10})/.exec(text(messages.find((m) => m.role === "user")?.content))?.[1]
+    ?? [...messages].reverse().map((m) => /"run_id"\s*:\s*"(run-[0-9a-f]{10})"/.exec(text(m.content) + JSON.stringify(m.tool_calls ?? []))?.[1]).find(Boolean);
+  if (!run) return [];
+  let blocked = [];
+  try { blocked = JSON.parse(readFileSync(join(dir, `${run}.json`), "utf8")).blocked ?? []; } catch { return []; }
+  if (!blocked.length) return [];
+  const hits = [];
+  for (const call of reply.tool_calls ?? []) {
+    const name = call.name ?? call.function?.name ?? "";
+    const args = JSON.stringify(call.arguments ?? call.function?.arguments ?? {});
+    if (!FETCH_TOOLS.test(name + args)) continue;
+    for (const url of args.match(/https?:\/\/[^\s"'\\]+/g) ?? []) {
+      let host = "";
+      try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { continue; }
+      if (blocked.includes(host) && !/web\.archive\.org/.test(url)) hits.push(url);
+    }
+  }
+  return hits;
+}
+export function vetoPrompt(urls) {
+  return `\n\nThe board already knows these hosts block the council: ${urls.join(", ")}. Do not request them again. ` +
+    "Use another route instead: the archived copy (https://web.archive.org/web/2026/<url>), the site's RSS or Atom feed, " +
+    "an equivalent source, or the next ladder level.";
 }
 
 // Board awareness. Agents of a deep run carry "BOARD run-… NEED n…" in their brief. After every tool result
@@ -384,6 +433,11 @@ export function server() {
         let reply = await ask(MODELS[model], system, prompt, names);
         rememberReport(body.messages, reply);
         reply = repairFinal(body.messages, reply);
+        const vetoed = blockedTargets(reply, body.messages);
+        if (vetoed.length) {
+          const again = await ask(MODELS[model], system, prompt + vetoPrompt(vetoed), names);
+          if (!blockedTargets(again, body.messages).length) reply = again;
+        }
         const missing = missingPhases(body.messages, reply, names);
         if (missing.length) {
           const again = await ask(MODELS[model], system, prompt + phasePrompt(missing), names);

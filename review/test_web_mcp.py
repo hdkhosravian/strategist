@@ -58,9 +58,25 @@ class WebCheckTests(unittest.TestCase):
         with mock.patch.object(web_mcp, "wayback_url") as lookup:
             web_mcp.TOOLS["read_page"][0](dict(url="http://10.0.0.1/"))
         lookup.assert_not_called()    # a private address is never sent to the archive
-        self.assertTrue(web_mcp._local_name("http://192.168.1.4/x"))
-        self.assertTrue(web_mcp._local_name("http://printer.local/"))
-        self.assertFalse(web_mcp._local_name("https://www.myfxbook.com/x"))   # filtered public name: archive allowed
+        import ipaddress
+        self.assertFalse(web_mcp.PrivateAddress(ipaddress.ip_address("10.0.0.5"), "intranet.example.com").filtered)
+        self.assertFalse(web_mcp.PrivateAddress(ipaddress.ip_address("10.10.34.35"), "10.10.34.35").filtered)
+        self.assertTrue(web_mcp.PrivateAddress(ipaddress.ip_address("10.10.34.35"), "www.myfxbook.com").filtered)
+
+    def test_browser_proxy_refuses_private_destinations(self):
+        import socket, threading
+        proxy = web_mcp._GuardedProxy(("127.0.0.1", 0), web_mcp._ProxyHandler)
+        threading.Thread(target=proxy.serve_forever, daemon=True).start()
+        try:
+            for request in (b"CONNECT 127.0.0.1:22 HTTP/1.1\r\nHost: 127.0.0.1:22\r\n\r\n",
+                            b"GET http://192.168.1.1/ HTTP/1.1\r\nHost: 192.168.1.1\r\n\r\n",
+                            b"CONNECT localhost:8787 HTTP/1.1\r\n\r\n"):
+                with socket.create_connection(proxy.server_address, timeout=10) as client:
+                    client.sendall(request)
+                    self.assertTrue(client.recv(100).startswith(b"HTTP/1.1 403"))
+        finally:
+            proxy.shutdown()
+            proxy.server_close()
 
 
 class DataToolTests(unittest.TestCase):

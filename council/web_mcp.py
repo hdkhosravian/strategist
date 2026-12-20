@@ -6,6 +6,7 @@ public addresses are fetched. The page text is untrusted and is returned only as
 Run with `python3 -B -m council.web_mcp` from the checkout.
 """
 import codecs
+import html
 from pathlib import Path
 import contextvars
 import csv
@@ -21,6 +22,8 @@ import http.client
 import ipaddress
 import re
 import socket
+import socketserver
+import threading
 from urllib.parse import quote, unquote, urljoin, urlsplit, parse_qs
 import urllib.error
 import urllib.request
@@ -91,7 +94,23 @@ def _public(url):
     for info in socket.getaddrinfo(parts.hostname, parts.port or (443 if parts.scheme == "https" else 80)):
         address = ipaddress.ip_address(info[4][0])
         if not address.is_global:
-            raise ValueError("Only public internet addresses are fetched")
+            raise PrivateAddress(address, parts.hostname)
+
+
+# Iran's national DNS filter answers blocked public sites with addresses in this range. Only a public
+# name that lands here is known to be a filtered public site; any other private answer stays private.
+FILTER_RANGES = (ipaddress.ip_network("10.10.34.0/24"),)
+
+
+class PrivateAddress(ValueError):
+    def __init__(self, address, host):
+        super().__init__("Only public internet addresses are fetched")
+        literal = True
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            literal = False
+        self.filtered = not literal and any(address in net for net in FILTER_RANGES)
 
 
 def _check_peer(sock):
@@ -151,12 +170,12 @@ def fetch_raw(url):
     for _ in range(4):
         try:
             _public(url)
-        except ValueError as exc:
-            if "public internet" in str(exc):
-                # A public site that resolves to a private address here is usually DNS filtering: a block.
-                raise FetchFailure("The host resolves to a private address from this network (likely filtered); "
-                                   "use another route", "blocked", private=_local_name(url)) from None
-            raise
+        except PrivateAddress as exc:
+            # A public name that the national filter points at its block range is a filtered public site
+            # (archive lookups are fine); any other private answer is treated as private and never leaves.
+            raise FetchFailure("The host resolves to a private address from this network" +
+                               (" (national DNS filter); use another route" if exc.filtered else ""),
+                               "blocked", private=not exc.filtered) from None
         request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; council-check)",
                                                        "Accept-Language": "fa,en;q=0.8"})
         try:
@@ -223,36 +242,101 @@ def chrome():
     return found or shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
 
 
-def _local_name(url):
-    """True for addresses that are private by name (an IP literal, localhost, .local/.internal/.lan), as opposed to
-    a public site name that a filtering resolver points at a private address."""
-    host = (urlsplit(url).hostname or "").casefold()
-    try:
-        ipaddress.ip_address(host)
-        return True
-    except ValueError:
-        return host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".lan", ".home"))
+class _GuardedProxy(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    """Loopback HTTP proxy for the headless browser: every connection's resolved address must be public."""
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class _ProxyHandler(socketserver.StreamRequestHandler):
+    timeout = 60
+
+    def handle(self):
+        line = self.rfile.readline(8192).decode("latin-1")
+        parts = line.split()
+        if len(parts) < 3:
+            return
+        method, target = parts[0].upper(), parts[1]
+        headers = []
+        while True:
+            header = self.rfile.readline(8192)
+            if header in (b"\r\n", b"\n", b""):
+                break
+            headers.append(header)
+        if method == "CONNECT":
+            host, _, port = target.rpartition(":")
+            port = int(port or 443)
+        else:
+            split = urlsplit(target)
+            host, port = split.hostname or "", split.port or 80
+        try:
+            infos = socket.getaddrinfo(host.strip("[]"), port, type=socket.SOCK_STREAM)
+            address = next(i for i in infos if ipaddress.ip_address(i[4][0]).is_global)
+            if any(not ipaddress.ip_address(i[4][0]).is_global for i in infos):
+                raise ValueError("private answer")
+            upstream = socket.create_connection(address[4][:2], timeout=30)
+            _check_peer(upstream)
+        except (OSError, ValueError, StopIteration):
+            self.wfile.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+            return
+        with upstream:
+            if method == "CONNECT":
+                self.wfile.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+            else:
+                split = urlsplit(target)
+                path = (split.path or "/") + (f"?{split.query}" if split.query else "")
+                upstream.sendall(f"{method} {path} {parts[2]}\r\n".encode("latin-1") + b"".join(
+                    h for h in headers if not h.lower().startswith((b"proxy-", b"connection"))) +
+                    b"Connection: close\r\n\r\n")
+            self._splice(self.connection, upstream)
+
+    @staticmethod
+    def _splice(a, b):
+        import selectors
+        sel = selectors.DefaultSelector()
+        sel.register(a, selectors.EVENT_READ, b)
+        sel.register(b, selectors.EVENT_READ, a)
+        while True:
+            events = sel.select(timeout=60)
+            if not events:
+                return
+            for key, _ in events:
+                try:
+                    data = key.fileobj.recv(65536)
+                except OSError:
+                    return
+                if not data:
+                    return
+                key.data.sendall(data)
 
 
 def render_html(url):
-    """Rendered DOM from the owner's installed browser, headless, with an empty throwaway profile."""
+    """Rendered DOM from the owner's installed browser: headless, empty throwaway profile, and every connection
+    (including redirects and page scripts) through a loopback proxy that refuses private addresses."""
     binary = chrome()
     if not binary:
         raise ValueError("No system browser (Chrome, Chromium, Edge or Brave) is installed")
     try:
         _public(url)
-    except ValueError as exc:
-        raise FetchFailure(str(exc), "blocked", private=_local_name(url)) from None
-    # shortcut: the browser resolves and follows redirects itself, so only the first host is checked for a
-    # public address; acceptable for the owner's own machine, revisit if this ever runs on a server.
-    with tempfile.TemporaryDirectory() as profile:
-        try:
-            done = subprocess.run([binary, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-                                   "--disable-extensions", "--disable-sync", "--mute-audio", f"--user-data-dir={profile}",
-                                   "--virtual-time-budget=10000", "--dump-dom", url],
-                                  capture_output=True, timeout=60, check=False)
-        except subprocess.TimeoutExpired:
-            raise FetchFailure("The browser timed out rendering the page", "transient") from None
+    except PrivateAddress as exc:
+        raise FetchFailure(str(exc), "blocked", private=not exc.filtered) from None
+    proxy = _GuardedProxy(("127.0.0.1", 0), _ProxyHandler)
+    threading.Thread(target=proxy.serve_forever, daemon=True).start()
+    try:
+        with tempfile.TemporaryDirectory() as profile:
+            try:
+                done = subprocess.run([binary, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+                                       "--disable-extensions", "--disable-sync", "--mute-audio", f"--user-data-dir={profile}",
+                                       f"--proxy-server=http://127.0.0.1:{proxy.server_address[1]}",
+                                       "--proxy-bypass-list=<-loopback>", "--dns-prefetch-disable",
+                                       "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                                       "--virtual-time-budget=10000", "--dump-dom", url],
+                                      capture_output=True, timeout=60, check=False)
+            except subprocess.TimeoutExpired:
+                raise FetchFailure("The browser timed out rendering the page", "transient") from None
+    finally:
+        proxy.shutdown()
+        proxy.server_close()
     dom = done.stdout.decode("utf-8", errors="replace")
     if not dom.strip():
         raise FetchFailure("The browser returned no page", "silent")
@@ -587,15 +671,41 @@ def search_web(request):
     if type(limit) is not int or not 1 <= limit <= 25:
         raise ValueError("max_results must be a whole number from 1 to 25")
     q = f"{query} site:{site}" if site else query
-    final, status, html = fetch("https://html.duckduckgo.com/html/?q=" + quote(q))
-    parser = _Results()
-    parser.feed(html)
-    parser.close()
-    results = [dict(title=r["title"].strip(), url=r["url"], snippet=re.sub(r"\s+", " ", r["snippet"]).strip())
-               for r in parser.results if r["url"]][:limit]
-    if not results and re.search(r"anomaly|captcha|unusual traffic", html, re.I):
-        raise FetchFailure("The search page refused automated requests", "blocked")
-    return dict(query=q, results=results, note="Search results are leads (rung 6-7); open the pages they point to.")
+    results, refused = [], None
+    try:
+        final, status, html = fetch("https://html.duckduckgo.com/html/?q=" + quote(q))
+        parser = _Results()
+        parser.feed(html)
+        parser.close()
+        results = [dict(title=r["title"].strip(), url=r["url"], snippet=re.sub(r"\s+", " ", r["snippet"]).strip())
+                   for r in parser.results if r["url"]][:limit]
+        if not results and re.search(r"anomaly|captcha|unusual traffic", html, re.I):
+            refused = "DuckDuckGo refused automated requests"
+    except FetchFailure as exc:
+        refused = str(exc)
+    engine = "duckduckgo"
+    if not results:
+        # Second free route: Bing publishes results as an RSS feed.
+        try:
+            results = rss_results(fetch("https://www.bing.com/search?format=rss&q=" + quote(q))[2])[:limit]
+            engine = "bing-rss"
+        except FetchFailure as exc:
+            refused = (refused + "; " if refused else "") + str(exc)
+    if not results and refused:
+        raise FetchFailure(f"Search refused: {refused}", "blocked")
+    return dict(query=q, engine=engine, results=results,
+                note="Search results are leads (rung 6-7); open the pages they point to.")
+
+
+def rss_results(xml):
+    """Items of an RSS feed as title, url, snippet."""
+    items = []
+    for block in re.findall(r"<item>(.*?)</item>", xml, re.S | re.I):
+        field = lambda name: html.unescape(re.sub(r"<!\[CDATA\[|\]\]>|<[^>]+>", "", (re.search(
+            rf"<{name}>(.*?)</{name}>", block, re.S | re.I) or [None, ""])[1])).strip()
+        if field("link").startswith("http"):
+            items.append(dict(title=field("title"), url=field("link"), snippet=field("description")))
+    return items
 
 
 SOURCES_FILE = Path(__file__).with_name("sources.json")

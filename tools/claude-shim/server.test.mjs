@@ -211,3 +211,32 @@ test("a deep run cannot finish until the board allows it", async () => {
   const rest = missingPhases([{ role: "user", content: "deep gate 2" }, start, blocked, free], final, names);
   assert.ok(!rest.some((g) => g.includes("stop rule")));
 });
+
+test("board runs trim older tool results but keep the latest whole", async () => {
+  const { render, KEEP_RECENT } = await import("./server.mjs");
+  const big = "x".repeat(5000);
+  const messages = [{ role: "user", content: "BOARD run-0123456789 NEED n0000abcd\nwork" }];
+  for (let i = 0; i < KEEP_RECENT + 2; i++) {
+    messages.push({ role: "assistant", content: "", tool_calls: [{ id: `c${i}`, function: { name: "read_page", arguments: "{}" } }] });
+    messages.push({ role: "tool", tool_call_id: `c${i}`, content: `${i}:${big}` });
+  }
+  const { prompt } = render({ messages, tools: [] }, "n");
+  assert.equal((prompt.match(/older result trimmed/g) ?? []).length, 2);
+  assert.ok(prompt.includes(`${KEEP_RECENT + 1}:${big}`));
+  const plain = render({ messages: [{ role: "user", content: "no board" }, ...messages.slice(1)], tools: [] }, "n");
+  assert.ok(!plain.prompt.includes("older result trimmed"));
+});
+
+test("fetches aimed at hosts the board knows to block are caught before they run", async () => {
+  const { blockedTargets, vetoPrompt } = await import("./server.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "board-"));
+  writeFileSync(join(dir, "run-0123456789.json"), JSON.stringify({ blocked: ["reuters.com"], needs: {} }));
+  const messages = [{ role: "user", content: "BOARD run-0123456789 NEED n0000abcd" }];
+  const reply = { tool_calls: [
+    { name: "web_extract", arguments: { urls: ["https://www.reuters.com/world/iran-1"] } },
+    { name: "web_extract", arguments: { urls: ["https://web.archive.org/web/2026/https://www.reuters.com/world/iran-1"] } },
+    { name: "web_search", arguments: { query: "reuters iran" } }] };
+  assert.deepEqual(blockedTargets(reply, messages, dir), ["https://www.reuters.com/world/iran-1"]);
+  assert.match(vetoPrompt(["https://www.reuters.com/x"]), /archived copy/);
+  assert.deepEqual(blockedTargets(reply, [{ role: "user", content: "no board" }], dir), []);
+});

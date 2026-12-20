@@ -9,7 +9,7 @@ agent:
   run_budget_seconds: 3600
 delegation:
   backend: default
-  max_concurrent_children: 5
+  max_concurrent_children: 10
   oneshot_max_children: 24
   max_spawn_depth: 2
   orchestrator_enabled: true
