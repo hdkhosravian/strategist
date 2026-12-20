@@ -132,7 +132,9 @@ def worker_outputs(since):
 
 
 def output_for(goal, outputs):
-    key = goal.strip()[:60]
+    # Manifests keep the first 500 characters of a goal; match on nearly all of them so two chats
+    # running briefs with the same opening are not confused.
+    key = goal.strip()[:480]
     return next((text for prompt, text in outputs.items() if key and key in prompt), None)
 
 
