@@ -96,17 +96,27 @@ function runKey(messages) {
   const first = messages.find((m) => m.role === "user");
   return first ? text(first.content).slice(0, 2000) : "";
 }
+// The key is the first user message, so an identical question asked later must not inherit an old
+// run's report: entries expire after the run budget (one hour).
+const REPORT_TTL_MS = 3600 * 1000;
+function cachedReport(key, now = Date.now()) {
+  const entry = reports.get(key);
+  if (!entry) return "";
+  if (now - entry.at > REPORT_TTL_MS) { reports.delete(key); return ""; }
+  return entry.body;
+}
 export function rememberReport(messages = [], reply) {
   const body = String(reply.content ?? "");
   if (!(reply.tool_calls ?? []).length || body.length < 1500) return;
   const key = runKey(messages);
-  if ((reports.get(key) ?? "").length < body.length) reports.set(key, body);
+  const kept = cachedReport(key);
+  if (kept.length < body.length) reports.set(key, { body, at: Date.now() });
   if (reports.size > 200) reports.delete(reports.keys().next().value);
 }
 export function repairFinal(messages = [], reply) {
   if ((reply.tool_calls ?? []).length) return reply;
   const final = String(reply.content ?? "");
-  const earlier = [reports.get(runKey(messages)) ?? "",
+  const earlier = [cachedReport(runKey(messages)),
     ...messages.filter((m) => m.role === "assistant").map((m) => text(m.content))]
     .sort((a, b) => b.length - a.length)[0] ?? "";
   const pointsBack = /\b(above|earlier|previous(ly)?)\b|بالا|قبلی|پیشین/i.test(final);

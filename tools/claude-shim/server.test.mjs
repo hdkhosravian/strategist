@@ -127,3 +127,13 @@ test("reviewer briefs run on Opus, everything else keeps its model", async () =>
   assert.equal(routeModel(brief(`x ${REVIEWER_TAG}`, "claude-code-haiku")), "claude-code-haiku");
   assert.equal(routeModel({ model: "unknown", messages: [{ role: "user", content: [{ type: "text", text: REVIEWER_TAG }] }] }), "claude-code-opus");
 });
+
+test("a remembered report expires after the run budget", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const messages = [{ role: "user", content: "expiry check question" }];
+  rememberReport(messages, { content: "R".repeat(5000), tool_calls: [{ id: "c1" }] });
+  const stub = { content: "See above.", tool_calls: [] };
+  assert.ok(repairFinal(messages, stub).content.startsWith("RRR"));
+  t.mock.timers.tick(3600 * 1000 + 1);
+  assert.equal(repairFinal(messages, stub).content, "See above.");
+});
