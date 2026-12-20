@@ -94,8 +94,9 @@ class _GuardedHTTP(http.client.HTTPConnection):
 
 class _GuardedHTTPS(http.client.HTTPSConnection):
     def connect(self):
-        super().connect()
-        _check_peer(self.sock)  # before any request byte is sent
+        http.client.HTTPConnection.connect(self)  # plain TCP; proxies are disabled, so no tunnel
+        _check_peer(self.sock)  # before the TLS handshake and before any request byte
+        self.sock = self._context.wrap_socket(self.sock, server_hostname=self.host)
 
 
 class _HTTP(urllib.request.HTTPHandler):
