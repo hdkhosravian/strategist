@@ -179,3 +179,35 @@ test("test mode forces one model and an effort level", async () => {
   assert.equal(forced[forced.indexOf("--model") + 1], "haiku");
   assert.equal(forced[forced.indexOf("--effort") + 1], "medium");
 });
+
+test("board notes show the live budget and flag walls and empty pages", async () => {
+  const { boardNotes, classifyResult } = await import("./server.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "board-"));
+  writeFileSync(join(dir, "run-0123456789.json"), JSON.stringify({ attempts: 7, limit: 240, deadline: "2026-12-20T20:00:00+00:00",
+    blocked: ["myfxbook.com"], needs: { n0000abcd: { title: "Positioning", budget: 6, used: 6, status: "working" } } }));
+  const brief = { role: "user", content: "BOARD run-0123456789 NEED n0000abcd\nFind positioning." };
+  const wall = { role: "tool", tool_call_id: "c1", content: "Attention Required! Verify you are human" };
+  const notes = boardNotes([brief, { role: "assistant", content: "", tool_calls: [{ id: "c1", function: { name: "web_extract", arguments: "{}" } }] }, wall], dir);
+  assert.match(notes, /7\/240 attempts/);
+  assert.match(notes, /myfxbook\.com/);
+  assert.match(notes, /Budget spent: close this need now/);
+  assert.match(notes, /looks blocked/);
+  assert.equal(boardNotes([{ role: "user", content: "no board here" }], dir), "");
+  assert.equal(classifyResult("x".repeat(500)), null);
+  assert.equal(classifyResult("   "), "silent");
+  assert.equal(classifyResult('{"refused": ["already tried"]}'), null);
+});
+
+test("a deep run cannot finish until the board allows it", async () => {
+  const { missingPhases } = await import("./server.mjs");
+  const start = { role: "assistant", content: "", tool_calls: [{ id: "s", type: "function", function: { name: "tool_call", arguments: JSON.stringify({ calls: [{ name: "mcp__council_board__board_start", arguments: {} }] }) } }] };
+  const names = ["delegate_task", "tool_call"];
+  const final = { content: "answer", tool_calls: [] };
+  const user = { role: "user", content: "deep gate" };
+  const blocked = { role: "tool", tool_call_id: "x", content: '{"can_stop": false, "stop_blockers": ["2 decisive needs are still open"]}' };
+  const gaps = missingPhases([user, start, blocked], final, names);
+  assert.match(gaps[0], /2 decisive needs are still open/);
+  const free = { role: "tool", tool_call_id: "y", content: '{"can_stop": true, "stop_blockers": []}' };
+  const rest = missingPhases([{ role: "user", content: "deep gate 2" }, start, blocked, free], final, names);
+  assert.ok(!rest.some((g) => g.includes("stop rule")));
+});

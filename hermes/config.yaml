@@ -11,8 +11,8 @@ delegation:
   backend: default
   max_concurrent_children: 5
   oneshot_max_children: 24
-  max_spawn_depth: 1
-  orchestrator_enabled: false
+  max_spawn_depth: 2
+  orchestrator_enabled: true
   max_iterations: 24
   child_timeout_seconds: 900
   max_summary_chars: 12000

@@ -61,3 +61,12 @@ class RelayTests(unittest.TestCase):
         self.assertNotIn("<", out)
         self.assertTrue(out.endswith("done!"))
         self.assertIn("[x](https://evil.example/?q=1)", out)
+
+
+class BoardLineTests(unittest.TestCase):
+    def test_board_line_summarises_progress(self):
+        line = relay.board_line({"attempts": 12, "limit": 900, "blocked": ["myfxbook.com"], "needs": {
+            "a": {"status": "answered"}, "b": {"status": "working"}, "c": {"status": "gap"}}})
+        self.assertIn("3 needs: 1 answered, 1 in progress, 1 gaps", line)
+        self.assertIn("attempts 12/900", line)
+        self.assertIn("myfxbook.com", line)

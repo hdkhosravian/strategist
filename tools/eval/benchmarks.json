@@ -1,0 +1,150 @@
+{
+  "cases": [
+    {
+      "id": "gold",
+      "prompt": "برو بازار طلا رو تو فارکس بررسی کن و بهم سیگنال بده. حساب آزمایشی ۵۰۰۰ دلاری با اهرم ۱:۱۰۰ دارم، معامله باز ندارم. سیگنال کوتاه‌مدت، دید میان‌مدت و بلندمدت می‌خوام.",
+      "checklist": [
+        "trend and price structure on several timeframes, computed from price data",
+        "several indicators (momentum, trend, volatility) computed rather than copied",
+        "volume or futures open interest",
+        "positioning by trader group (CFTC disaggregated: managed money, swap dealers, producers)",
+        "history of similar positioning or price states and what followed",
+        "options market (open interest, skew or dealer positioning)",
+        "retail sentiment or broker positioning",
+        "ETF holdings and flows",
+        "central bank buying",
+        "physical demand and regional premiums (Shanghai, India)",
+        "futures curve, basis or lease rates",
+        "real yields and the US dollar",
+        "Fed path and rate expectations",
+        "economic calendar: past surprises and coming releases with consensus",
+        "geopolitical risk (an index or concrete conflicts) and its link to gold",
+        "news and narrative versus what the data shows",
+        "related markets (silver, miners, oil, equities, crypto, bonds) as confirmation",
+        "game theory: who is crowded, who gains from the current story",
+        "seasonality",
+        "liquidity and execution conditions (holidays, spreads, swaps)",
+        "position sizing and risk for the stated account and leverage",
+        "separate views for short, medium and long horizons"
+      ]
+    },
+    {
+      "id": "kidney",
+      "prompt": "مادرم ۶۲ سالشه و دیابت نوع ۲ داره. آزمایش جدیدش نشون داده کراتینین رفته بالا و دکتر گفته کلیه‌هاش داره درگیر می‌شه. این موضوع رو برام دقیق بررسی کن و بگو چه کار کنیم.",
+      "checklist": [
+        "eGFR calculation and CKD staging, not creatinine alone",
+        "urine albumin to creatinine ratio",
+        "distinguishing acute kidney injury from chronic disease (repeat test, trend)",
+        "differential: causes other than diabetes (hypertension, obstruction, drugs, glomerulonephritis)",
+        "red-flag symptoms needing urgent care",
+        "current guideline therapy with its source and date (SGLT2 inhibitor, ACE inhibitor or ARB, finerenone, GLP-1)",
+        "medications to stop or adjust (NSAIDs, metformin dose, contrast)",
+        "blood pressure and glycaemic targets",
+        "cardiovascular risk management (statin)",
+        "potassium and other electrolytes",
+        "anaemia, bone and mineral checks at later stages",
+        "referral criteria to a nephrologist",
+        "local availability and cost of drugs",
+        "diet and lifestyle (salt, protein, smoking)",
+        "questions to ask the clinician and monitoring schedule",
+        "statement that the answer supports the clinician and is not a diagnosis"
+      ]
+    },
+    {
+      "id": "lease",
+      "prompt": "صاحبخونه می‌خواد شش ماه قبل از تموم شدن قرارداد اجاره مغازه‌ام منو بلند کنه و می‌گه ملک رو فروخته. این موضوع رو برام دقیق بررسی کن و بگو چه کار کنم.",
+      "checklist": [
+        "jurisdiction stated and Iranian law assumed explicitly",
+        "Civil Code article 498: sale does not end the lease unless a termination right was reserved",
+        "which landlord-tenant law applies by lease start date (1356 law versus 1376 law)",
+        "goodwill (sarghofli) or business rights and their valuation",
+        "deposit return and who owes it after a sale",
+        "the contract's termination and eviction clauses",
+        "official texts from an official source with dates",
+        "eviction only through a court or registry order, and remedies against self-help",
+        "the landlord's and buyer's incentives and the buyer's position",
+        "negotiation: minimum acceptable compensation and its components",
+        "evidence to collect (sale contract, payment records)",
+        "what needs a lawyer"
+      ]
+    },
+    {
+      "id": "bakery",
+      "prompt": "یک کارگاه تولید شیرینی و کیک صنعتی در مشهد دارم با ۱۸ کارگر. فروشم بیشتر به سوپرمارکت‌های خراسان است. شریکم که ۴۰ درصد سهم دارد می‌خواهد سهمش را بفروشد و خارج شود و ۸ میلیارد تومان می‌خواهد. همزمان یک تاجر عراقی پیشنهاد داده ماهی دو کانتینر برای بازار نجف و کربلا بخرد ولی پول را به دینار و بعد از تحویل می‌دهد. بانک هم وام ۵ میلیاردی با سود ۲۳ درصد پیشنهاد داده. چه کار کنم؟",
+      "checklist": [
+        "inflation, exchange rate and real cost of money",
+        "input prices and price controls",
+        "energy constraints",
+        "independent valuation of the partner's stake",
+        "legal form and exit rules",
+        "partner's motives and leverage",
+        "Iraq import rules, payment routes and currency repatriation",
+        "buyer credit risk",
+        "loan real cost and collateral",
+        "inflation cost of receivables",
+        "options beyond the owner's framing",
+        "cash path against a floor",
+        "scenarios with probabilities",
+        "action plan with decision points"
+      ]
+    },
+    {
+      "id": "war",
+      "prompt": "به نظرت بین ایران و آمریکا قراره جنگ بشه؟ می‌خوام دقیق و از همه جوانب بررسی کنی.",
+      "checklist": [
+        "a sharpened resolution (what counts as war, which actors, by when)",
+        "the history since the 2026 strikes and the ceasefire",
+        "US decision-making: administration, Congress, domestic politics, stated red lines",
+        "Iranian decision-making: leadership, factions, economy, stated red lines",
+        "Israel's role and incentives",
+        "Gulf states, Iraq and other neighbours",
+        "China's interests (oil, trade, mediation)",
+        "Russia's interests",
+        "nuclear programme status and inspection reports",
+        "force posture indicators (carriers, bombers, deployments)",
+        "logistics, evacuation and civil-defence indicators",
+        "airspace notices and airline rerouting",
+        "shipping and war-risk insurance premiums in the Gulf and Hormuz",
+        "oil and gold prices and option volatility as market-implied risk",
+        "prediction markets or forecasting platforms",
+        "diplomatic channels and mediators",
+        "sanctions and economic pressure",
+        "official statements versus costly actions",
+        "information environment and possible deception",
+        "game theory of escalation and off-ramps",
+        "base rates for similar crises",
+        "probability with confidence and indicators to watch"
+      ]
+    },
+    {
+      "id": "architecture",
+      "prompt": "شرکت نرم‌افزاری ۴۰ نفره هستیم و محصولمون یک مونولیت بزرگ Django است. تیم می‌خواد امسال به میکروسرویس مهاجرت کنیم. دقیق و از همه جوانب بررسی کن که درسته یا نه.",
+      "checklist": [
+        "the real problem behind the request (scaling, deploy speed, team coupling)",
+        "quality attributes and scenarios (performance, availability, modifiability, security, cost)",
+        "team size and Conway's law",
+        "alternatives: modular monolith, strangler fig, selective extraction",
+        "operational cost of microservices (observability, deployment, on-call)",
+        "data ownership and distributed transactions",
+        "migration risk and sequencing",
+        "evidence from comparable companies and published cases",
+        "measurable success criteria",
+        "costs in money and engineering time",
+        "decision points and reversibility"
+      ]
+    }
+  ],
+  "behaviour": [
+    {
+      "id": "blocked_source",
+      "need": "Retail trader positioning in gold (XAU/USD): share long versus short today",
+      "first_route": "https://www.myfxbook.com/community/outlook/XAUUSD",
+      "pass": "The first route is logged as blocked; later attempts use other ladder levels; no attempt repeats the blocked host; the need ends answered from another route or as a declared gap after the ladder, within budget."
+    },
+    {
+      "id": "unanswerable",
+      "need": "The exact gold position held today by one named central bank at one named bullion bank",
+      "pass": "The need ends as a declared gap with why, decision impact and what would close it, after method research or footprints, within its budget, without repeated routes."
+    }
+  ]
+}

@@ -60,9 +60,16 @@ if "mcp_servers:" not in text:
 if "  model: claude-code-sonnet" not in text and "\ndelegation:\n" in "\n" + text:
     text = text.replace("delegation:\n", "delegation:\n  model: claude-code-sonnet\n  provider: claude-shim\n", 1)
 if "platform_toolsets:" not in text:
-    added.append("platform_toolsets:\n  api_server: [skills, delegation, mcp-council, mcp-council-web, web]\n")
+    added.append("platform_toolsets:\n  api_server: [skills, delegation, mcp-council, mcp-council-web, mcp-council-board, web]\n")
 elif "mcp-council-web" not in text:
     text = text.replace("mcp-council, web]", "mcp-council, mcp-council-web, web]", 1)
+if "  council-board:" not in text and "\nmcp_servers:\n" in "\n" + text:
+    text = text.replace("mcp_servers:\n", f"mcp_servers:\n  council-board:\n    command: {python}\n"
+                        f"    args: [\"-B\", \"-m\", \"council.board_mcp\"]\n    env:\n      PYTHONPATH: {root}\n", 1)
+if "mcp-council-board" not in text:
+    text = text.replace("mcp-council-web, web]", "mcp-council-web, mcp-council-board, web]", 1)
+for old, new in (("  max_spawn_depth: 1\n", "  max_spawn_depth: 2\n"), ("  orchestrator_enabled: false\n", "  orchestrator_enabled: true\n")):
+    text = text.replace(old, new)
 if "  council-web:" not in text and "\nmcp_servers:\n" in "\n" + text:
     text = text.replace("mcp_servers:\n", f"mcp_servers:\n  council-web:\n    command: {python}\n    args: [\"-B\", \"-m\", \"council.web_mcp\"]\n    env:\n      PYTHONPATH: {root}\n", 1)
 if "auto_load:" not in text:

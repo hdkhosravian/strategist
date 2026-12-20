@@ -445,12 +445,22 @@ def close(db, request):
         raise ValueError("timeout must answer " + ", ".join(TIMEOUT_FIELDS) + " (the diagnostic time-out before "
                          "reporting)")
     problems = []
-    if not need["expectation"]:
-        problems.append("No route plan or expectation was recorded (board_plan_routes) before working.")
     rows = db.execute("SELECT * FROM evidence WHERE run=? AND need=?", (run["id"], need["id"])).fetchall()
     usable, strong, origins = _evidence_strength(rows)
     tried = _levels_tried(db, run["id"], need["id"])
-    if status == "answered":
+    children = db.execute("SELECT title, status FROM needs WHERE run=? AND parent=?", (run["id"], need["id"])).fetchall()
+    if need["kind"] == "lens":
+        # A lens verdict integrates its children; it is closed by its lead once they are all closed.
+        still_open = [c["title"] for c in children if c["status"] not in ("answered", "gap", "unreachable")]
+        if not children:
+            problems.append("A lens needs at least one need under it before it can be closed.")
+        if still_open:
+            problems.append("Close the needs under this lens first: " + ", ".join(still_open[:8]))
+    elif not need["expectation"]:
+        problems.append("No route plan or expectation was recorded (board_plan_routes) before working.")
+    if need["kind"] == "lens":
+        pass
+    elif status == "answered":
         if not usable:
             problems.append("No opened or computed evidence is attached (board_evidence). Snippets do not count.")
         elif need["decisive"] and not strong and len(origins) < 2:
@@ -480,7 +490,8 @@ def close(db, request):
     distinct = {}
     for row in owners:
         distinct.setdefault(row["owner"], row)
-    needs_second = bool(need["decisive"]) and run["tier"] == "deep" and status == "answered" and len(distinct) < 2
+    needs_second = (bool(need["decisive"]) and need["kind"] != "lens" and run["tier"] == "deep"
+                    and status == "answered" and len(distinct) < 2)
     for lead in request.get("leads") or []:
         if isinstance(lead, str) and lead.strip():
             db.execute("INSERT INTO leads(run,need,text) VALUES(?,?,?)", (run["id"], need["id"], lead.strip()[:500]))

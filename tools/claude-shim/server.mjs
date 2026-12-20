@@ -3,7 +3,7 @@
 // model can only return text or tool calls for Hermes to execute under Hermes's own policy.
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID, timingSafeEqual } from "node:crypto";
@@ -83,8 +83,56 @@ export function render({ messages = [], tools = [] }, nonce = randomUUID().repla
           catalog.join("\n")
       : "Reply in the required JSON shape with tool_calls empty. You cannot run tools.",
   );
+  const status = boardNotes(messages);
+  if (status) turns.push(status);
   turns.push("Write the next assistant turn.");
   return { system: system.join("\n\n"), prompt: turns.join("\n\n"), names: offered.map((t) => t.function.name) };
+}
+
+// Board awareness. Agents of a deep run carry "BOARD run-… NEED n…" in their brief. After every tool result
+// the shim adds the live budget of that need from the board's status file, and flags a last tool result that
+// looks like a wall, an empty page or a script-only page, so the agent logs it and moves down the ladder
+// instead of retrying or giving up.
+const BLOCK_SIGNS = /captcha|are you a robot|access denied|request blocked|forbidden|unusual traffic|verify you are human|attention required|HTTP 40[13]|HTTP 451|could not be fetched/i;
+const SILENT_SIGNS = /enable javascript|javascript is (disabled|required)|sign in to continue|subscribe to (read|continue)|log ?in to (view|continue)/i;
+export function classifyResult(body) {
+  const value = String(body ?? "");
+  if (/"refused"\s*:/.test(value)) return null;               // the board already answered
+  if (BLOCK_SIGNS.test(value.slice(0, 4000)) && value.length < 8000) return "blocked";
+  if (SILENT_SIGNS.test(value.slice(0, 4000)) && value.length < 8000) return "silent";
+  if (value.replace(/\s+/g, "").length < 120) return "silent";
+  return null;
+}
+function boardDir() {
+  return process.env.COUNCIL_BOARD_DIR || join(process.env.HOME || "", ".hermes-strategist", "board", "runs");
+}
+export function boardNotes(messages = [], dir = boardDir()) {
+  const firstUser = text(messages.find((m) => m.role === "user")?.content);
+  const run = /BOARD (run-[0-9a-f]{10})/.exec(firstUser)?.[1];
+  if (!run) return "";
+  const needIds = [...firstUser.matchAll(/NEED (n[0-9a-f]{8})/g)].map((m) => m[1]);
+  const lines = [];
+  try {
+    const state = JSON.parse(readFileSync(join(dir, `${run}.json`), "utf8"));
+    lines.push(`Run ${run}: ${state.attempts}/${state.limit} attempts used, deadline ${state.deadline}.` +
+      (state.blocked?.length ? ` Hosts that block: ${state.blocked.join(", ")}.` : ""));
+    for (const id of needIds.length ? needIds : Object.keys(state.needs ?? {}).slice(0, 12)) {
+      const need = state.needs?.[id];
+      if (!need) continue;
+      const left = need.budget - need.used;
+      lines.push(`Need ${id} "${need.title}": ${need.used}/${need.budget} attempts used, status ${need.status}` +
+        (left <= 0 ? ". Budget spent: close this need now (answered, or a declared gap with its impact)." :
+          left <= 2 ? `. Only ${left} left: plan the closing step.` : "."));
+    }
+  } catch { lines.push(`Run ${run}: board status unavailable.`); }
+  const last = [...messages].reverse().find((m) => m.role === "tool" || m.role === "assistant");
+  if (last?.role === "tool") {
+    const kind = classifyResult(text(last.content));
+    if (kind) lines.push(`The last tool result looks ${kind === "blocked" ? "blocked (a wall, refusal or error)" :
+      "silent (empty, script-only or behind a login)"}. Log it with board_attempt as ${kind} and take the next route ` +
+      "or ladder level; do not retry the same route and do not stop.");
+  }
+  return lines.length ? `BOARD STATUS (from the shared board, not from the user)\n${lines.join("\n")}` : "";
 }
 
 // Only the final turn of a run is delivered to whoever asked. When that turn is short and merely
@@ -184,16 +232,30 @@ export function phaseGaps(uses) {
     gaps.push("the objection round: send each surviving objection to the analyst who owns the claim, and have a [council-reviewer] judge the reply");
   return gaps;
 }
+// A deep run (the chair opened a board) may only finish when the board's own stop rule allows it.
+export function boardGaps(messages = []) {
+  const results = messages.filter((m) => m.role === "tool").map((m) => text(m.content));
+  const last = [...results].reverse().find((r) => /"can_stop"\s*:/.test(r));
+  if (!last) return ["a board_status check: call board_status and continue until can_stop is true"];
+  if (/"can_stop"\s*:\s*true/.test(last)) return [];
+  const blockers = /"stop_blockers"\s*:\s*(\[[^\]]*\])/.exec(last)?.[1] ?? "[]";
+  let list = [];
+  try { list = JSON.parse(blockers); } catch { list = [blockers]; }
+  return [`the board's stop rule (can_stop is false): ${list.join("; ") || "see board_status"}. Work through these ` +
+    "with tool calls, call board_status again, and finish only when can_stop is true (the deadline or budget " +
+    "also releases it once a snapshot is saved)"];
+}
 const nudged = new Map();
 export function missingPhases(messages = [], reply, names = []) {
   if ((reply.tool_calls ?? []).length || !names.includes("delegate_task")) return [];
   const uses = toolUses(messages);
-  if (uses.filter((u) => u.name === "delegate_task").length < 2) return [];
-  const missing = phaseGaps(uses);
+  const deep = uses.some((u) => u.name.endsWith("board_start"));
+  if (!deep && uses.filter((u) => u.name === "delegate_task").length < 2) return [];
+  const missing = deep ? [...boardGaps(messages), ...phaseGaps(uses).filter((g) => !g.startsWith("the coverage gate") && !g.startsWith("a final coverage"))] : phaseGaps(uses);
   if (!missing.length) return [];
   const key = runKey(messages);
   const count = nudged.get(key) ?? 0;
-  if (count >= 2) return [];
+  if (count >= (deep ? 6 : 2)) return [];
   nudged.set(key, count + 1);
   if (nudged.size > 200) nudged.delete(nudged.keys().next().value);
   return missing;

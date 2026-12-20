@@ -41,7 +41,7 @@ class SetupTests(unittest.TestCase):
         included = {p.name for p in (self.home / strategist.SKILL / "references").glob("*.md")}
         original = {p.name for p in (strategist.ROOT / strategist.SKILL / "references").glob("*.md")}
         self.assertEqual(included, original)
-        self.assertEqual(len(included), 9)
+        self.assertEqual(len(included), 11)
         for rel, source in strategist.bundle().items():
             self.assertEqual((self.home / rel).read_bytes(), source.read_bytes())
         if os.name == "posix":

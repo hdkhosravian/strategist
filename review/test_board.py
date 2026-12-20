@@ -253,3 +253,47 @@ class BoardServerTests(unittest.TestCase):
             bad = call("board_add_need", dict(run_id=started["run_id"], title="t"))
             self.assertTrue(bad["isError"])
             self.assertIn("Expected", bad["content"][0]["text"])
+
+
+class LensTests(unittest.TestCase):
+    setUp, tearDown, call, plan = BoardTests.setUp, BoardTests.tearDown, BoardTests.call, BoardTests.plan
+
+    def test_lens_closes_only_after_its_needs(self):
+        run = self.call("start", question="q", resolution="r", tier="deep")["run_id"]
+        lens = self.call("add_need", run_id=run, kind="lens", title="Positioning lens", question="Who holds what?",
+                         serves="direction", changes_if="crowded longs", decisive=True, value=0.9, uncertainty=0.7)["need_id"]
+        base = dict(run_id=run, need_id=lens, status="answered", owner="lead", answer="Longs light",
+                    confidence="moderate", timeout=TIMEOUT)
+        self.assertIn("at least one need", " ".join(self.call("close", **base)["rejected"]))
+        child = self.call("add_need", run_id=run, parent=lens, title="COT", question="q", serves="s", changes_if="c",
+                          decisive=False, value=0.5, uncertainty=0.5)["need_id"]
+        self.assertIn("Close the needs under this lens first", " ".join(self.call("close", **base)["rejected"]))
+        self.plan(run, child, levels=(1,))
+        self.call("evidence", run_id=run, need_id=child, claim="c", url="https://www.cftc.gov/x", origin="CFTC",
+                  reliability="A", credibility="1", rung=1, opened=True)
+        self.call("close", run_id=run, need_id=child, status="answered", owner="a", answer="x", confidence="high",
+                  timeout=TIMEOUT)
+        closed = self.call("close", **base)
+        self.assertTrue(closed["closed"])
+        self.assertEqual(closed["status"], "answered")     # a lens verdict needs no second opinion
+
+
+class MetricsTests(unittest.TestCase):
+    def test_metrics_read_the_board(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("board_metrics", Path(__file__).resolve().parents[1] / "tools/eval/board_metrics.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"COUNCIL_BOARD_DB": tmp + "/b.sqlite3"}):
+            run = board.handle("start", dict(question="q", resolution="r", tier="deep"))["run_id"]
+            need = board.handle("add_need", dict(run_id=run, title="t", question="q", serves="s", changes_if="c",
+                                                 decisive=True, value=0.9, uncertainty=0.9))["need_id"]
+            board.handle("attempt", dict(run_id=run, need_id=need, level=1, url="https://x.example.com/a", outcome="blocked"))
+            board.handle("evidence", dict(run_id=run, need_id=need, claim="c", origin="o", reliability="A",
+                                          credibility="1", rung=1, opened=True))
+            out = module.metrics(run)
+            self.assertEqual(out["attempts_by_outcome"], {"blocked": 1})
+            self.assertEqual(out["decisive_primary_share"], 1.0)
+            self.assertFalse(out["state"]["can_stop"])
+        bench = json.loads((Path(__file__).resolve().parents[1] / "tools/eval/benchmarks.json").read_text())
+        self.assertEqual({c["id"] for c in bench["cases"]}, {"gold", "kidney", "lease", "bakery", "war", "architecture"})

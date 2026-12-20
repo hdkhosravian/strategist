@@ -138,12 +138,27 @@ def output_for(goal, outputs):
     return next((text for prompt, text in outputs.items() if key and key in prompt), None)
 
 
+BOARD_RUNS = HOME / "board" / "runs"
+
+
+def board_line(state):
+    """One live line: needs by status, budget, blocked hosts."""
+    needs = state.get("needs", {}).values()
+    count = lambda *names: sum(1 for n in needs if n.get("status") in names)
+    blocked = state.get("blocked") or []
+    return (f"**Board** · {len(state.get('needs', {}))} needs: {count('answered')} answered, "
+            f"{count('working', 'open', 'second_opinion')} in progress, {count('gap', 'unreachable')} gaps · "
+            f"attempts {state.get('attempts', 0)}/{state.get('limit', 0)}"
+            + (f" · blocked: {', '.join(blocked[:6])}" if blocked else ""))
+
+
 class Watcher:
     """Follows Hermes delegation manifests created during this request."""
 
     def __init__(self, emit):
         self.emit, self.start, self.round, self.blocks = emit, time.time(), 0, []
         self.seen, self.done, self.shown = {}, set(), set()
+        self.board_seen, self.board_at = {}, 0.0
         self.known = set(os.listdir(LIVE)) if LIVE.is_dir() else set()
         self.stop = threading.Event()
         self.lock = threading.Lock()
@@ -153,7 +168,42 @@ class Watcher:
         while not self.stop.wait(1.0):
             self.poll()
 
+    def boards(self):
+        """Board status files written during this request (deep runs)."""
+        if not BOARD_RUNS.is_dir():
+            return []
+        found = []
+        for path in BOARD_RUNS.glob("run-*.json"):
+            try:
+                if path.stat().st_mtime >= self.start - 5:
+                    found.append((path, json.loads(path.read_text(encoding="utf-8"))))
+            except (OSError, ValueError):
+                continue
+        return found
+
+    def poll_board(self):
+        if time.time() - self.board_at < 8:
+            return
+        for path, state in self.boards():
+            line = board_line(state)
+            if self.board_seen.get(path.name) != line:
+                self.board_seen[path.name] = line
+                self.board_at = time.time()
+                self.emit(f"\n🗺️ {line}\n")
+
+    def board_block(self):
+        """The readable board map as a collapsible block at the end of a deep run."""
+        blocks = []
+        for path, _ in self.boards():
+            try:
+                text = path.with_suffix(".md").read_text(encoding="utf-8")
+            except OSError:
+                continue
+            blocks.append(f"<details>\n<summary>🗺️ Investigation board</summary>\n\n{safe(text)}\n\n</details>\n")
+        return blocks
+
     def poll(self):
+        self.poll_board()
         if not LIVE.is_dir():
             return
         with self.lock:
@@ -269,8 +319,9 @@ class Relay(BaseHTTPRequestHandler):
 
         def open_answer():
             watcher.details()
-            if watcher.blocks:
-                chunk({"content": f"{START}\n" + "\n".join(watcher.blocks) + f"\n{END}\n\n---\n\n"})
+            blocks = watcher.blocks + watcher.board_block()
+            if blocks:
+                chunk({"content": f"{START}\n" + "\n".join(blocks) + f"\n{END}\n\n---\n\n"})
             state["answer"] = True
 
         self.send_response(200)
