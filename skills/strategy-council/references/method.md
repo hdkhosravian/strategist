@@ -106,7 +106,7 @@ Write the answer in the owner's language, answer first:
 4. **Options compared.** A table of the strongest options with value, cash need, risk and how each fares in the four worlds.
 5. **Action plan.** What to do in the next 30, 60 and 90 days: action, who, cost, and the decision point at each stage; and what to stop doing.
 6. **Field work.** Up to five calls, visits or documents the owner should obtain this week, each with the exact question to ask and what the answer would change. The council cannot make these contacts; the owner can.
-7. **Watch list.** The few indicators that would reverse the decision, each with its threshold and where to read it, and the forecasts with probabilities and check dates.
+7. **Watch list.** The few indicators that would reverse the decision, each with its threshold and where to read it, and the forecasts with probabilities and check dates. Close it with a ready-to-run forecast freeze request for the owner's private journal, in the format of `docs/outcomes.md` (`{"op":"forecast","action":"freeze","case_id":"CASE_ID",...}`, origin `observed`, one event per forecast with its probability and `due_at`), so the owner can record the forecasts and score them later with `python3 strategist.py case`. Never claim it was recorded.
 8. **Evidence table.** Decisive figures with date, source link, whether the page was opened, and confidence. Single-source claims are labelled as such.
 9. **Dissent and changes.** What changed from the day-one answer and the objections that remain.
 10. **Method note.** Analysts and rounds, searches, calculators, the coverage result, and that analysts sharing one model are one source family.
