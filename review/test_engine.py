@@ -199,3 +199,33 @@ class ScoreTests(unittest.TestCase):
             self.assertEqual(parts["access"], 50.0)
             self.assertEqual(parts["discipline"], 50.0)
             self.assertIsNone(parts["reproducibility"])
+
+
+class RobustnessTests(unittest.TestCase):
+    def test_gateway_failures_are_retried(self):
+        model = engine.Model(url="http://127.0.0.1:1/x")
+        calls = []
+
+        def fake_urlopen(request, timeout):
+            calls.append(1)
+            if len(calls) < 3:
+                raise engine.urllib.error.HTTPError(request.full_url, 502, "bad gateway", {}, None)
+            class R:
+                def __enter__(self): return self
+                def __exit__(self, *a): return False
+                def read(self): return json.dumps({"choices": [{"message": {"content": "{\"a\": 1}"}}]}).encode()
+            return R()
+        with mock.patch.object(engine.urllib.request, "urlopen", fake_urlopen), mock.patch.object(engine.time, "sleep"):
+            self.assertEqual(model.complete("m", "s", "u"), '{"a": 1}')
+        self.assertEqual(len(calls), 3)
+
+    def test_lenses_merge_and_stay_under_the_cap(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"COUNCIL_BOARD_DB": tmp + "/b.sqlite3"}):
+            eng = engine.Engine(model=FakeModel(), state_dir=Path(tmp) / "runs")
+            eng.run_id = board.handle("start", dict(question="q", resolution="r", tier="quick"))["run_id"]
+            eng.tier, eng.frame = "quick", dict(resolution="r", field="general")
+            first = eng._lens("US military posture")
+            self.assertEqual(eng._lens("Military posture of the US"), first)      # similar name reuses the lens
+            for name in ("Diplomacy", "Oil markets", "Iran politics", "China role", "Russia role"):
+                eng._lens(name)
+            self.assertLessEqual(len(eng._lens_names()), engine.MAX_LENSES["quick"])

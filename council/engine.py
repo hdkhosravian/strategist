@@ -33,7 +33,8 @@ TIERS = {"cheap": os.environ.get("COUNCIL_TIER_CHEAP", "claude-code-haiku"),
          "strong": os.environ.get("COUNCIL_TIER_STRONG", "claude-code-opus")}
 ESCALATE = {"cheap": "mid", "mid": "strong", "strong": None}
 SHIM = os.environ.get("COUNCIL_SHIM_URL", "http://127.0.0.1:8787/v1/chat/completions")
-WORKERS = int(os.environ.get("COUNCIL_ENGINE_WORKERS", "8"))
+WORKERS = int(os.environ.get("COUNCIL_ENGINE_WORKERS", "10"))
+MAX_LENSES = {"quick": 4, "standard": 7, "deep": 10}
 MIN_NEEDS = {"quick": 1, "standard": 2, "deep": 3}
 GOOD_DOCS = {True: 4, False: 2}       # documents to gather per need: decisive or not
 MAX_ROUNDS = {"quick": 1, "standard": 2, "deep": 4}
@@ -133,8 +134,8 @@ class Model:
                     data = json.loads(response.read())
                 return data["choices"][0]["message"].get("content") or ""
             except urllib.error.HTTPError as exc:
-                if exc.code == 429:           # the shim is at its parallel limit
-                    time.sleep(5 + attempt * 5)
+                if exc.code in (429, 500, 502, 503, 504):   # busy shim, or a transient CLI failure behind it
+                    time.sleep(5 + attempt * 10)
                     continue
                 raise EngineError(f"model call failed: HTTP {exc.code}") from None
             except (urllib.error.URLError, TimeoutError) as exc:
@@ -267,6 +268,7 @@ class Engine:
         def one(operator):
             minimum = 0 if operator in ("surprise", "negative_space") else MIN_NEEDS[self.tier]
             context = (f"Question: {self.question}\nResolution: {self.frame['resolution']}\nField: {self.frame['field']}\n"
+                       f"Lenses on the board (reuse one of these names when a need fits): {self._lens_names()}\n"
                        f"Hypotheses: {self.frame['hypotheses']}\nLenses used for this field before: {previous}\n"
                        f"Needs already on the board: {sorted(titles)[:80]}\n{scope_note}")
             return operator, self.model.ask("mid", (
@@ -305,6 +307,14 @@ class Engine:
         self.save_state(phase="expanded", needs=len(self._titles()))
         return added_total
 
+    def _lens_names(self):
+        db = board.connect(self.path)
+        try:
+            return [r["title"].replace(" (lens)", "") for r in db.execute("SELECT title FROM needs WHERE run=? AND kind='lens'",
+                                                                         (self.run_id,))]
+        finally:
+            db.close()
+
     def _titles(self):
         db = board.connect(self.path)
         try:
@@ -313,14 +323,22 @@ class Engine:
             db.close()
 
     def _lens(self, name):
-        title = f"{name.strip()[:80]} (lens)"
+        """The lens for a proposed group name: an existing lens with a similar name, a new lens while under the
+        tier's cap, otherwise the closest existing lens. Keeps the map to a handful of lenses, each led properly."""
         db = board.connect(self.path)
         try:
-            row = db.execute("SELECT id FROM needs WHERE run=? AND lower(title)=lower(?)", (self.run_id, title)).fetchone()
+            lenses = db.execute("SELECT id, title FROM needs WHERE run=? AND kind='lens'", (self.run_id,)).fetchall()
         finally:
             db.close()
-        if row:
-            return row["id"]
+        clean = name.strip()[:80]
+        best, score = None, 0.0
+        for lens in lenses:
+            overlap = _overlap(clean, lens["title"].replace(" (lens)", ""))
+            if overlap > score:
+                best, score = lens["id"], overlap
+        if best and (score >= 0.5 or len(lenses) >= MAX_LENSES[self.tier]):
+            return best
+        title = f"{clean} (lens)"
         return self.b("add_need", run_id=self.run_id, kind="lens", title=title, question=f"What does the {name} lens show?",
                       serves=self.frame["resolution"], changes_if="its verdict differs from the other lenses",
                       decisive=True, value=0.8, uncertainty=0.6)["need_id"]
@@ -421,9 +439,24 @@ class Engine:
 
     def work_round(self):
         needs = self.open_needs()
+
+        def one(need):
+            if self.deadline_passed():
+                return
+            result = self._safe(self.work_need, need)
+            if result is None:                      # a step failed: one retry, then close it as a gap
+                result = self._safe(self.work_need, need, None, "A previous attempt failed; be brief.")
+            if result is None:
+                owner = "analyst-b" if need["status"] == "second_opinion" else "analyst-a"
+                self._safe(self.force_gap, need, owner, {}, dict(
+                    run_id=self.run_id, need_id=need["id"], owner=owner, answer="The analysis step failed twice",
+                    verdict="failed", confidence="low", timeout=dict(first_idea_accepted="n/a", what_does_not_fit="n/a",
+                                                                     alternatives="n/a", worst_case="unknown")))
+            counts = self.b("status", run_id=self.run_id)["needs"]
+            self.save_state(needs_done=counts.get("answered", 0) + counts.get("gap", 0), needs_by_status=counts)
+
         with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-            list(pool.map(lambda n: self._safe(self.work_need, n), needs))
-        self.save_state(needs_done=self.b("status", run_id=self.run_id)["needs"].get("answered", 0))
+            list(pool.map(one, needs))
 
     def work_need(self, need, owner=None, instructions=""):
         owner = owner or ("analyst-b" if need["status"] == "second_opinion" else "analyst-a")
@@ -1153,6 +1186,12 @@ class Engine:
 def _host(url):
     host = (urlsplit(url).hostname or "").casefold() if isinstance(url, str) else ""
     return host[4:] if host.startswith("www.") else host
+
+
+def _overlap(a, b):
+    pattern = "[\\w\u0600-\u06ff]{3,}"
+    wa, wb = set(re.findall(pattern, a.casefold())), set(re.findall(pattern, b.casefold()))
+    return len(wa & wb) / len(wa | wb) if wa and wb else 0.0
 
 
 def _similar(a, b):
