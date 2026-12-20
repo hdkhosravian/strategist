@@ -93,6 +93,8 @@ def handle(message, tools=None, required=None, server="council"):
                     if params.get("name") in tools else "Unknown tool.")
             result = {"content": [{"type": "text", "text": f"Rejected input: {exc}. Expected: {hint} "
                                    "Correct the fields and call again."}], "isError": True}
+        except Exception as exc:  # one bad request must not end the server loop
+            result = {"content": [{"type": "text", "text": f"Tool failed: {type(exc).__name__}."}], "isError": True}
     else:
         return {"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": "Method not found"}}
     return {"jsonrpc": "2.0", "id": ident, "result": result}

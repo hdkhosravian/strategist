@@ -70,7 +70,7 @@ Verdict in one line: the council behaves like a news-research desk, not a strate
 | B17 | Cost and waste | 201 k chars of panels, about a third of compute wasted, no interim result before minute 21 | Compact returns, interim first take | partial: compact returns, stage-1 first take in minutes |
 | B18 | Fragile shim patches | Regex "see above" detection; report cache keyed by first message; estimated tokens; relay matches workers by 60-char goal prefix and time | Key caches by session id; match workers by delegation id | fixed: report cache expires after one hour; relay matches on the 480-character goal prefix |
 | B19 | Security and privacy gaps | Web search without approval; analysts reading untrusted web text can call `skill_manage`; local path in prompts; UI without login; real financial data leaves the machine | Remove `skill_manage` from analysts, scrub paths, optional UI auth, privacy notice | partial: skill writes already staged (`skills.write_approval: true`) |
-| B20 | No evidence the council beats one model | No blind comparison with a single Opus plus search; grading done by the same model family | Blind A/B evaluation with a rubric from part A | open |
+| B20 | No evidence the council beats one model | No blind comparison with a single Opus plus search; grading done by the same model family | Blind A/B evaluation with a rubric from part A | partial: blind judge `tools/eval/ab_judge.py`; baseline run pending |
 
 ## Part C: order of work
 

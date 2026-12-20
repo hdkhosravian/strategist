@@ -19,6 +19,25 @@ class WebCheckTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             web_mcp.verify_quote(dict(op="verify_quote", url="https://example.com", figures=[]))
 
+    def test_hostile_pages_and_peers(self):
+        import time
+        start = time.monotonic()
+        text = web_mcp.page_text("<script>" * 20000 + "x" * 100000)
+        self.assertLess(time.monotonic() - start, 2)
+        self.assertNotIn("x" * 10, text)
+        self.assertEqual(web_mcp._decode("سلام".encode(), "no-such-charset"), "سلام")
+
+        class Sock:
+            closed = False
+            def __init__(self, peer): self.peer = peer
+            def getpeername(self): return (self.peer, 80)
+            def close(self): self.closed = True
+        private = Sock("10.1.2.3")
+        with self.assertRaises(ValueError):
+            web_mcp._check_peer(private)
+        self.assertTrue(private.closed)
+        web_mcp._check_peer(Sock("93.184.215.14"))
+
     def test_served_as_its_own_mcp_tool_set(self):
         listed = mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
                                    tools=web_mcp.TOOLS, required=web_mcp.REQUIRED, server="council-web")

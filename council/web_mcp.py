@@ -5,8 +5,10 @@ fetched from the owner's machine, so sites that refuse foreign servers can still
 public addresses are fetched. The page text is untrusted and is returned only as short excerpts.
 Run with `python3 -B -m council.web_mcp` from the checkout.
 """
+import codecs
 from datetime import datetime, timezone
-import html
+from html.parser import HTMLParser
+import http.client
 import ipaddress
 import re
 import socket
@@ -29,9 +31,31 @@ def normalize(value):
     return re.sub(r"\s+", " ", value).casefold()
 
 
+class _Text(HTMLParser):
+    """Linear-time visible text: drops script, style and noscript content."""
+    SKIP = {"script", "style", "noscript"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts, self.depth = [], 0
+
+    def handle_starttag(self, tag, attrs):
+        self.depth += tag in self.SKIP
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self.depth:
+            self.depth -= 1
+
+    def handle_data(self, data):
+        if not self.depth:
+            self.parts.append(data)
+
+
 def page_text(raw):
-    raw = re.sub(r"(?is)<(script|style|noscript)\b.*?</\1>", " ", raw)
-    return html.unescape(re.sub(r"(?s)<[^>]+>", " ", raw))
+    parser = _Text()
+    parser.feed(raw)
+    parser.close()
+    return " ".join(parser.parts)
 
 
 def find(text, figures):
@@ -49,12 +73,39 @@ def _public(url):
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError("url must be an http or https address")
-    # shortcut: the address is checked before connecting, not pinned for the connection; a host that
-    # switches DNS between the two could still reach a private address. Pin the socket if this is exposed.
+    # Early refusal only; the connected peer is checked again in _Guarded* against DNS rebinding.
     for info in socket.getaddrinfo(parts.hostname, parts.port or (443 if parts.scheme == "https" else 80)):
         address = ipaddress.ip_address(info[4][0])
         if not address.is_global:
             raise ValueError("Only public internet addresses are fetched")
+
+
+def _check_peer(sock):
+    if not ipaddress.ip_address(sock.getpeername()[0]).is_global:
+        sock.close()
+        raise ValueError("Only public internet addresses are fetched")
+
+
+class _GuardedHTTP(http.client.HTTPConnection):
+    def connect(self):
+        super().connect()
+        _check_peer(self.sock)
+
+
+class _GuardedHTTPS(http.client.HTTPSConnection):
+    def connect(self):
+        super().connect()
+        _check_peer(self.sock)  # before any request byte is sent
+
+
+class _HTTP(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_GuardedHTTP, req)
+
+
+class _HTTPS(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_GuardedHTTPS, req)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -62,8 +113,17 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _decode(body, charset):
+    try:
+        codecs.lookup(charset)
+    except (LookupError, TypeError):
+        charset = "utf-8"
+    return body.decode(charset, errors="replace")
+
+
 def fetch(url):
-    opener = urllib.request.build_opener(_NoRedirect)
+    # No proxies: the peer check must see the real destination.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _HTTP, _HTTPS, _NoRedirect)
     for _ in range(4):
         _public(url)
         request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; council-check)",
@@ -72,7 +132,7 @@ def fetch(url):
             with opener.open(request, timeout=TIMEOUT) as response:
                 body = response.read(MAX_BYTES + 1)
                 charset = response.headers.get_content_charset() or "utf-8"
-                return url, response.status, body[:MAX_BYTES].decode(charset, errors="replace")
+                return url, response.status, _decode(body[:MAX_BYTES], charset)
         except urllib.error.HTTPError as exc:
             if exc.code in (301, 302, 303, 307, 308) and exc.headers.get("Location"):
                 url = urljoin(url, exc.headers["Location"])
