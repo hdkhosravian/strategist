@@ -71,3 +71,27 @@ class CoverageTests(unittest.TestCase):
                     dict(drivers=[dict(id="fx", question="q", max_age_days=7, decisive=True)] * 2)):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 coverage(request(**bad))
+
+
+class EvidenceQualityTests(unittest.TestCase):
+    def test_snippets_do_not_count_and_one_site_is_one_family(self):
+        result = coverage(request(
+            drivers=[dict(id="fx", question="Exchange rate", max_age_days=7, decisive=True),
+                     dict(id="wage", question="Wage decree", max_age_days=300, decisive=True)],
+            claims=[
+                dict(driver="fx", observed="2026-12-18", family="a", confidence="high",
+                     url="https://www.news.co.ir/x", opened=True),
+                dict(driver="fx", observed="2026-12-18", family="b", confidence="high",
+                     url="https://news.co.ir/y", opened=True),
+                dict(driver="wage", observed="2026-12-18", family="c", confidence="low",
+                     url="https://example.com/z", opened=False),
+            ]))
+        states = {d["id"]: d["state"] for d in result["drivers"]}
+        self.assertEqual(states, dict(fx="single_source", wage="unopened"))
+        self.assertEqual(result["drivers"][1]["unopened"], 1)
+
+    def test_rejects_bad_url_and_opened(self):
+        base = dict(driver="fx", observed="2026-12-18", family="a", confidence="high")
+        for bad in (dict(url="ftp://host.com/a"), dict(url="https://localhost/a"), dict(opened="yes")):
+            with self.assertRaises(ValueError):
+                coverage(request(claims=[{**base, **bad}]))
