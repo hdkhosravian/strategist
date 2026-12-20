@@ -104,7 +104,20 @@ def connect(path=None):
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA journal_mode=WAL")
     db.executescript(SCHEMA)
+    _migrate(db)
     return db
+
+
+# Columns added after a board file may already exist; CREATE TABLE IF NOT EXISTS does not add them.
+MIGRATIONS = (("attempts", "violation", "TEXT"), ("passes", "considered", "TEXT"))
+
+
+def _migrate(db):
+    for table, column, kind in MIGRATIONS:
+        columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+        if column not in columns:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+    db.commit()
 
 
 def _text(value, field, limit=4000, required=True):

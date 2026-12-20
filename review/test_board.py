@@ -324,3 +324,21 @@ class MetricsTests(unittest.TestCase):
             self.assertFalse(out["state"]["can_stop"])
         bench = json.loads((Path(__file__).resolve().parents[1] / "tools/eval/benchmarks.json").read_text())
         self.assertEqual({c["id"] for c in bench["cases"]}, {"gold", "kidney", "lease", "bakery", "war", "architecture"})
+
+
+class MigrationTests(unittest.TestCase):
+    def test_old_board_files_gain_new_columns(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "old.sqlite3"
+            old = sqlite3.connect(path)
+            old.execute("CREATE TABLE passes (id INTEGER PRIMARY KEY, run TEXT, kind TEXT, scope TEXT, operator TEXT, "
+                        "added INTEGER, decisive_added INTEGER, at TEXT)")
+            old.execute("CREATE TABLE attempts (id INTEGER PRIMARY KEY, run TEXT, need TEXT, level INTEGER, signature TEXT, "
+                        "url TEXT, host TEXT, outcome TEXT, expected_match INTEGER, note TEXT, at TEXT)")
+            old.commit()
+            old.close()
+            db = board.connect(path)
+            self.assertIn("considered", {r[1] for r in db.execute("PRAGMA table_info(passes)")})
+            self.assertIn("violation", {r[1] for r in db.execute("PRAGMA table_info(attempts)")})
+            db.close()
