@@ -25,6 +25,22 @@ done
 [ -f "$HOME_DIR/config.yaml" ] || "$PY" "$ROOT/strategist.py" --home "$HOME_DIR" init
 mkdir -p "$LOGS"
 
+# Refresh the managed instructions (SOUL, skill and references) from the checkout on every
+# start, so method changes reach the running council. config.yaml keeps the owner's edits.
+"$PY" - "$HOME_DIR" "$ROOT" <<'EOF'
+import shutil, sys
+from pathlib import Path
+home, root = Path(sys.argv[1]), Path(sys.argv[2])
+sys.path.insert(0, str(root))
+import strategist
+for rel, src in strategist.bundle().items():
+    if rel.name == "config.yaml":
+        continue
+    dst = home / rel
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dst)
+EOF
+
 # One-time, idempotent profile settings. The API key stays in the profile's private .env.
 "$PY" - "$HOME_DIR" "$ROOT" "$PY" "$SHIM_PORT" <<'EOF'
 import os, secrets, sys
