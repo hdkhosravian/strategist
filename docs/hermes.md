@@ -33,7 +33,9 @@ mcp_servers:
       PYTHONPATH: /absolute/path/to/strategist
 ```
 
-Then start `python3 strategist.py chat --calculators`, which adds the `mcp-council` toolset. Hermes rejects that toolset name when the server is not configured. Tools appear as `mcp__council__<name>`, sometimes behind Hermes's `tool_search` and `tool_call` interface. On the first run after a configuration change Hermes may register them after a one-shot turn has started; a second run sees them. Delegated workers do not inherit them (`inherit_mcp_toolsets: false`).
+Then start `python3 strategist.py chat --calculators`, which adds the `mcp-council` toolset. Hermes rejects that toolset name when the server is not configured. Tools appear as `mcp__council__<name>`, sometimes behind Hermes's `tool_search` and `tool_call` interface. On the first run after a configuration change Hermes may register them after a one-shot turn has started; a second run sees them. A delegated worker given no explicit toolsets receives the chair's tools, including these; when the chair narrows a worker's toolsets, `inherit_mcp_toolsets: false` keeps MCP tools out unless named.
+
+The chat profile also registers a second server, `council-web` (`python3 -B -m council.web_mcp`), kept apart because it uses the network: `verify_quote` checks that a quoted figure appears on its source page and `read_page` returns a page's visible text. Both fetch from the owner's own machine (so Iranian sites that refuse foreign servers can be read), refuse private and loopback addresses before connecting and again on the connected socket, ignore proxies, refuse URLs over 400 characters and cap what they read. Page text is untrusted evidence.
 
 ## Use different models for workers
 

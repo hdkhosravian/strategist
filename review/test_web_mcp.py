@@ -39,7 +39,8 @@ class WebCheckTests(unittest.TestCase):
         web_mcp._check_peer(Sock("93.184.215.14"))
 
     def test_read_page_validates_and_refuses_private(self):
-        for bad in (dict(url="http://192.168.1.1/"), dict(url="https://example.com", max_chars=10), dict(url="https://example.com", extra=1)):
+        for bad in (dict(url="http://192.168.1.1/"), dict(url="https://example.com", max_chars=10), dict(url="https://example.com", extra=1),
+                    dict(url="https://example.com/?q=" + "a" * 500), dict(url="https://example.com", max_chars=30000)):
             with self.assertRaises(ValueError):
                 web_mcp.read_page(dict(op="read_page", **bad))
 

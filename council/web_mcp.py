@@ -69,8 +69,13 @@ def find(text, figures):
     return found
 
 
+MAX_URL = 400  # long query strings are the cheapest way to smuggle data out through a fetch
+
+
 def _public(url):
     parts = urlsplit(url)
+    if len(url) > MAX_URL:
+        raise ValueError(f"url longer than {MAX_URL} characters is refused")
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError("url must be an http or https address")
     # Early refusal only; the connected peer is checked again in _Guarded* against DNS rebinding.
@@ -167,8 +172,8 @@ def read_page(request):
     if not {"op", "url"} <= request.keys() <= {"op", "url", "max_chars", "around"}:
         raise ValueError("Supply url, and optionally max_chars and around")
     url, limit = request["url"], request.get("max_chars", 12000)
-    if not isinstance(url, str) or len(url) > 2000 or type(limit) is not int or not 500 <= limit <= 40000:
-        raise ValueError("url must be text and max_chars a whole number from 500 to 40000")
+    if not isinstance(url, str) or len(url) > 2000 or type(limit) is not int or not 500 <= limit <= 20000:
+        raise ValueError("url must be text and max_chars a whole number from 500 to 20000")
     final, status, raw = fetch(url)
     text = re.sub(r"\s+", " ", page_text(raw)).strip()
     start = 0
@@ -185,7 +190,7 @@ TOOLS = {"verify_quote": (verify_quote, "Fetch a source page from the owner's ne
                           "quoted, at most 10], optional date_text. Persian digits and thousands separators are "
                           "normalized. Use it on every decisive figure before relying on it.")}
 TOOLS["read_page"] = (read_page, "Read a public page from the owner's own network, including Iranian sites that refuse "
-                      "foreign servers or fail in web_extract. Fields: url, optional max_chars (500-40000, default 12000) "
+                      "foreign servers or fail in web_extract. Fields: url, optional max_chars (500-20000, default 12000) "
                       "and around (a phrase to centre the excerpt on). Returns visible text only.")
 REQUIRED = {"verify_quote": ["url", "figures"], "read_page": ["url"]}
 
