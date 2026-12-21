@@ -582,6 +582,21 @@ def _differ(a, b):
     return None
 
 
+def settle(db, request):
+    """End of a run: a decisive need answered by one analyst whose second opinion was not reached stays answered,
+    marked as a single-analyst verdict, instead of being lost."""
+    run = _run(db, request.get("run_id"))
+    need = _need(db, run["id"], request.get("need_id"))
+    if need["status"] != "second_opinion":
+        raise ValueError("Only a need waiting for its second opinion can be settled")
+    db.execute("UPDATE needs SET status='answered', confidence=CASE WHEN confidence='high' THEN 'moderate' ELSE confidence END, "
+               "answer=answer || ' [single analyst: the second opinion was not reached]', closed=? WHERE id=?",
+               (_iso(), need["id"]))
+    db.commit()
+    _publish(db, run["id"])
+    return dict(settled=True)
+
+
 def rework(db, request):
     run = _run(db, request.get("run_id"))
     need = _need(db, run["id"], request.get("need_id"))
@@ -980,7 +995,7 @@ def _publish(db, run_id):
 
 ACTIONS = {"start": start, "add_need": add_need, "plan_routes": plan_routes, "check_route": check_route,
            "attempt": attempt,
-           "evidence": add_evidence, "close": close, "rework": rework, "drop": drop, "link": link, "resolve": resolve,
+           "evidence": add_evidence, "close": close, "rework": rework, "settle": settle, "drop": drop, "link": link, "resolve": resolve,
            "pass": record_pass, "snapshot": snapshot, "analysis": add_analysis, "forecast": forecast,
            "score_forecast": score_forecast, "calibration": calibration, "lens_library": lens_library, "review": review, "status": status, "use_lead": use_lead,
            "finish": finish, "export": export}

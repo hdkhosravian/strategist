@@ -251,7 +251,8 @@ class Engine:
             datetime.fromisoformat(frame["horizon_end"])
         except ValueError:
             frame["horizon_end"] = (_now() + timedelta(days=90)).date().isoformat()
-        started = self.b("start", question=question, resolution=frame["resolution"], tier=tier, deadline_minutes=minutes)
+        started = self.b("start", question=question[:4000], resolution=frame["resolution"][:4000], tier=tier,
+                         deadline_minutes=minutes)
         self.run_id, self.tier, self.frame, self.question = started["run_id"], tier, frame, question
         self.language = language_of(question)
         self.known_blocked = started.get("known_blocked_hosts", [])
@@ -437,8 +438,10 @@ class Engine:
     def open_needs(self, owner_filter=None):
         db = board.connect(self.path)
         try:
+            # First passes before second opinions, decisive and valuable first.
             rows = db.execute("SELECT * FROM needs WHERE run=? AND kind!='lens' AND status IN ('open','working',"
-                              "'second_opinion') ORDER BY decisive DESC, value*uncertainty DESC", (self.run_id,)).fetchall()
+                              "'second_opinion') ORDER BY status='second_opinion', decisive DESC, value*uncertainty DESC",
+                              (self.run_id,)).fetchall()
         finally:
             db.close()
         return [dict(r) for r in rows]
@@ -746,7 +749,8 @@ class Engine:
                     "reliability. outcome resolved (say which reading the evidence supports and why) or open (state "
                     "the remaining dissent precisely); resolution."), EXAMINE, f"{item['note']}\n{context}")
                 self.b("resolve", run_id=self.run_id, link_id=item["id"],
-                       outcome="resolved" if ruling["outcome"] == "resolved" else "open", resolution=ruling["resolution"])
+                       outcome="resolved" if ruling["outcome"] == "resolved" else "open",
+                       resolution=ruling["resolution"][:2000])
                 self.b("analysis", run_id=self.run_id, kind="cross_examination", title=item["note"][:200], body=ruling)
             except (EngineError, ValueError) as exc:
                 self.note_error("examine", exc)
@@ -1089,7 +1093,9 @@ class Engine:
                 break
         self.work_round()
         for need in self.open_needs():               # anything still open is closed explicitly
-            if not need["decisive"]:
+            if need["status"] == "second_opinion":
+                self._safe(lambda n: self.b("settle", run_id=self.run_id, need_id=n["id"]), need)
+            elif not need["decisive"]:
                 self._safe(lambda n: self.b("drop", run_id=self.run_id, need_id=n["id"],
                                             reason="not reached within the run's budget; listed as a gap"), need)
             else:
@@ -1136,7 +1142,9 @@ class Engine:
                     self._safe(self.work_need, need)
             for need in self.open_needs():
                 owner = "analyst-b" if need["status"] == "second_opinion" else "analyst-a"
-                if need["decisive"]:
+                if need["status"] == "second_opinion":
+                    self._safe(lambda n: self.b("settle", run_id=self.run_id, need_id=n["id"]), need)
+                elif need["decisive"]:
                     self._safe(self.force_gap, need, owner, {}, dict(
                         run_id=self.run_id, need_id=need["id"], owner=owner, answer="Not settled within the run",
                         verdict="not settled", confidence="low", timeout=dict(

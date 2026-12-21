@@ -196,3 +196,15 @@ class FallbackTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SearchLengthTests(unittest.TestCase):
+    def test_persian_query_is_fitted_to_the_address_limit(self):
+        from unittest import mock
+        seen = []
+        def fake(url):
+            seen.append(url)
+            return url, 200, '<a class="result__a" href="https://a.example.org/x">A</a>'
+        with mock.patch.object(web_mcp, "fetch", side_effect=fake):
+            web_mcp.search_web(dict(query="تحلیل احتمال جنگ ایران و آمریکا پس از آتش‌بس و محاصرهٔ دریایی و نقش چین و روسیه در خلیج فارس"))
+        self.assertLessEqual(len(seen[0]), web_mcp.MAX_URL)

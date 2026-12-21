@@ -445,3 +445,24 @@ class ForecastAndLibraryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.call("analysis", run_id=run, kind="poem", title="t", body="x")
         self.assertTrue(self.call("analysis", run_id=run, kind="actor_desk", title="China", body={"wants": "oil"})["saved"])
+
+
+class SettleTests(unittest.TestCase):
+    setUp, tearDown, call, plan = BoardTests.setUp, BoardTests.tearDown, BoardTests.call, BoardTests.plan
+    run_with_need = BoardTests.run_with_need
+
+    def test_unreached_second_opinion_keeps_the_answer(self):
+        run, need, _ = self.run_with_need(tier="deep")
+        self.plan(run, need)
+        self.call("evidence", run_id=run, need_id=need, claim="c", url="https://www.cftc.gov/x", origin="CFTC",
+                  reliability="A", credibility="1", rung=1, opened=True)
+        self.call("close", run_id=run, need_id=need, status="answered", owner="a", answer="Longs light",
+                  direction=1, confidence="high", timeout=TIMEOUT)
+        with self.assertRaises(ValueError):
+            self.call("settle", run_id=run, need_id="nope")
+        self.assertTrue(self.call("settle", run_id=run, need_id=need)["settled"])
+        db = board.connect(self.path)
+        row = db.execute("SELECT status, confidence, answer FROM needs WHERE id=?", (need,)).fetchone()
+        db.close()
+        self.assertEqual((row["status"], row["confidence"]), ("answered", "moderate"))
+        self.assertIn("single analyst", row["answer"])

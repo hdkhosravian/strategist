@@ -671,6 +671,9 @@ def search_web(request):
     if type(limit) is not int or not 1 <= limit <= 25:
         raise ValueError("max_results must be a whole number from 1 to 25")
     q = f"{query} site:{site}" if site else query
+    # Persian text grows about sixfold when percent-encoded; drop trailing words until the address fits.
+    while len("https://html.duckduckgo.com/html/?q=" + quote(q)) > MAX_URL and " " in q.strip():
+        q = q.strip().rsplit(" ", 1)[0]
     results, refused = [], None
     try:
         final, status, html = fetch("https://html.duckduckgo.com/html/?q=" + quote(q))

@@ -75,6 +75,9 @@ SPECS = {
     "board_drop": ("drop", ["run_id", "need_id", "reason"],
                    "Retire a non-decisive need on purpose with the reason (merged, out of scope, superseded). Every "
                    "need must end answered, as a gap or dropped before the run can stop."),
+    "board_settle": ("settle", ["run_id", "need_id"],
+                     "End of a run: keep a decisive need answered by one analyst whose second opinion was not reached, "
+                     "marked as single-analyst, instead of losing the answer."),
     "board_link": ("link", ["run_id", "source", "target", "relation", "note"],
                    "Record that one need's finding supports, contradicts or depends on another's."),
     "board_resolve": ("resolve", ["run_id", "link_id", "outcome", "resolution"],
