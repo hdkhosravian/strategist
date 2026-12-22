@@ -468,8 +468,9 @@ function runCli(model, system, prompt, names, override = null) {
     const child = spawn(bin, args, { cwd: dir, env, stdio: ["pipe", "pipe", "pipe"] });
     let out = "", err = "";
     const timer = setTimeout(() => child.kill("SIGTERM"), Number(process.env.SHIM_TIMEOUT_MS || 600000));
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (err += d));
+    // Decoded as one stream: a Persian letter cut between two pieces would turn into broken characters.
+    child.stdout.setEncoding("utf8").on("data", (d) => (out += d));
+    child.stderr.setEncoding("utf8").on("data", (d) => (err += d));
     child.on("error", reject);
     child.on("close", (code) => {
       clearTimeout(timer);
@@ -522,7 +523,7 @@ export function server() {
     if (req.method !== "POST" || !req.url.startsWith("/v1/chat/completions")) return send(res, 404, { error: { message: "not found" } });
     if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return send(res, 415, { error: { message: "use application/json" } });
     let raw = "";
-    req.on("data", (d) => {
+    req.setEncoding("utf8").on("data", (d) => {
       raw += d;
       if (raw.length > MAX_BODY) req.destroy();
     });

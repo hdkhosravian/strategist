@@ -334,3 +334,38 @@ echo '{"structured_output":{"content":"ok","tool_calls":[]}}'
     if (before === undefined) delete process.env.CLAUDE_BIN; else process.env.CLAUDE_BIN = before;
   }
 });
+
+test("a letter cut between two network or pipe pieces stays whole", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "fake-claude-"));
+  const bin = join(dir, "claude"), seen = join(dir, "seen");
+  writeFileSync(bin, `#!/bin/sh
+cat > ${seen}
+printf '{"structured_output":{"content":"\\331'
+sleep 0.2
+printf '\\202ضاوت","tool_calls":[]}}'
+`, { mode: 0o755 });
+  const { server } = await import("./server.mjs");
+  const { request } = await import("node:http");
+  const before = process.env.CLAUDE_BIN;
+  process.env.CLAUDE_BIN = bin;
+  const srv = server();
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  try {
+    const body = Buffer.from(JSON.stringify({ model: "claude-code-sonnet", messages: [{ role: "user", content: "قضاوت" }] }));
+    const cut = body.indexOf(Buffer.from("ق")) + 1;
+    const reply = await new Promise((resolve, reject) => {
+      const req = request({ port: srv.address().port, host: "127.0.0.1", path: "/v1/chat/completions", method: "POST",
+        headers: { "content-type": "application/json", "content-length": body.length } }, (res) => {
+        let text = "";
+        res.setEncoding("utf8").on("data", (d) => (text += d)).on("end", () => resolve(JSON.parse(text)));
+      }).on("error", reject);
+      req.write(body.subarray(0, cut));
+      setTimeout(() => req.end(body.subarray(cut)), 100);
+    });
+    assert.equal(reply.choices[0].message.content, "قضاوت");
+    assert.match(readFileSync(seen, "utf8"), /قضاوت/);
+  } finally {
+    srv.close();
+    if (before === undefined) delete process.env.CLAUDE_BIN; else process.env.CLAUDE_BIN = before;
+  }
+});
