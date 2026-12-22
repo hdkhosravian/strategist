@@ -157,6 +157,7 @@ def engine_start(request):
 def engine_wait(request):
     """Wait up to `seconds` for a job, then report its progress, and the answer when it is done."""
     import time
+    from . import engine
     job = request.get("job_id")
     if not isinstance(job, str) or not job.startswith("job-") or not job[4:].isalnum():
         raise ValueError("job_id must come from engine_start")
@@ -171,11 +172,18 @@ def engine_wait(request):
             state = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             state = {"phase": "unknown"}
-        if state.get("phase") == "done" or time.time() >= deadline:
+        if state.get("phase") in ("done", "stopped") or state.get("resume_at") or time.time() >= deadline:
             break
         time.sleep(5)
     out = dict(job_id=job, **{k: state.get(k) for k in ("phase", "round", "run_id", "resolution", "needs",
                                                          "needs_done", "model_calls", "escalations", "errors")})
+    out.update({k: state[k] for k in ("paused", "resume_at", "stopped", "message") if state.get(k)})
+    if state.get("phase") == "stopped":
+        out["next"] = "Tell the owner why it stopped. Finished work is kept; engine_resume(run_id) continues it."
+    elif state.get("resume_at"):
+        out["next"] = "The model is unavailable until resume_at. The engine continues by itself; tell the owner and stop waiting."
+    elif state.get("run_id") and state.get("phase") not in ("done", "starting") and not engine.alive(path.parent, state["run_id"]):
+        out["next"] = "The engine process ended early. Call engine_resume(run_id) to continue where it left off."
     if state.get("run_id"):
         try:
             status = board.handle("status", {"run_id": state["run_id"]})
@@ -197,7 +205,7 @@ def engine_resume(request):
     run_id = request.get("run_id")
     if not isinstance(run_id, str) or not run_id.startswith("run-") or not run_id[4:].isalnum():
         raise ValueError("run_id must be a board run id such as run-0123456789")
-    import os
+    from . import engine
     state = board.handle("status", {"run_id": run_id})          # fails early for an unknown run
     db = board.connect()
     try:
@@ -206,14 +214,8 @@ def engine_resume(request):
         db.close()
     if finished and request.get("force_finished") is not True:
         raise ValueError("This run is finished. Pass force_finished true only if the owner asked to reopen it.")
-    lock = board._db_path().parent / "runs" / f"{run_id}.lock"
-    if lock.exists():
-        try:
-            os.kill(int(lock.read_text().strip() or 0), 0)
-            raise ValueError("An engine is already working this run; use engine_wait or engine_jobs instead.")
-        except (ValueError, ProcessLookupError, PermissionError) as exc:
-            if isinstance(exc, ValueError) and "already working" in str(exc):
-                raise
+    if engine.alive(board._db_path().parent / "runs", run_id):
+        raise ValueError("An engine is already working this run; use engine_wait or engine_jobs instead.")
     del state
     minutes = request.get("minutes", 30)
     if type(minutes) is not int or not 5 <= minutes <= 600:
@@ -244,7 +246,8 @@ def engine_jobs(request):
             except ValueError:
                 pass
         rows.append(dict(job_id=path.name.split(".")[0], phase=state.get("phase"), run_id=state.get("run_id"),
-                         paused=state.get("paused"), question=question))
+                         paused=state.get("paused"), resume_at=state.get("resume_at"), stopped=state.get("stopped"),
+                         question=question))
     return dict(jobs=rows, note="A job whose phase is not done and whose process stopped can be continued with "
                                 "engine_resume(run_id).")
 

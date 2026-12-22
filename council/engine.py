@@ -62,6 +62,19 @@ class EngineError(RuntimeError):
     pass
 
 
+class EngineStopped(RuntimeError):
+    """The whole run must stop and stay resumable. Not an EngineError, so no step mistakes it for its own failure
+    and closes unfinished needs as gaps."""
+
+    def __init__(self, kind, message, until=None):
+        super().__init__(message)
+        self.kind, self.until = kind, until
+
+
+def _iso(epoch):
+    return datetime.fromtimestamp(epoch, timezone.utc).isoformat(timespec="seconds") if epoch else None
+
+
 def _now():
     return datetime.now(timezone.utc)
 
@@ -128,6 +141,8 @@ class Model:
         self.pause_lock = threading.Lock()
         self.pause_generation = 0            # bumped after every recovery, so waiting workers just retry
         self.paused_total = 0                # seconds paused over the whole run, compared with pause_max
+        self.paused_until = None             # stated end of a suspension, when the gateway knows it
+        self.stopped = None                  # set once: every later call raises it, so all workers stop
 
     def complete(self, model, system, user):
         body = json.dumps({"model": model, "messages": [{"role": "system", "content": system},
@@ -136,6 +151,8 @@ class Model:
         if self.key:
             headers["Authorization"] = f"Bearer {self.key}"
         for attempt in range(6):
+            if self.stopped:
+                raise self.stopped
             generation = self.pause_generation
             request = urllib.request.Request(self.url, data=body, headers=headers)
             try:
@@ -143,14 +160,17 @@ class Model:
                     data = json.loads(response.read())
                 return data["choices"][0]["message"].get("content") or ""
             except urllib.error.HTTPError as exc:
-                kind = None
+                error = {}
                 if exc.code == 503:
                     try:
-                        kind = json.loads(exc.read() or b"{}").get("error", {}).get("type")
-                    except (ValueError, AttributeError, OSError):
-                        kind = None
-                if kind in ("usage_limit", "login"):
-                    self.wait_out(kind, generation)  # pause, then try the same call again
+                        error = dict(json.loads(exc.read() or b"{}").get("error") or {})
+                    except (ValueError, AttributeError, TypeError, OSError):
+                        error = {}
+                kind = error.get("type")
+                if kind == "refused":                # the model keeps refusing: the owner decides, not a retry
+                    self.stop(kind, str(error.get("message"))[:500])
+                if kind in ("suspended", "usage_limit", "login"):
+                    self.wait_out(kind, generation, error.get("until"))  # pause, then try the same call again
                     continue
                 if exc.code in (429, 500, 502, 503, 504):   # busy shim, or a transient CLI failure behind it
                     time.sleep(5 + attempt * 10)
@@ -160,30 +180,43 @@ class Model:
                 if attempt < 2:
                     time.sleep(3)
                     continue
+                if isinstance(getattr(exc, "reason", None), ConnectionError):
+                    self.wait_out("gateway", generation)   # the shim is down, for example during a restart
+                    continue
                 raise EngineError(f"model call failed: {exc}") from None
         raise EngineError("model gateway stayed busy")
 
-    def wait_out(self, kind, generation):
-        """A usage limit or an expired login pauses every worker; one of them probes until the gateway answers.
+    def stop(self, kind, message, until=None):
+        self.stopped = self.stopped or EngineStopped(kind, message, until)
+        raise self.stopped
+
+    def wait_out(self, kind, generation, until=None):
+        """A suspension, a usage limit, an expired login or a stopped gateway pauses every worker; one of them probes
+        until the gateway answers, and never before the stated end `until` (epoch seconds) of a suspension.
         The limit COUNCIL_PAUSE_MAX applies to the whole run's paused time, and each outage is reported once."""
         with self.pause_lock:
             if self.pause_generation != generation:
                 return                           # another worker already waited out this outage
-            if self.paused_total >= self.pause_max:
-                raise EngineError(f"paused for {kind} longer than {self.pause_max} seconds in total")
             started = time.time()
+            until = until if isinstance(until, (int, float)) else None
+            if self.paused_total + max(0, (until or 0) - started) >= self.pause_max:
+                self.stop(kind, f"paused for {kind} longer than {self.pause_max} seconds in total", until)
+            self.paused_until = until
             if self.on_pause:
                 self.on_pause(kind, None)
             try:
+                while until and time.time() < until:
+                    time.sleep(min(60, max(0.01, until - time.time())))
                 while self.paused_total + (time.time() - started) < self.pause_max:
                     if self.probe():
                         return
                     time.sleep(self.pause_step)
-                raise EngineError(f"paused for {kind} longer than {self.pause_max} seconds in total")
+                self.stop(kind, f"paused for {kind} longer than {self.pause_max} seconds in total")
             finally:
                 waited = int(time.time() - started)
                 self.paused_total += waited
                 self.pause_generation += 1
+                self.paused_until = None
                 if self.on_pause:
                     self.on_pause(kind, waited)
 
@@ -263,6 +296,7 @@ class Engine:
         self.need_lock = threading.RLock()       # need creation: keeps duplicate detection exact under threads
         self.used_urls, self.scores, self.errors = {}, {}, []
         self.run_id = None
+        self.resumed = False
         self.progress = dict(phase="starting", round=0, needs_done=0, started=_now().isoformat(timespec="seconds"))
         if hasattr(self.model, "on_pause"):
             self.model.on_pause = self.paused
@@ -294,9 +328,10 @@ class Engine:
 
     def paused(self, kind, seconds):
         if seconds is None:
-            self.save_state(paused=kind, paused_since=_now().isoformat(timespec="seconds"))
+            self.save_state(paused=kind, paused_since=_now().isoformat(timespec="seconds"),
+                            resume_at=_iso(self.model.paused_until))
             return
-        self.save_state(paused=None, last_pause=dict(kind=kind, seconds=seconds))
+        self.save_state(paused=None, resume_at=None, last_pause=dict(kind=kind, seconds=seconds))
         if self.run_id and seconds >= 30:        # paused time does not count against the deadline (capped per run)
             self._safe(lambda: self.b("extend", run_id=self.run_id, minutes=min(720, seconds // 60 + 1)))
 
@@ -318,10 +353,16 @@ class Engine:
             self.progress["errors"] = self.errors[-10:]
             if self.run_id or self.job_id:
                 self.progress["run_id"] = self.run_id
-                target = self.state_dir / f"{self.job_id or self.run_id}.engine.json"
-                temp = target.with_name(f"{target.name}.{uuid.uuid4().hex[:8]}.tmp")
-                temp.write_text(json.dumps(self.progress, ensure_ascii=False), encoding="utf-8")
-                temp.replace(target)
+                self._write(f"{self.job_id or self.run_id}.engine.json", self.progress)
+            if self.run_id:                      # what only this process knows, for a later resume
+                self._write(f"memory-{self.run_id}.json", dict(
+                    scores=self.scores, used_urls={k: sorted(v) for k, v in self.used_urls.items()}))
+
+    def _write(self, name, value):
+        target = self.state_dir / name
+        temp = target.with_name(f"{name}.{uuid.uuid4().hex[:8]}.tmp")
+        temp.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+        temp.replace(target)
 
     def note_error(self, where, exc):
         with self.lock:
@@ -598,13 +639,23 @@ class Engine:
                        dict(level=4, signature="method:practitioners", description="how practitioners obtain this"),
                        dict(level=6, signature="method:estimate", description="bounded estimate from base rates")]
             self.b("plan_routes", run_id=self.run_id, need_id=need["id"], expectation=plan["expectation"], routes=routes)
-        docs = self.gather(need, plan, exclude)
-        rows = []
+        # A resumed run starts from the evidence the interrupted analyst had already saved for this need.
+        rows = self.saved_rows(need, owner) if self.resumed and not instructions else []
+        read = {r["url"] for r in rows}
+        docs = self.gather(need, plan, exclude | read) if len(read) < GOOD_DOCS[bool(need["decisive"])] else []
         for doc in docs:
             rows += self.extract(need, doc, owner)
         for item in plan.get("series") or []:
             rows += self.compute_series(need, item, owner)
         return self.conclude(need, owner, rows, plan)
+
+    def saved_rows(self, need, owner):
+        db = board.connect(self.path)
+        try:
+            return [dict(r) for r in db.execute("SELECT claim, rung, reliability, url FROM evidence WHERE need=? AND by=? "
+                                                "AND url IS NOT NULL ORDER BY rowid", (need["id"], owner))]
+        finally:
+            db.close()
 
     def gather(self, need, plan, exclude):
         wanted = GOOD_DOCS[bool(need["decisive"])]
@@ -895,6 +946,8 @@ class Engine:
                                                      (self.run_id,))]
         finally:
             db.close()
+        finished = self.analyses("actor_desk")       # desks that reported before an interruption
+        actors = [a for a in actors[:8] if a not in finished]
         digest = self.digest(6000)
         made = 0
         def one(actor):
@@ -913,11 +966,18 @@ class Engine:
                                         decisive=False, value=0.6, uncertainty=0.7), "footprints", titles)
             except (EngineError, ValueError) as exc:
                 self.note_error("actor desk", exc)
-        self._parallel(one, actors[:8])
+        self._parallel(one, actors)
         return made
 
+    def analyses(self, kind):
+        db = board.connect(self.path)
+        try:
+            return {r[0] for r in db.execute("SELECT title FROM analyses WHERE run=? AND kind=?", (self.run_id, kind))}
+        finally:
+            db.close()
+
     def backcast(self):
-        if not self.frame.get("is_forecast"):
+        if not self.frame.get("is_forecast") or self.analyses("backcast"):
             return 0
         try:
             plan = self.model.ask("strong", (
@@ -1171,6 +1231,8 @@ class Engine:
     def _safe(self, fn, *args):
         try:
             return fn(*args)
+        except EngineStopped:
+            raise
         except Exception as exc:  # one failing step must not end the run
             self.note_error(getattr(fn, "__name__", "step"), exc)
             if os.environ.get("COUNCIL_ENGINE_DEBUG"):
@@ -1181,18 +1243,22 @@ class Engine:
     def run(self, question, tier="deep", minutes=70, context="", run_id=None):
         try:
             return self._run(question, tier, minutes, context, run_id)
+        except EngineStopped as exc:                 # finished work is on the board; resume() continues from it
+            self.save_state(phase="stopped", stopped=exc.kind, message=str(exc), paused=None, resume_at=_iso(exc.until))
+            return None
         finally:
             self.release()
 
     def _run(self, question, tier, minutes, context, run_id):
-        expanded = False
+        done = set()
         if run_id:
-            expanded = self.resume(run_id, minutes)
+            done = self.resume(run_id, minutes)
         else:
             self.open(question, tier, minutes, context)
-        if not expanded:                          # a resumed run keeps its map and continues the research
+        missing = [op for op in board.OPERATORS if op not in ("surprise", "negative_space") and op not in done]
+        if missing:                               # a resumed run keeps its map and continues the research
             self.save_state(phase="expanding")
-            self.expand([op for op in board.OPERATORS if op not in ("surprise", "negative_space")])
+            self.expand(missing)
         for round_number in range(1, MAX_ROUNDS[self.tier] + 4):
             self.save_state(phase="researching", round=round_number)
             self.read_inbox()
@@ -1300,7 +1366,7 @@ class Engine:
 
     def resume(self, run_id, minutes=30):
         """Continue a stopped run where it left off: same board, same map, finished needs kept, the deadline
-        extended by `minutes`. Returns True when the root expansion was already done."""
+        extended by `minutes`. Returns the root expansion operators that were already done."""
         db = board.connect(self.path)
         try:
             run = db.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
@@ -1318,10 +1384,16 @@ class Engine:
             self.model.calls = max(self.model.calls, int(run["model_calls"] or 0))
         self.frame = json.loads(frame["body"])
         self.language = language_of(self.question)
-        self.known_blocked, self.lessons = [], []
+        self.known_blocked, self.lessons, self.resumed = [], [], True
+        try:
+            memory = json.loads((self.state_dir / f"memory-{run_id}.json").read_text(encoding="utf-8"))
+            self.scores = {k: tuple(v) for k, v in memory["scores"].items()}
+            self.used_urls = {k: set(v) for k, v in memory["used_urls"].items()}
+        except (OSError, ValueError, KeyError):
+            pass                                  # a run from before this file existed
         self.b("extend", run_id=run_id, minutes=max(5, min(int(minutes or 30), 720)))
         self.save_state(phase="resumed", run_id=run_id, resolution=self.frame.get("resolution"))
-        return len(root_ops) >= len(board.OPERATORS) - 2
+        return root_ops
 
     def answer_draft(self):
         return f"Interim answer for {self.frame['resolution']}\n{self.digest(20000)}"
@@ -1362,6 +1434,37 @@ def _similar(a, b):
     return bool(wa and wb) and len(wa & wb) / len(wa | wb) >= 0.8
 
 
+def alive(state_dir, run_id):
+    """Whether a live process holds the run's lock."""
+    try:
+        pid = int((Path(state_dir) / f"{run_id}.lock").read_text().strip())
+        os.kill(pid, 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def interrupted(state_dir, hours=24):
+    """The newest unfinished run of the last `hours` that no process works on, as (job id or None, run id), or None.
+    A run stopped by repeated refusals is left out: continuing it is the owner's decision."""
+    seen = set()
+    for path in sorted(Path(state_dir).glob("*.engine.json"), key=os.path.getmtime, reverse=True):
+        if time.time() - path.stat().st_mtime > hours * 3600:
+            break
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        run_id = state.get("run_id")
+        if not run_id or run_id in seen:
+            continue
+        seen.add(run_id)
+        if state.get("phase") != "done" and state.get("stopped") != "refused" and not alive(state_dir, run_id):
+            job = path.name.split(".")[0]
+            return (job if job.startswith("job-") else None), run_id
+    return None
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("question", nargs="?")
@@ -1369,8 +1472,14 @@ def main(argv=None):
     parser.add_argument("--minutes", type=int, default=70)
     parser.add_argument("--context", default="")
     parser.add_argument("--resume")
+    parser.add_argument("--resume-interrupted", action="store_true", help="continue the newest unfinished run, if any")
     parser.add_argument("--job")
     args = parser.parse_args(argv)
+    if args.resume_interrupted:                      # same job id, so a chat that waits for the job finds it
+        found = interrupted(board._db_path().parent / "runs")
+        if not found:
+            return
+        args.job, args.resume = found
     engine = Engine(job_id=args.job)
     if args.resume:
         engine.run(None, minutes=args.minutes, run_id=args.resume)

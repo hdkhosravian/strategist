@@ -268,3 +268,68 @@ test("usage limits and logins are told apart from other failures", async () => {
   assert.equal(limitKind("Invalid API key · Please run /login"), "login");
   assert.equal(limitKind("claude exited 1: no structured output"), null);
 });
+
+test("a suspension is not a login problem and holds the model until its stated end", async () => {
+  const { limitKind, noteFailure, checkHeld } = await import("./server.mjs");
+  const notice = 'Please run /login · API Error: 403 model: "claude-opus-5-5" is suspended for this organization until 2026-12-22T08:26:32Z. The suspension is temporary.';
+  assert.equal(limitKind(notice), "suspended");
+  const end = Date.parse("2026-12-22T08:26:32Z");
+  const error = noteFailure("opus-a", Object.assign(new Error(notice), { kind: "suspended" }), end - 60000);
+  assert.equal(error.until, end);
+  assert.throws(() => checkHeld("opus-a", end - 1), { kind: "suspended", until: end });
+  checkHeld("sonnet", end - 1);
+  checkHeld("opus-a", end);
+});
+
+test("three safeguard refusals within ten minutes hold the model", async () => {
+  const { noteFailure, checkHeld } = await import("./server.mjs");
+  const refuse = (at) => noteFailure("opus-b", new Error("API Error: Opus 5's safeguards flagged this message"), at);
+  assert.equal(refuse(0).kind, undefined);
+  assert.equal(refuse(1000).kind, undefined);
+  checkHeld("opus-b", 2000);
+  assert.equal(refuse(2000).kind, "refused");
+  assert.throws(() => checkHeld("opus-b", 3000), { kind: "refused" });
+});
+
+test("the shim queues Opus calls and sends nothing during a suspension", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "fake-claude-"));
+  const log = join(dir, "log"), bin = join(dir, "claude"), flag = join(dir, "suspended");
+  writeFileSync(log, "");
+  writeFileSync(bin, `#!/bin/sh
+cat >/dev/null
+echo start >> ${log}
+if [ -f ${flag} ]; then
+  echo '{"is_error":true,"result":"Please run /login · API Error: 403 model: \\"claude-opus-5-6\\" is suspended for this organization until 2999-01-01T00:00:00Z."}'
+  exit 1
+fi
+sleep 0.3
+echo end >> ${log}
+echo '{"structured_output":{"content":"ok","tool_calls":[]}}'
+`, { mode: 0o755 });
+  const { server } = await import("./server.mjs");
+  const before = process.env.CLAUDE_BIN;
+  process.env.CLAUDE_BIN = bin;
+  const srv = server();
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const post = () => fetch(`http://127.0.0.1:${srv.address().port}/v1/chat/completions`, { method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "claude-code-opus", messages: [{ role: "user", content: "hi" }] }) });
+  try {
+    const replies = await Promise.all(Array.from({ length: 7 }, post));
+    assert.deepEqual(replies.map((r) => r.status), Array(7).fill(200));
+    let running = 0, peak = 0;
+    for (const line of readFileSync(log, "utf8").trim().split("\n")) peak = Math.max(peak, running += line === "start" ? 1 : -1);
+    assert.equal(peak, 3);
+    writeFileSync(flag, "");
+    writeFileSync(log, "");
+    for (let i = 0; i < 3; i += 1) {
+      const reply = await post();
+      assert.equal(reply.status, 503);
+      assert.equal((await reply.json()).error.type, "suspended");
+    }
+    assert.equal(readFileSync(log, "utf8"), "start\n");       // only the first call reached the CLI
+  } finally {
+    srv.close();
+    if (before === undefined) delete process.env.CLAUDE_BIN; else process.env.CLAUDE_BIN = before;
+  }
+});

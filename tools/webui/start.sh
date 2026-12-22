@@ -139,6 +139,9 @@ else
     -e WEBUI_NAME="Strategy Council" \
     -v strategist-webui:/app/backend/data "$IMAGE" >/dev/null
 fi
+# Continue the newest deep run that a crash, a restart or a long suspension left unfinished (last 24 hours).
+(cd "$ROOT" && COUNCIL_BOARD_DB="${COUNCIL_BOARD_DB:-$HOME_DIR/board/board.sqlite3}" COUNCIL_SHIM_URL="http://127.0.0.1:$SHIM_PORT/v1/chat/completions" \
+  exec nohup "$PY" -B -m council.engine --resume-interrupted) >>"$LOGS/engine-resume.log" 2>&1 </dev/null &
 # A council turn can run for many minutes; keep the Mac awake while the gateway runs.
 if command -v caffeinate >/dev/null && ! pgrep -f "caffeinate -is -w" >/dev/null; then
   GATEWAY_PID="$(pgrep -f "hermes gateway run" | head -1)"

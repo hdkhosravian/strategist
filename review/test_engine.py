@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -88,7 +89,7 @@ class FakeModel:
         raise AssertionError(f"unexpected schema {schema}")
 
 
-class EngineRunTests(unittest.TestCase):
+class EngineCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.db = Path(self.tmp.name) / "board" / "board.sqlite3"
@@ -111,6 +112,8 @@ class EngineRunTests(unittest.TestCase):
         self.env.stop()
         self.tmp.cleanup()
 
+
+class EngineRunTests(EngineCase):
     def test_deep_run_ends_on_the_board_stop_rule(self):
         model = FakeModel()
         eng = engine.Engine(model=model, state_dir=Path(self.tmp.name) / "runs", job_id="job-test000001")
@@ -231,7 +234,7 @@ class RobustnessTests(unittest.TestCase):
             self.assertLessEqual(len(eng._lens_names()), engine.MAX_LENSES["quick"])
 
 
-class PauseResumeBudgetTests(EngineRunTests):
+class PauseResumeBudgetTests(EngineCase):
     def test_usage_limit_pauses_then_continues_the_same_call(self):
         model = engine.Model(url="http://127.0.0.1:1/x")
         model.pause_step = 0
@@ -307,5 +310,84 @@ class LockAndPauseTests(unittest.TestCase):
             model.wait_out("usage_limit", stale)         # a second worker that failed during the same outage
         self.assertEqual(len([e for e in events if e is None]), 1)
         model.paused_total = model.pause_max
-        with self.assertRaises(engine.EngineError):
+        with self.assertRaises(engine.EngineStopped):
             model.wait_out("usage_limit", model.pause_generation)
+
+    def gateway(self, error, model=None):
+        """A gateway that always answers 503 with this error; returns the model and the list of requests."""
+        import io
+        model, sent = model or engine.Model(url="http://127.0.0.1:1/x"), []
+
+        def fake_urlopen(request, timeout):
+            sent.append(time.time())
+            raise engine.urllib.error.HTTPError(request.full_url, 503, "held", {}, io.BytesIO(json.dumps({"error": error}).encode()))
+        patch = mock.patch.object(engine.urllib.request, "urlopen", fake_urlopen)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return model, sent
+
+    def test_nothing_is_sent_before_a_suspension_ends(self):
+        until = time.time() + 0.5
+        model, sent = self.gateway(dict(type="suspended", message="suspended", until=until))
+        probes = []
+        with mock.patch.object(model, "probe", side_effect=lambda: probes.append(time.time()) or True):
+            model.wait_out("suspended", model.pause_generation, until)
+        self.assertGreaterEqual(probes[0], until)
+        self.assertEqual(sent, [])
+
+    def test_a_suspension_beyond_the_pause_limit_stops_at_once_and_every_worker_follows(self):
+        model, sent = self.gateway(dict(type="suspended", message="suspended", until=time.time() + 10 ** 6))
+        for _ in range(3):
+            with self.assertRaises(engine.EngineStopped) as caught:
+                model.complete("m", "s", "u")
+        self.assertEqual(caught.exception.kind, "suspended")
+        self.assertEqual(len(sent), 1)               # the later workers did not call at all
+
+    def test_repeated_refusals_stop_without_a_retry(self):
+        model, sent = self.gateway(dict(type="refused", message="opus refused 3 requests"))
+        with self.assertRaises(engine.EngineStopped) as caught:
+            model.complete("m", "s", "u")
+        self.assertEqual((caught.exception.kind, len(sent)), ("refused", 1))
+
+
+class InterruptedRunTests(EngineCase):
+    def test_a_stopped_run_keeps_its_work_open_and_resumes_from_it(self):
+        runs = Path(self.tmp.name) / "runs"
+
+        class Suspended(FakeModel):
+            def ask(self, tier, task, schema, context=""):
+                if schema is engine.VERDICT and self.calls > 25:
+                    raise engine.EngineStopped("suspended", "suspended", time.time() + 3600)
+                return super().ask(tier, task, schema, context)
+        first = engine.Engine(model=Suspended(), state_dir=runs, job_id="job-stop000001")
+        self.assertIsNone(first.run("Will there be a war?", tier="standard", minutes=60))
+        state = json.loads((runs / "job-stop000001.engine.json").read_text())
+        self.assertEqual((state["phase"], state["stopped"]), ("stopped", "suspended"))
+        self.assertTrue(state["resume_at"])
+        db = board.connect()
+        self.addCleanup(db.close)
+        count = lambda sql: db.execute(sql, (first.run_id,)).fetchone()[0]
+        self.assertGreater(count("SELECT COUNT(*) FROM needs WHERE run=? AND kind!='lens' AND status IN ('open','working')"), 0)
+        self.assertEqual(count("SELECT COUNT(*) FROM needs WHERE run=? AND status='gap'"), 0)
+        self.assertEqual(engine.interrupted(runs), ("job-stop000001", first.run_id))
+
+        half_done = db.execute("SELECT need FROM evidence WHERE run=? AND need IN (SELECT id FROM needs WHERE status IN "
+                               "('open','working')) LIMIT 1", (first.run_id,)).fetchone()[0]
+        second = engine.Engine(model=FakeModel(), state_dir=runs, job_id="job-stop000001")
+        with mock.patch.object(second, "saved_rows", wraps=second.saved_rows) as saved:
+            self.assertTrue(second.run(None, minutes=30, run_id=first.run_id))
+        self.assertIn(half_done, [c.args[0]["id"] for c in saved.call_args_list])
+        self.assertLessEqual(set(first.scores), set(second.scores))     # hypothesis scores survived the stop
+        self.assertIsNone(engine.interrupted(runs))
+        self.assertEqual(json.loads((runs / "job-stop000001.engine.json").read_text())["phase"], "done")
+
+    def test_refused_and_live_runs_are_not_resumed_automatically(self):
+        runs = Path(self.tmp.name) / "auto"
+        runs.mkdir()
+        write = lambda **s: (runs / "job-a.engine.json").write_text(json.dumps(dict(run_id="run-a", **s)))
+        write(phase="stopped", stopped="refused")
+        self.assertIsNone(engine.interrupted(runs))
+        write(phase="researching")
+        self.assertEqual(engine.interrupted(runs), ("job-a", "run-a"))
+        (runs / "run-a.lock").write_text(str(os.getpid()))
+        self.assertIsNone(engine.interrupted(runs))

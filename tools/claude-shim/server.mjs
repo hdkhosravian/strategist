@@ -12,6 +12,8 @@ const MODELS = { "claude-code-sonnet": "sonnet", "claude-code-opus": "opus", "cl
 const MAX_BODY = 8 * 1024 * 1024;
 const MAX_ACTIVE = Number(process.env.SHIM_MAX_ACTIVE || 12);
 let active = 0;
+// Parallel Opus calls. Four temporary suspensions of Opus followed runs with about ten at once; extra calls queue.
+const MAX_OPUS = Number(process.env.SHIM_MAX_OPUS || 3);
 
 // Restrict tool names at generation time to the tools Hermes offered in this request.
 export function schema(names) {
@@ -301,8 +303,8 @@ export function missingPhases(messages = [], reply, names = []) {
   if (uses.some((u) => u.name.endsWith("engine_start"))) {
     // An engine job is running: the chair may only answer once engine_wait reports phase done.
     const results = messages.filter((m) => m.role === "tool").map((m) => text(m.content));
-    const done = results.some((r) => /"phase"\s*:\s*"done"/.test(r));
-    if (done) return [];
+    // A stopped engine, or one waiting for a stated time, has no result yet: the chair reports that instead.
+    if (results.some((r) => /"phase"\s*:\s*"done"/.test(r)) || /"phase"\s*:\s*"stopped"|"resume_at"\s*:\s*"/.test(results.at(-1) ?? "")) return [];
     const key = `${runKey(messages)}#engine`;
     const count = nudged.get(key) ?? 0;
     if (count >= 40) return [];
@@ -374,9 +376,12 @@ export function cliArgs(model, names, file, env = process.env) {
 
 // A model's safety classifier sometimes refuses an ordinary request ("safeguards flagged this message ...
 // change your model"). Retrying the same model fails the same way, so such a refusal is retried once on the
-// fallback model, even in forced test mode, and logged.
+// fallback model, even in forced test mode, and logged. After REFUSAL_LIMIT refusals the work stops instead.
 export const SAFEGUARD = /safeguards flagged|change your model/i;
+const SUSPENDED = /is suspended for this organization(?: until ([0-9T:.-]+Z))?/i;
 export function limitKind(message) {
+  // Before the login test: Claude Code prefixes a suspension with "Please run /login", which cannot help.
+  if (SUSPENDED.test(message)) return "suspended";
   if (/usage limit|rate.?limit|limit (reached|exceeded)|quota|too many requests|overloaded|try again (later|in)/i.test(message)) return "usage_limit";
   if (/log ?in|authenticat|unauthori[sz]ed|oauth|invalid (api )?key|credentials/i.test(message)) return "login";
   return null;
@@ -385,19 +390,72 @@ export function fallbackModel(model, env = process.env) {
   const fallback = env.SHIM_FALLBACK_MODEL || (model === "sonnet" ? "opus" : "sonnet");
   return fallback === model ? null : fallback;
 }
+// Models that must not be called for now: a suspension until its stated end, or repeated safeguard refusals.
+const held = new Map();
+const refusals = new Map();
+const REFUSAL_LIMIT = 3, REFUSAL_WINDOW = 10 * 60000, HOLD = 30 * 60000;
+export function noteFailure(model, error, now = Date.now()) {
+  const message = String(error.message || error);
+  if (error.kind === "suspended") {
+    const until = Date.parse(SUSPENDED.exec(message)?.[1] ?? "") || now + HOLD;
+    held.set(model, { kind: "suspended", until, message });
+  } else if (SAFEGUARD.test(message)) {
+    const recent = [...(refusals.get(model) ?? []), now].filter((at) => now - at < REFUSAL_WINDOW);
+    refusals.set(model, recent);
+    if (recent.length >= REFUSAL_LIMIT) held.set(model, { kind: "refused", until: now + HOLD,
+      message: `${model} refused ${recent.length} requests of this work within ten minutes, so no more are sent to it for now. The owner decides how to go on.` });
+  }
+  const hold = held.get(model);
+  if (hold) {
+    console.error(`[shim] ${new Date(now).toISOString()} ${model} on hold (${hold.kind}) until ${new Date(hold.until).toISOString()}`);
+    Object.assign(error, { kind: hold.kind, until: hold.until });
+    if (hold.kind === "refused") error.message = hold.message;
+  }
+  return error;
+}
+export function checkHeld(model, now = Date.now()) {
+  const hold = held.get(model);
+  if (!hold) return;
+  if (now >= hold.until) { held.delete(model); refusals.delete(model); return; }
+  throw Object.assign(new Error(hold.message), { kind: hold.kind, until: hold.until });
+}
+let opusActive = 0;
+const opusQueue = [];
+async function withSlot(model, run) {
+  if (!/opus/.test(model)) return run();
+  if (opusActive >= MAX_OPUS) await new Promise((next) => opusQueue.push(next));   // the finished call hands over its slot
+  else opusActive += 1;
+  try {
+    return await run();
+  } finally {
+    if (opusQueue.length) opusQueue.shift()();
+    else opusActive -= 1;
+  }
+}
+function askOnce(model, system, prompt, names, override = null) {
+  const effective = override || process.env.SHIM_FORCE_MODEL || model;
+  return withSlot(effective, async () => {
+    checkHeld(effective);                        // after queueing: the model may have been put on hold meanwhile
+    try {
+      return await runCli(model, system, prompt, names, override);
+    } catch (error) {
+      throw noteFailure(effective, error);
+    }
+  });
+}
 async function ask(model, system, prompt, names) {
   try {
     return await askOnce(model, system, prompt, names);
   } catch (error) {
     const effective = process.env.SHIM_FORCE_MODEL || model;
     const fallback = fallbackModel(effective);
-    if (!SAFEGUARD.test(String(error.message)) || !fallback) throw error;
+    if (error.kind || !SAFEGUARD.test(String(error.message)) || !fallback) throw error;
     console.error(`[shim] ${effective} refused by its safeguard; retrying on ${fallback}`);
     return askOnce(model, system, prompt, names, fallback);
   }
 }
 
-function askOnce(model, system, prompt, names, override = null) {
+function runCli(model, system, prompt, names, override = null) {
   const bin = process.env.CLAUDE_BIN || "claude";
   const dir = mkdtempSync(join(tmpdir(), "claude-shim-"));
   const file = join(dir, "system.txt");
@@ -422,6 +480,7 @@ function askOnce(model, system, prompt, names, override = null) {
         // Real usage as reported by Claude Code, one JSON line per call (no prompt text), for measuring runs.
         if (process.env.SHIM_USAGE_LOG && result.usage) {
           appendFileSync(process.env.SHIM_USAGE_LOG, JSON.stringify({ at: new Date().toISOString(), model: args[args.indexOf("--model") + 1],
+            served: Object.keys(result.modelUsage ?? {}),   // the CLI can substitute another model
             usage: result.usage, cost_usd: result.total_cost_usd ?? null, duration_ms: result.duration_ms ?? null }) + "\n", { mode: 0o600 });
         }
         resolve(result.structured_output);
@@ -512,8 +571,10 @@ export function server() {
       } catch (e) {
         const message = String(e.message || e);
         const kind = e.kind ?? null;
-        // Usage limits and expired logins are temporary for the caller: 503 tells the engine to pause and wait.
-        if (kind) send(res, 503, { error: { message, type: kind } }, { "retry-after": "120" });
+        // Suspensions, usage limits and expired logins are temporary: 503 tells the engine to pause and wait.
+        // "refused" also gets 503, but there the engine stops and leaves the decision to the owner.
+        const wait = e.until ? Math.max(1, Math.ceil((e.until - Date.now()) / 1000)) : 120;
+        if (kind) send(res, 503, { error: { message, type: kind, until: e.until ? e.until / 1000 : null } }, { "retry-after": String(wait) });
         else send(res, 502, { error: { message } });
       } finally {
         active -= 1;
