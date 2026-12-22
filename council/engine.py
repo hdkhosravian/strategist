@@ -680,9 +680,9 @@ class Engine:
             url = route.get("url")
             if url and url.startswith("http"):
                 candidates.append((route.get("level", 2), self._fill(url, need)))
-        for query in plan["queries"][:4]:
-            for hit in self._search(need, query):
-                candidates.append((2, hit))
+        with ThreadPoolExecutor(max_workers=4) as pool:          # a search takes up to half a minute
+            for hits in pool.map(lambda query: self._search(need, query), plan["queries"][:4]):
+                candidates += [(2, hit) for hit in hits]
         floor = [1]
         queue = []
         for level, url in candidates:

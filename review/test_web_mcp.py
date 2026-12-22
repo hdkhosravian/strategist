@@ -1,5 +1,7 @@
 """Networked quote check: figure matching, private-address refusal and the MCP surface (no real network)."""
+from pathlib import Path
 import unittest
+import unittest.mock
 
 from council import mcp_server, web_mcp
 
@@ -179,6 +181,7 @@ class FallbackTests(unittest.TestCase):
         db.close()
         self.assertEqual((last["outcome"], last["signature"]), ("silent", "render:x.example.com"))
 
+    @unittest.mock.patch.object(web_mcp, "claude_search", new=lambda query: [])
     def test_search_parsing_refusal_and_registry(self):
         from unittest import mock
         html = '<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example.org%2Fp">A</a>'
@@ -198,6 +201,26 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class ClaudeSearchTests(unittest.TestCase):
+    def test_claude_search_is_first_and_its_failure_falls_through(self):
+        import os
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as folder:
+            fake = Path(folder) / "claude"
+            fake.write_text('#!/bin/sh\ncat >/dev/null\necho \'{"structured_output":{"results":[{"title":"A","url":"https://a.example.org/1",'
+                            '"snippet":"s"},{"title":"B","url":"javascript:x","snippet":"s"}]}}\'\n')
+            fake.chmod(0o755)
+            with mock.patch.dict(os.environ, {"CLAUDE_BIN": str(fake)}), mock.patch.object(web_mcp, "fetch") as fetch:
+                found = web_mcp.search_web(dict(query="iran iaea"))
+                self.assertEqual([r["url"] for r in found["results"]], ["https://a.example.org/1"])
+                fetch.assert_not_called()
+                fake.write_text("#!/bin/sh\nexit 1\n")
+                fetch.return_value = ("u", 200, '<a class="result__a" href="https://b.example.org/x">B</a>')
+                self.assertEqual(web_mcp.search_web(dict(query="iran iaea"))["engine"], "duckduckgo")
+
+
+@unittest.mock.patch.object(web_mcp, "claude_search", new=lambda query: [])
 class SearchLengthTests(unittest.TestCase):
     def test_persian_query_is_fitted_to_the_address_limit(self):
         from unittest import mock
