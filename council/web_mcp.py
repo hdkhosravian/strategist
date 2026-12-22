@@ -24,6 +24,7 @@ import re
 import socket
 import socketserver
 import threading
+import unicodedata
 from urllib.parse import quote, unquote, urljoin, urlsplit, parse_qs
 import urllib.error
 import urllib.request
@@ -758,9 +759,11 @@ MARKET_VOLUME = 5000          # dollars traded; a thinner price is one person's 
 
 def market_odds(query):
     """Open yes/no questions on prediction markets that match a query, with their current price: Polymarket (real
-    money, at least MARKET_VOLUME traded) and Manifold (play money). Anyone may word a question, so the text is one short
-    line without control characters. Metaculus and Kalshi are left out: one hides its numbers, one returns old contracts."""
-    clean = lambda text: re.sub(r"[\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]+", " ", str(text)).strip()[:200]
+    money, at least MARKET_VOLUME traded) and Manifold (play money). Anyone may word a question, so the text is cut to
+    one short line without control characters or closing quotes. Metaculus and Kalshi are left out: one hides its numbers, one returns old contracts."""
+    def clean(text):
+        plain = "".join(" " if unicodedata.category(c)[0] in "CZ" else "'" if c in '"\u201c\u201d\u201e\u00ab\u00bb' else c for c in str(text))
+        return " ".join(plain.split())[:200]
 
     def polymarket():
         found = json.loads(fetch_raw("https://gamma-api.polymarket.com/public-search?limit_per_type=20&events_status=active&q=" + quote(query[:80]))[3])

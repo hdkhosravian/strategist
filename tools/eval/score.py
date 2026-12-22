@@ -110,15 +110,24 @@ def passed(family, case_prompt, answer, dimension, criteria):
     return round(100 * met / len(criteria), 1), reply.get("failed")
 
 
-def panel(case_id, answer):
+def asked(run_id):
+    """The question the run was really given: an answer judged against another wording loses points for the difference."""
+    db = board.connect()
+    try:
+        return db.execute("SELECT question FROM runs WHERE id=?", (run_id,)).fetchone()[0]
+    finally:
+        db.close()
+
+
+def panel(case_id, answer, question):
     """Every judged criterion from both families, asked in parallel."""
     bench = json.loads(board_metrics.BENCH.read_text(encoding="utf-8"))
     case = next(c for c in bench["cases"] if c["id"] == case_id)
     with ThreadPoolExecutor(max_workers=12) as pool:
-        ratings = {f: [pool.submit(judge, f, case["prompt"], answer) for _ in range(RATINGS)] for f in judges.FAMILIES}
-        cover = {(f, key): pool.submit(board_metrics.coverage, case_id, answer, f, key)
+        ratings = {f: [pool.submit(judge, f, question, answer) for _ in range(RATINGS)] for f in judges.FAMILIES}
+        cover = {(f, key): pool.submit(board_metrics.coverage, case_id, answer, f, key, question)
                  for f in judges.FAMILIES for key in ("checklist", "checklist_gpt")}
-        checks = {(f, d): pool.submit(passed, f, case["prompt"], answer, d, bench["criteria"][d]) for f in judges.FAMILIES for d in RATED}
+        checks = {(f, d): pool.submit(passed, f, question, answer, d, bench["criteria"][d]) for f in judges.FAMILIES for d in RATED}
         ratings = {f: [r.result() for r in runs] for f, runs in ratings.items()}
         cover, checks = ({k: v.result() for k, v in group.items()} for group in (cover, checks))
     result = {}
@@ -151,7 +160,7 @@ def main(argv=None):
     parser.add_argument("--rerun")
     args = parser.parse_args(argv)
     answer = Path(args.answer).read_text(encoding="utf-8")
-    computed, judged = board_criteria(args.run_id, args.rerun), panel(args.case, answer)
+    computed, judged = board_criteria(args.run_id, args.rerun), panel(args.case, answer, asked(args.run_id))
     scores = {f: dict(computed, **judged[f]) for f in judges.FAMILIES}
     panel_mean = dict(computed, **{k: round(statistics.mean(judged[f][k] for f in judges.FAMILIES), 1) for k in judged["gpt"]})
     first = judged["claude_detail"]["coverage"]["checklist"]

@@ -251,7 +251,7 @@ class MarketOddsTests(unittest.TestCase):
         market = lambda name, closed, outcomes='["Yes", "No"]': dict(question=name, closed=closed, outcomes=outcomes,
                                                                      outcomePrices='["0.39", "0.61"]', volume="187009.1", endDate="2027-02-01T04:59:00Z")
         thin = dict(market("Thin?", False), volume="40")
-        found = dict(events=[dict(slug="iran", markets=[market("Ceasefire\n\u202e holds?", False), market("Old?", True), thin,
+        found = dict(events=[dict(slug="iran", markets=[market("Ceasefire\n\u202e\u2028 \"holds\"?", False), market("Old?", True), thin,
                                                         market("Which team?", False, '["A", "B"]')])])
 
         def raw(url):
@@ -261,7 +261,7 @@ class MarketOddsTests(unittest.TestCase):
         with mock.patch.object(web_mcp, "fetch_raw", raw):
             rows = web_mcp.market_odds("iran ceasefire")
         self.assertEqual([(r["question"], r["probability"], r["ends"], r["url"]) for r in rows],
-                         [("Ceasefire  holds?", 0.39, "2027-02-01", "https://polymarket.com/event/iran")])
+                         [("Ceasefire 'holds'?", 0.39, "2027-02-01", "https://polymarket.com/event/iran")])
         with mock.patch.object(web_mcp, "fetch_raw", side_effect=web_mcp.FetchFailure("down", "transient")), \
                 self.assertRaises(web_mcp.FetchFailure):
             web_mcp.market_odds("iran")
