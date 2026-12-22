@@ -300,6 +300,51 @@ class RoutingTests(EngineCase):
         self.assertNotIn(("VERDICT", "cheap"), seen)
 
 
+class GatherOrderTests(EngineCase):
+    def test_found_articles_are_read_before_front_pages_and_feeds(self):
+        eng = engine.Engine(model=FakeModel(), state_dir=Path(self.tmp.name) / "runs")
+        eng.frame, eng.known_blocked = {}, []
+        read = []
+        plan = dict(queries=["a", "b"], routes=[dict(level=1, url="https://paper.example.org/"),
+                                                dict(level=1, url="https://news.example.org/rss/search?q=x"),
+                                                dict(level=2, url="https://agency.example.org/report/5")])
+        with mock.patch.object(eng, "_search", side_effect=lambda need, q: [f"https://{q}.example.org/{i}" for i in (1, 2)]), \
+                mock.patch.object(eng, "deadline_passed", return_value=False), \
+                mock.patch.object(eng, "fetch", side_effect=lambda need, url, level: (read.append(url), (None, {}))[1]):
+            eng.gather(dict(id="n", title="t", decisive=1), plan, set())
+        order = [read.index(u) for u in ("https://agency.example.org/report/5", "https://a.example.org/1",
+                                         "https://a.example.org/2", "https://paper.example.org/")]
+        self.assertEqual(order, sorted(order))
+
+
+class PageKeyTests(unittest.TestCase):
+    def test_variants_of_one_article_are_one_page(self):
+        keys = {engine._page_key(u) for u in ("https://www.aljazeera.com/news/1/x", "https://www.aljazeera.com:443/news/1/x",
+                                              "https://aljazeera.com/amp/news/1/x", "https://www.aljazeera.com/news/1/x/amp")}
+        self.assertEqual(len(keys), 1)
+        self.assertNotEqual(engine._page_key("https://a.org/p?id=1"), engine._page_key("https://a.org/p?id=2"))
+
+
+class GapFollowUpTests(EngineCase):
+    def test_a_gap_is_searched_for_once_before_it_is_declared(self):
+        eng = engine.Engine(model=FakeModel(), state_dir=Path(self.tmp.name) / "runs")
+        eng.frame, eng.run_id = dict(resolution="r"), "run-x"
+        gap = dict(status="gap", answer="a", verdict="v", direction=0, confidence="low", checks=CHECKS, leads=[],
+                   gap=dict(why="old", decision_impact="d", would_close="w"), searches=["newest status"])
+        prompts = []
+        with mock.patch.object(eng.model, "ask", side_effect=lambda t, p, s, c="": prompts.append(c) or gap), \
+                mock.patch.object(eng, "deadline_passed", return_value=False), \
+                mock.patch.object(eng, "gather", return_value=[dict(url="u2", text="t")]) as gather, \
+                mock.patch.object(eng, "extract", return_value=[dict(rung=2, reliability="A", claim="new fact", url="u2")]), \
+                mock.patch.object(eng, "b", return_value=dict(closed=True)) as board_call:
+            eng.conclude(dict(id="n", title="t", question="q", serves="s", decisive=1), "analyst-a",
+                         [dict(rung=2, reliability="A", claim="old fact", url="u1")], dict(expectation="e"))
+        self.assertEqual(gather.call_args.args[1]["queries"], ["newest status"])
+        gather.assert_called_once()
+        self.assertLess(prompts[1].index("new fact"), prompts[1].index("old fact"))
+        self.assertEqual([c.args[0] for c in board_call.call_args_list], ["close"])
+
+
 class LockAndPauseTests(unittest.TestCase):
     def test_one_engine_per_run(self):
         import subprocess, sys

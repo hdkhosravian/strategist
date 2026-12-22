@@ -49,8 +49,8 @@ OPERATORS = (
 )
 TIERS = {   # needs, attempts per need (ceiling), attempts per run, reworks per need, deadline minutes
     "quick": dict(needs=10, need_attempts=5, run_attempts=50, reworks=1, minutes=20, root_needs=3),
-    "standard": dict(needs=30, need_attempts=10, run_attempts=300, reworks=2, minutes=60, root_needs=8),
-    "deep": dict(needs=80, need_attempts=16, run_attempts=1000, reworks=2, minutes=180, root_needs=15),
+    "standard": dict(needs=30, need_attempts=16, run_attempts=480, reworks=2, minutes=60, root_needs=8),
+    "deep": dict(needs=80, need_attempts=20, run_attempts=1250, reworks=2, minutes=180, root_needs=15),
 }
 BLOCK_MEMORY_DAYS = 14
 TIMEOUT_FIELDS = ("first_idea_accepted", "what_does_not_fit", "alternatives", "worst_case")

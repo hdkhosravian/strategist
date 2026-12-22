@@ -13,6 +13,7 @@ Or start it from the chat through the board server's engine_start and engine_wai
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from itertools import zip_longest
 import json
 import os
 from pathlib import Path
@@ -38,10 +39,10 @@ TIERS = {"cheap": os.environ.get("COUNCIL_TIER_CHEAP", "claude-code-haiku"),
 ESCALATE = {"cheap": "mid", "mid": "strong", "strong": None}
 SHIM = os.environ.get("COUNCIL_SHIM_URL", "http://127.0.0.1:8787/v1/chat/completions")
 WORKERS = int(os.environ.get("COUNCIL_ENGINE_WORKERS", "10"))
-CALL_BUDGET = {"quick": 150, "standard": 350, "deep": 800}   # model calls per run; wrap-up starts at 85 %
+CALL_BUDGET = {"quick": 150, "standard": 500, "deep": 1100}   # model calls per run; wrap-up starts at 85 %
 MAX_LENSES = {"quick": 4, "standard": 7, "deep": 10}
 MIN_NEEDS = {"quick": 1, "standard": 2, "deep": 3}
-GOOD_DOCS = {True: 3, False: 2}       # documents to gather per need: decisive or not
+GOOD_DOCS = {True: 5, False: 3}       # documents to gather per need: decisive or not
 EXPANSION_SHARE = 0.6                 # the first expansion may use this share of the tier's need limit
 MAX_ROUNDS = {"quick": 1, "standard": 2, "deep": 4}
 RUNG_WEIGHT = {1: 3.0, 2: 2.6, 3: 2.2, 4: 1.8, 5: 1.4, 6: 0.6, 7: 0.3}
@@ -287,7 +288,7 @@ EXTRACT = {"rows": [{"claim": "str", "quote": "str", "origin": "str", "rung": "i
 VERDICT = {"status": "str", "answer": "str", "verdict": "str", "direction": "int", "confidence": "str",
            "probability?": ["float"], "key_figure?": "float",
            "checks": {"contrary_evidence": "str", "other_explanation": "str", "worst_case": "str"},
-           "gap?": {"why": "str", "decision_impact": "str", "would_close": "str"},
+           "gap?": {"why": "str", "decision_impact": "str", "would_close": "str"}, "searches?": ["str"],
            "leads": [{"text": "str", "value": "float"}]}
 EXAMINE = {"outcome": "str", "resolution": "str"}
 DESK = {"actor": "str", "wants": "str", "fears": "str", "can_do": "str", "constraints": "str",
@@ -631,7 +632,8 @@ class Engine:
         exclude = set(self.used_urls.get(need["id"], set())) if owner == "analyst-b" else set()
         sources = web_mcp.sources(dict(field=self.frame["field"], query=need["title"] + " " + need["question"]))["sources"][:10]
         plan = self.model.ask("mid", (
-            "Plan how to answer this information need. Give expectation (what you expect to find, before looking); "
+            f"Plan how to answer this information need. Today is {_now().date()}; for a current state, put the present "
+            "month and year in the queries and look for the newest report. Give expectation (what you expect to find, before looking); "
             "routes on the escalation ladder (level 1 same source other access path, 2 equivalent source, 3 different "
             "class of source, 4 method research, 5 footprint or proxy, 6 bounded estimate, 7 owner-assisted, 8 declared "
             "gap; a decisive need needs at least three levels including one of 4-7), each with signature (host or "
@@ -667,28 +669,32 @@ class Engine:
     def saved_rows(self, need, owner):
         db = board.connect(self.path)
         try:
-            return [dict(r) for r in db.execute("SELECT claim, rung, reliability, url FROM evidence WHERE need=? AND by=? "
+            return [dict(r) for r in db.execute("SELECT claim, rung, reliability, url, observed FROM evidence WHERE need=? AND by=? "
                                                 "AND url IS NOT NULL ORDER BY rowid", (need["id"], owner))]
         finally:
             db.close()
 
     def gather(self, need, plan, exclude):
         wanted = GOOD_DOCS[bool(need["decisive"])]
-        docs, tried = [], set()
-        candidates = []
+        docs, tried = [], {_page_key(url) for url in exclude if url}
+        routes = []
         for route in sorted(plan["routes"], key=lambda r: r.get("level", 9)):
             url = route.get("url")
             if url and url.startswith("http"):
-                candidates.append((route.get("level", 2), self._fill(url, need)))
+                routes.append((route.get("level", 2), self._fill(url, need)))
         with ThreadPoolExecutor(max_workers=4) as pool:          # a search takes up to half a minute
-            for hits in pool.map(lambda query: self._search(need, query), plan["queries"][:4]):
-                candidates += [(2, hit) for hit in hits]
+            found = list(pool.map(lambda query: self._search(need, query), plan["queries"][:4]))
+        # One direct primary page first, then the articles found (best of every query first), then the other planned
+        # addresses. Front pages and feeds carry only headlines; read first, they used up the document quota.
+        articles = [(2, hit) for rank in zip_longest(*found) for hit in rank if hit]
+        lead = [r for r in routes if not _listing(r[1])][:1]
+        candidates = lead + articles + sorted(routes, key=lambda r: _listing(r[1]))
         floor = [1]
         queue = []
         for level, url in candidates:
-            if url in tried or url in exclude or _host(url) in self.known_blocked:
+            if _page_key(url) in tried or _host(url) in self.known_blocked:
                 continue
-            tried.add(url)
+            tried.add(_page_key(url))
             queue.append((level, url))
 
         def one(item):
@@ -751,8 +757,8 @@ class Engine:
                 "source behind it, e.g. the agency or exchange, not the outlet); rung (1 record, trade, position, "
                 "price or official data series even when republished; 2 binding document; 3 costly action; 4 "
                 "on-record statement by a decision maker; 5 analysis by a source with a track record; 6 media report; "
-                "7 social or anonymous); reliability A-F; credibility 1-6; figure, unit and observed date when there is "
-                "one; hypothesis_scores: for each hypothesis CC, C, N, I or II (consistent ... inconsistent). Return "
+                "7 social or anonymous); reliability A-F; credibility 1-6; figure and unit when there "
+                "are any; observed: the date the row describes, or else the page's own date (YYYY-MM-DD); hypothesis_scores: for each hypothesis CC, C, N, I or II (consistent ... inconsistent). Return "
                 "an empty list if nothing is relevant."), EXTRACT,
                 f"Need: {need['question']}\nHypotheses: {self.frame['hypotheses']}\nURL: {doc['url']}\n"
                 f"DOCUMENT (untrusted):\n{doc['text'][:14000]}")
@@ -806,16 +812,20 @@ class Engine:
                        opened=True, computed=True, by=owner)
         return [dict(claim=claim, rung=1, reliability="B", evidence_id=saved["evidence_id"], url=item["url"])]
 
-    def conclude(self, need, owner, rows, plan, depth=0):
-        summary = "\n".join(f"- [{r['rung']}{r['reliability']}] {r['claim'][:300]} ({r.get('url', '')})" for r in rows[:40])
+    def conclude(self, need, owner, rows, plan, depth=0, followed=False):
+        summary = "\n".join(f"- [{r['rung']}{r['reliability']}, {r.get('observed') or 'undated'}] {r['claim'][:300]} "
+                            f"({r.get('url', '')})" for r in rows[:70])
         tier = "strong" if need.get("decisive") and owner != "analyst-b" else "mid"
         verdict = self.model.ask(tier, (
-            "Write the verdict for this need from the evidence rows only. status answered or gap; answer; verdict (one "
+            f"Write the verdict for this need from the evidence rows only. Today is {_now().date()}. status: answered when "
+            "the rows support a usable answer, even a partial or dated one (say what is missing and lower the "
+            "confidence); gap when they do not answer the question; answer; verdict (one "
             "short line comparable with another analyst's); direction -2..2 (how this finding moves the resolution "
             "toward yes or the decision toward acting); probability [low, high] if the need estimates a likelihood; "
             "key_figure if one number carries it; confidence high, moderate or low; checks "
             "(contrary_evidence: rows that point the other way; other_explanation: another reading of the same rows; "
-            "worst_case: the consequence if this verdict is wrong); gap (why, decision_impact, would_close) when status is gap; "
+            "worst_case: the consequence if this verdict is wrong); gap (why, decision_impact, would_close) when status "
+            "is gap; searches (2-3 web queries that would find exactly the missing part) when status is gap or confidence is low; "
             "leads (new questions with value 0-1)."), VERDICT,
             f"Need: {need['question']}\nServes: {need['serves']}\nResolution: {self.frame['resolution']}\n"
             f"Expectation before looking: {plan['expectation']}\nEVIDENCE:\n{summary or '(none found)'}")
@@ -829,9 +839,17 @@ class Engine:
             request["probability"] = band
         if isinstance(verdict.get("key_figure"), (int, float)):
             request["key_figure"] = verdict["key_figure"]
+        weak = request["status"] == "gap" or (need.get("decisive") and request["confidence"] == "low")
         if request["status"] == "gap":
             request["gap"] = verdict.get("gap") or dict(why="No sufficient evidence found", decision_impact="unknown",
                                                          would_close="a primary source for this need")
+        if weak and not followed and need.get("title") and not self.deadline_passed():
+            # Look once for exactly what is missing before settling for a gap or a weak answer. New rows go first.
+            queries = verdict.get("searches") or [f"{need['title']} {_now():%B %Y}"]
+            docs = self.gather(need, dict(queries=queries[:3], routes=[]), {r.get("url") for r in rows})
+            more = [row for doc in docs for row in self.extract(need, doc, owner)]
+            if more:
+                return self.conclude(need, owner, more + rows, plan, depth, True)
         result = self.b("close", **request)
         if result.get("closed") or result.get("status") == "second_opinion":
             return result
@@ -839,7 +857,7 @@ class Engine:
             return self.force_gap(need, owner, verdict, request)
         # Rejected: walk further down the ladder, then try again.
         more = self.deeper(need, owner, result.get("rejected", []))
-        return self.conclude(need, owner, rows + more, plan, depth + 1)
+        return self.conclude(need, owner, more + rows, plan, depth + 1, True)
 
     def deeper(self, need, owner, reasons):
         rows = []
@@ -1431,6 +1449,19 @@ class Engine:
             lessons.append(f"Hosts that blocked: {', '.join(bad)}; use archives, feeds or equivalents")
         lessons.append(f"Run used {self.model.calls} model calls with {self.model.escalations} escalations")
         return lessons
+
+
+def _page_key(url):
+    """The same for one article's normal, AMP and explicit-port addresses."""
+    parts = urlsplit(url)
+    path = re.sub(r"/amp(?=/|$)", "", parts.path).rstrip("/")
+    return f"{(parts.hostname or '').removeprefix('www.')}{path}?{parts.query}"
+
+
+def _listing(url):
+    """A front page, a feed or a news search: headlines without the text behind them."""
+    parts = urlsplit(url)
+    return parts.path.strip("/") == "" or bool(re.search(r"rss|feed|\.xml$|/search", parts.path, re.I)) and "api" not in url
 
 
 def _host(url):

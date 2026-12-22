@@ -48,7 +48,7 @@ class BoardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.call("start", question="q", resolution="r", tier="extreme")
         started = self.call("start", question="q", resolution="r", tier="deep")
-        self.assertEqual(started["limits"]["need_attempts"], 16)
+        self.assertEqual(started["limits"]["need_attempts"], 20)
         self.assertEqual(len(started["operators"]), 12)
 
     def test_budget_follows_value_of_information(self):

@@ -176,6 +176,8 @@ def fetch_raw(url):
             raise FetchFailure("The host resolves to a private address from this network" +
                                (" (national DNS filter); use another route" if exc.filtered else ""),
                                "blocked", private=not exc.filtered) from None
+        except socket.gaierror as exc:
+            raise FetchFailure(f"The host name could not be resolved: {exc}", "transient") from None
         request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; council-check)",
                                                        "Accept-Language": "fa,en;q=0.8"})
         try:

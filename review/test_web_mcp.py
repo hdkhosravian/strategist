@@ -201,6 +201,15 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class NameLookupTests(unittest.TestCase):
+    def test_a_failed_name_lookup_is_a_transient_fetch_failure(self):
+        import socket
+        with unittest.mock.patch.object(web_mcp.socket, "getaddrinfo", side_effect=socket.gaierror(8, "not known")):
+            with self.assertRaises(web_mcp.FetchFailure) as caught:
+                web_mcp.fetch_raw("https://a.example.org/")
+        self.assertEqual(caught.exception.outcome, "transient")
+
+
 class ClaudeSearchTests(unittest.TestCase):
     def test_claude_search_is_first_and_its_failure_falls_through(self):
         import os
