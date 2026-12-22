@@ -275,3 +275,37 @@ class PauseResumeBudgetTests(EngineRunTests):
         broke.tier, broke.run_id = "quick", run_id
         broke.model.calls = engine.CALL_BUDGET["quick"]
         self.assertTrue(broke.deadline_passed())
+
+
+class LockAndPauseTests(unittest.TestCase):
+    def test_one_engine_per_run(self):
+        import subprocess, sys
+        with tempfile.TemporaryDirectory() as tmp:
+            eng = engine.Engine(model=FakeModel(), state_dir=Path(tmp))
+            sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+            try:
+                eng.lock_path("run-x").write_text(str(sleeper.pid))
+                with self.assertRaises(engine.EngineError):
+                    eng.acquire("run-x")
+            finally:
+                sleeper.kill()
+                sleeper.wait()
+            eng.acquire("run-x")                      # the dead holder's lock is taken over
+            self.assertEqual(eng.lock_path("run-x").read_text(), str(os.getpid()))
+            eng.run_id = "run-x"
+            eng.release()
+            self.assertFalse(eng.lock_path("run-x").exists())
+
+    def test_waiters_after_a_recovery_do_not_pause_again_and_the_limit_is_per_run(self):
+        model = engine.Model(url="http://127.0.0.1:1/x")
+        model.pause_step = 0
+        events = []
+        model.on_pause = lambda kind, seconds: events.append(seconds)
+        with mock.patch.object(model, "probe", return_value=True):
+            stale = model.pause_generation
+            model.wait_out("usage_limit", stale)
+            model.wait_out("usage_limit", stale)         # a second worker that failed during the same outage
+        self.assertEqual(len([e for e in events if e is None]), 1)
+        model.paused_total = model.pause_max
+        with self.assertRaises(engine.EngineError):
+            model.wait_out("usage_limit", model.pause_generation)

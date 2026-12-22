@@ -57,7 +57,8 @@ TIMEOUT_FIELDS = ("first_idea_accepted", "what_does_not_fit", "alternatives", "w
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, question TEXT, resolution TEXT, tier TEXT, created TEXT,
-  deadline TEXT, status TEXT, attempts INTEGER DEFAULT 0, closing_note TEXT);
+  deadline TEXT, status TEXT, attempts INTEGER DEFAULT 0, closing_note TEXT, model_calls INTEGER DEFAULT 0,
+  extended INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS needs (id TEXT PRIMARY KEY, run TEXT, parent TEXT, kind TEXT, title TEXT, question TEXT,
   serves TEXT, changes_if TEXT, decisive INTEGER, value REAL, uncertainty REAL, operator TEXT, owner TEXT,
   budget INTEGER, used INTEGER DEFAULT 0, expectation TEXT, status TEXT, answer TEXT, confidence TEXT,
@@ -114,7 +115,8 @@ def connect(path=None):
 
 
 # Columns added after a board file may already exist; CREATE TABLE IF NOT EXISTS does not add them.
-MIGRATIONS = (("attempts", "violation", "TEXT"), ("passes", "considered", "TEXT"), ("verdicts", "direction", "INTEGER"),
+MIGRATIONS = (("runs", "model_calls", "INTEGER DEFAULT 0"), ("runs", "extended", "INTEGER DEFAULT 0"),
+              ("attempts", "violation", "TEXT"), ("passes", "considered", "TEXT"), ("verdicts", "direction", "INTEGER"),
               ("verdicts", "plow", "REAL"), ("verdicts", "phigh", "REAL"), ("verdicts", "key_figure", "REAL"),
               ("leads", "value", "REAL DEFAULT 0.5"))
 
@@ -582,17 +584,35 @@ def _differ(a, b):
     return None
 
 
+MAX_EXTENSION = 720   # minutes added to one run in total, across pauses and resumes
+
+
 def extend(db, request):
     run = _run(db, request.get("run_id"))
     minutes = request.get("minutes")
     if type(minutes) is not int or not 1 <= minutes <= 720:
         raise ValueError("minutes must be a whole number from 1 to 720")
+    used = run["extended"] or 0
+    if used + minutes > MAX_EXTENSION:
+        raise ValueError(f"this run has already been extended by {used} minutes; the total limit is {MAX_EXTENSION}")
     base = max(datetime.fromisoformat(run["deadline"]), _now())
     deadline = datetime.fromtimestamp(base.timestamp() + minutes * 60, timezone.utc)
-    db.execute("UPDATE runs SET deadline=?, status='open' WHERE id=?", (_iso(deadline), run["id"]))
+    db.execute("UPDATE runs SET deadline=?, status='open', extended=COALESCE(extended,0)+? WHERE id=?",
+               (_iso(deadline), minutes, run["id"]))
     db.commit()
     _publish(db, run["id"])
     return dict(deadline=_iso(deadline))
+
+
+def record_calls(db, request):
+    """The engine's running model-call count, so the call budget covers a run across resumes."""
+    run = _run(db, request.get("run_id"))
+    calls = request.get("calls")
+    if type(calls) is not int or calls < 0:
+        raise ValueError("calls must be a whole number")
+    db.execute("UPDATE runs SET model_calls=MAX(COALESCE(model_calls,0), ?) WHERE id=?", (calls, run["id"]))
+    db.commit()
+    return dict(model_calls=calls)
 
 
 def settle(db, request):
@@ -1008,7 +1028,7 @@ def _publish(db, run_id):
 
 ACTIONS = {"start": start, "add_need": add_need, "plan_routes": plan_routes, "check_route": check_route,
            "attempt": attempt,
-           "evidence": add_evidence, "close": close, "rework": rework, "settle": settle, "extend": extend, "drop": drop, "link": link, "resolve": resolve,
+           "evidence": add_evidence, "close": close, "rework": rework, "settle": settle, "extend": extend, "record_calls": record_calls, "drop": drop, "link": link, "resolve": resolve,
            "pass": record_pass, "snapshot": snapshot, "analysis": add_analysis, "forecast": forecast,
            "score_forecast": score_forecast, "calibration": calibration, "lens_library": lens_library, "review": review, "status": status, "use_lead": use_lead,
            "finish": finish, "export": export}

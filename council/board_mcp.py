@@ -197,7 +197,24 @@ def engine_resume(request):
     run_id = request.get("run_id")
     if not isinstance(run_id, str) or not run_id.startswith("run-") or not run_id[4:].isalnum():
         raise ValueError("run_id must be a board run id such as run-0123456789")
-    board.handle("status", {"run_id": run_id})          # fails early for an unknown run
+    import os
+    state = board.handle("status", {"run_id": run_id})          # fails early for an unknown run
+    db = board.connect()
+    try:
+        finished = db.execute("SELECT status FROM runs WHERE id=?", (run_id,)).fetchone()[0] == "finished"
+    finally:
+        db.close()
+    if finished and request.get("force_finished") is not True:
+        raise ValueError("This run is finished. Pass force_finished true only if the owner asked to reopen it.")
+    lock = board._db_path().parent / "runs" / f"{run_id}.lock"
+    if lock.exists():
+        try:
+            os.kill(int(lock.read_text().strip() or 0), 0)
+            raise ValueError("An engine is already working this run; use engine_wait or engine_jobs instead.")
+        except (ValueError, ProcessLookupError, PermissionError) as exc:
+            if isinstance(exc, ValueError) and "already working" in str(exc):
+                raise
+    del state
     minutes = request.get("minutes", 30)
     if type(minutes) is not int or not 5 <= minutes <= 600:
         raise ValueError("minutes must be a whole number from 5 to 600")
@@ -233,8 +250,9 @@ def engine_jobs(request):
 
 
 TOOLS["engine_resume"] = (engine_resume, "Continue a stopped engine run where it left off (same board, finished needs "
-                          "kept, deadline extended by minutes). Fields: run_id, optional minutes (default 30). Returns "
-                          "a new job_id for engine_wait.")
+                          "kept, deadline extended by minutes, call budget carried over). Fields: run_id, optional "
+                          "minutes (default 30), force_finished (true only if the owner asked to reopen a finished "
+                          "run). Refused while another engine works the run. Returns a new job_id for engine_wait.")
 TOOLS["engine_jobs"] = (engine_jobs, "List recent engine jobs (job id, phase, run id, pause state, question), newest "
                         "first. Use it to find a job after an interrupted chat.")
 REQUIRED["engine_resume"] = ["run_id"]

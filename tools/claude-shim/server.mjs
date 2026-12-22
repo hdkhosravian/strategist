@@ -414,8 +414,10 @@ function askOnce(model, system, prompt, names, override = null) {
     child.on("close", (code) => {
       clearTimeout(timer);
       rmSync(dir, { recursive: true, force: true });
+      let failedCli = code !== 0;
       try {
         const result = JSON.parse(out);
+        failedCli = failedCli || Boolean(result.is_error);
         if (code !== 0 || result.is_error || !result.structured_output) throw new Error(result.result || "no structured output");
         // Real usage as reported by Claude Code, one JSON line per call (no prompt text), for measuring runs.
         if (process.env.SHIM_USAGE_LOG && result.usage) {
@@ -424,7 +426,11 @@ function askOnce(model, system, prompt, names, override = null) {
         }
         resolve(result.structured_output);
       } catch (e) {
-        reject(new Error(`claude exited ${code}: ${String(e.message || e).slice(0, 300)} ${err.slice(0, 300)}`));
+        const failure = new Error(`claude exited ${code}: ${String(e.message || e).slice(0, 300)} ${err.slice(0, 300)}`);
+        // Only a failure of the CLI itself (non-zero exit or is_error) can be a usage limit or a login problem;
+        // a successful call whose model text mentions limits is not.
+        failure.kind = failedCli ? limitKind(`${String(e.message || e)} ${err}`) : null;
+        reject(failure);
       }
     });
     child.stdin.end(prompt);
@@ -505,7 +511,7 @@ export function server() {
         res.end(chunk({ index: 0, delta, finish_reason: null }) + chunk({ index: 0, delta: {}, finish_reason }) + "data: [DONE]\n\n");
       } catch (e) {
         const message = String(e.message || e);
-        const kind = limitKind(message);
+        const kind = e.kind ?? null;
         // Usage limits and expired logins are temporary for the caller: 503 tells the engine to pause and wait.
         if (kind) send(res, 503, { error: { message, type: kind } }, { "retry-after": "120" });
         else send(res, 502, { error: { message } });

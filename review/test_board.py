@@ -484,3 +484,18 @@ class ExtendTests(unittest.TestCase):
         self.assertFalse(self.call("status", run_id=run)["out_of_time"])
         with self.assertRaises(ValueError):
             self.call("extend", run_id=run, minutes=0)
+
+
+class ExtensionCapTests(unittest.TestCase):
+    setUp, tearDown, call = BoardTests.setUp, BoardTests.tearDown, BoardTests.call
+
+    def test_total_extension_is_capped_and_calls_persist(self):
+        run = self.call("start", question="q", resolution="r", tier="quick")["run_id"]
+        self.call("extend", run_id=run, minutes=700)
+        with self.assertRaises(ValueError):
+            self.call("extend", run_id=run, minutes=30)
+        self.call("record_calls", run_id=run, calls=120)
+        self.call("record_calls", run_id=run, calls=90)          # never goes backwards
+        db = board.connect(self.path)
+        self.assertEqual(db.execute("SELECT model_calls FROM runs WHERE id=?", (run,)).fetchone()[0], 120)
+        db.close()

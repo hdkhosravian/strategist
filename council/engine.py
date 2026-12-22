@@ -126,6 +126,8 @@ class Model:
         self.pause_max = int(os.environ.get("COUNCIL_PAUSE_MAX", str(6 * 3600)))
         self.pause_step = int(os.environ.get("COUNCIL_PAUSE_STEP", "120"))
         self.pause_lock = threading.Lock()
+        self.pause_generation = 0            # bumped after every recovery, so waiting workers just retry
+        self.paused_total = 0                # seconds paused over the whole run, compared with pause_max
 
     def complete(self, model, system, user):
         body = json.dumps({"model": model, "messages": [{"role": "system", "content": system},
@@ -134,6 +136,7 @@ class Model:
         if self.key:
             headers["Authorization"] = f"Bearer {self.key}"
         for attempt in range(6):
+            generation = self.pause_generation
             request = urllib.request.Request(self.url, data=body, headers=headers)
             try:
                 with urllib.request.urlopen(request, timeout=900) as response:
@@ -147,7 +150,7 @@ class Model:
                     except (ValueError, AttributeError, OSError):
                         kind = None
                 if kind in ("usage_limit", "login"):
-                    self.wait_out(kind)          # pause, then try the same call again
+                    self.wait_out(kind, generation)  # pause, then try the same call again
                     continue
                 if exc.code in (429, 500, 502, 503, 504):   # busy shim, or a transient CLI failure behind it
                     time.sleep(5 + attempt * 10)
@@ -160,22 +163,33 @@ class Model:
                 raise EngineError(f"model call failed: {exc}") from None
         raise EngineError("model gateway stayed busy")
 
-    def wait_out(self, kind):
+    def wait_out(self, kind, generation):
         """A usage limit or an expired login pauses every worker; one of them probes until the gateway answers.
-        The run is never failed for this: it resumes where it stopped, up to COUNCIL_PAUSE_MAX seconds."""
+        The limit COUNCIL_PAUSE_MAX applies to the whole run's paused time, and each outage is reported once."""
         with self.pause_lock:
+            if self.pause_generation != generation:
+                return                           # another worker already waited out this outage
+            if self.paused_total >= self.pause_max:
+                raise EngineError(f"paused for {kind} longer than {self.pause_max} seconds in total")
             started = time.time()
             if self.on_pause:
                 self.on_pause(kind, None)
-            while time.time() - started < self.pause_max:
-                time.sleep(self.pause_step)
-                if self.probe():
-                    if self.on_pause:
-                        self.on_pause(kind, int(time.time() - started))
-                    return
-            raise EngineError(f"paused for {kind} longer than {self.pause_max} seconds")
+            try:
+                while self.paused_total + (time.time() - started) < self.pause_max:
+                    if self.probe():
+                        return
+                    time.sleep(self.pause_step)
+                raise EngineError(f"paused for {kind} longer than {self.pause_max} seconds in total")
+            finally:
+                waited = int(time.time() - started)
+                self.paused_total += waited
+                self.pause_generation += 1
+                if self.on_pause:
+                    self.on_pause(kind, waited)
 
     def probe(self):
+        with self.lock:
+            self.calls += 1                      # probes count against the run's call budget
         body = json.dumps({"model": self.tiers["cheap"], "messages": [
             {"role": "system", "content": "Reply with only the JSON {\"ok\": true}."}, {"role": "user", "content": "ping"}]}).encode()
         headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {self.key}"} if self.key else {})}
@@ -253,13 +267,38 @@ class Engine:
         if hasattr(self.model, "on_pause"):
             self.model.on_pause = self.paused
 
+    def lock_path(self, run_id):
+        return self.state_dir / f"{run_id}.lock"
+
+    def acquire(self, run_id):
+        """One engine per run: a lock file holding our PID; a stale lock (dead process) is taken over."""
+        path = self.lock_path(run_id)
+        if path.exists():
+            try:
+                pid = int(path.read_text().strip() or 0)
+                os.kill(pid, 0)
+                if pid != os.getpid():
+                    raise EngineError(f"run {run_id} is already being worked by process {pid}")
+            except (ValueError, ProcessLookupError, PermissionError):
+                pass                              # stale lock
+        path.write_text(str(os.getpid()))
+
+    def release(self):
+        if self.run_id:
+            try:
+                path = self.lock_path(self.run_id)
+                if path.exists() and path.read_text().strip() == str(os.getpid()):
+                    path.unlink()
+            except OSError:
+                pass
+
     def paused(self, kind, seconds):
         if seconds is None:
             self.save_state(paused=kind, paused_since=_now().isoformat(timespec="seconds"))
             return
         self.save_state(paused=None, last_pause=dict(kind=kind, seconds=seconds))
-        if self.run_id:                          # paused time does not count against the run's deadline
-            self._safe(lambda: self.b("extend", run_id=self.run_id, minutes=max(1, seconds // 60 + 1)))
+        if self.run_id and seconds >= 30:        # paused time does not count against the deadline (capped per run)
+            self._safe(lambda: self.b("extend", run_id=self.run_id, minutes=min(720, seconds // 60 + 1)))
 
     def budget_left(self):
         budget = CALL_BUDGET.get(getattr(self, "tier", "deep"), 800)
@@ -270,6 +309,8 @@ class Engine:
         return board.handle(action, request, self.path)
 
     def save_state(self, **changes):
+        if self.run_id:
+            self._safe(lambda: self.b("record_calls", run_id=self.run_id, calls=int(getattr(self.model, "calls", 0))))
         with self.lock:
             self.progress.update(changes)
             self.progress["model_calls"] = getattr(self.model, "calls", 0)
@@ -308,6 +349,7 @@ class Engine:
         started = self.b("start", question=question[:4000], resolution=frame["resolution"][:4000], tier=tier,
                          deadline_minutes=minutes)
         self.run_id, self.tier, self.frame, self.question = started["run_id"], tier, frame, question
+        self.acquire(self.run_id)
         self.language = language_of(question)
         self.known_blocked = started.get("known_blocked_hosts", [])
         self.lessons = started.get("lessons", [])
@@ -1137,6 +1179,12 @@ class Engine:
 
     # driver
     def run(self, question, tier="deep", minutes=70, context="", run_id=None):
+        try:
+            return self._run(question, tier, minutes, context, run_id)
+        finally:
+            self.release()
+
+    def _run(self, question, tier, minutes, context, run_id):
         expanded = False
         if run_id:
             expanded = self.resume(run_id, minutes)
@@ -1264,7 +1312,10 @@ class Engine:
             db.close()
         if run is None or frame is None:
             raise EngineError("unknown run or missing sharpened question")
+        self.acquire(run_id)
         self.run_id, self.tier, self.question = run_id, run["tier"], run["question"]
+        if hasattr(self.model, "calls"):          # the call budget covers the whole run across resumes
+            self.model.calls = max(self.model.calls, int(run["model_calls"] or 0))
         self.frame = json.loads(frame["body"])
         self.language = language_of(self.question)
         self.known_blocked, self.lessons = [], []
