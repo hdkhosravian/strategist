@@ -43,6 +43,7 @@ RUNGS = {
 }
 RELIABILITY = "ABCDEF"     # Admiralty source reliability; F = cannot be judged
 CREDIBILITY = "123456"     # information credibility; 6 = cannot be judged
+CONFIDENCE = ("low", "moderate", "high")
 OPERATORS = (
     "practitioner_method", "actors", "mechanism", "adjacency", "footprints", "time",
     "information_environment", "strategy", "rules_constraints", "disagreement", "surprise", "negative_space",
@@ -233,14 +234,14 @@ def add_need(db, request):
     run = _run(db, request.get("run_id"))
     if run["status"] != "open":
         raise ValueError("Run is closed")
-    count = db.execute("SELECT COUNT(*) FROM needs WHERE run=?", (run["id"],)).fetchone()[0]
-    if count >= _limits(run)["needs"]:
+    kind = request.get("kind", "need")
+    count = db.execute("SELECT COUNT(*) FROM needs WHERE run=? AND (kind='lens')=?", (run["id"], kind == "lens")).fetchone()[0]
+    if count >= _limits(run)["needs"]:         # lenses only group questions, so they are counted apart
         raise ValueError(f"Need limit for the {run['tier']} tier reached ({_limits(run)['needs']}). "
                          "Merge needs or raise the tier with the owner.")
     parent = request.get("parent")
     if parent is not None:
         _need(db, run["id"], parent)
-    kind = request.get("kind", "need")
     if kind not in ("lens", "need", "check"):
         raise ValueError("kind must be lens, need or check")
     operator = request.get("operator")
@@ -303,6 +304,14 @@ def plan_routes(db, request):
                 used=need["used"])
 
 
+def _is_search(signature):
+    return signature.startswith("search:")
+
+
+def _searches(db, need):
+    return db.execute("SELECT COUNT(*) FROM attempts WHERE need=? AND signature LIKE 'search:%'", (need["id"],)).fetchone()[0]
+
+
 def _route_refusals(db, run, need, signature, url, level, host):
     limits = _limits(run)
     refusals = []
@@ -311,7 +320,8 @@ def _route_refusals(db, run, need, signature, url, level, host):
     if run["attempts"] >= limits["run_attempts"] or _now() > datetime.fromisoformat(run["deadline"]):
         refusals.append("The run budget or deadline is spent. Close this need with what you have, as answered or "
                         "as a declared gap.")
-    if need["used"] >= need["budget"]:
+    # A search only finds addresses. It is limited per need, but does not use up the pages a need may open.
+    if (_searches(db, need) if _is_search(signature) else need["used"]) >= need["budget"]:
         refusals.append("This need's budget is spent. Close it now: answered if the evidence suffices, otherwise a "
                         "declared gap with its impact.")
     prior = db.execute("SELECT outcome FROM attempts WHERE run=? AND need=? AND signature=? AND coalesce(url,'')=?",
@@ -374,9 +384,10 @@ def attempt(db, request):
                 None if expected is None else int(expected), request.get("note"), _iso(),
                 "; ".join(violations) or None))
     # A first transient failure (timeout, rate limit) is retryable and does not spend the need's budget.
-    if not (outcome == "transient" and not prior):
+    if not (outcome == "transient" and not prior) and not _is_search(signature):
         db.execute("UPDATE needs SET used=used+1 WHERE id=?", (need["id"],))
-    db.execute("UPDATE runs SET attempts=attempts+1 WHERE id=?", (run["id"],))
+    if not _is_search(signature):
+        db.execute("UPDATE runs SET attempts=attempts+1 WHERE id=?", (run["id"],))
     if host and outcome == "blocked":
         db.execute("INSERT INTO hosts(host,blocks,last_block) VALUES(?,1,?) ON CONFLICT(host) DO UPDATE SET "
                    "blocks=blocks+1, last_block=excluded.last_block", (host, _iso()))
@@ -521,8 +532,8 @@ def close(db, request):
     distinct = {}
     for row in owners:
         distinct.setdefault(row["owner"], row)
-    needs_second = (bool(need["decisive"]) and need["kind"] != "lens" and run["tier"] == "deep"
-                    and status == "answered" and len(distinct) < 2)
+    needs_second = (bool(need["decisive"]) and need["kind"] != "lens" and run["tier"] != "quick"
+                    and status != "unreachable" and len(distinct) < 2)
     for lead in request.get("leads") or []:
         text, value = (lead, 0.5) if isinstance(lead, str) else (
             (lead.get("text"), lead.get("value", 0.5)) if isinstance(lead, dict) else (None, None))
@@ -539,15 +550,19 @@ def close(db, request):
                        (run["id"], need["id"], need["id"], "contradicts",
                         f"Independent analysts differ ({reason}): '{first['verdict']}' vs '{second['verdict']}'"))
             contradiction = f"The independent verdicts differ ({reason}). A contradiction was opened for cross-examination."
+    gap = json.dumps(request["gap"]) if status != "answered" and request.get("gap") else None
+    if need["status"] == "second_opinion" and need["answer"] and not need["gap"]:
+        # The first analyst's answer stays; the second verdict is kept beside it and can only lower the confidence.
+        confidence = min(confidence, need["confidence"], "moderate" if status != "answered" else "high", key=CONFIDENCE.index)
+        answer, status, gap = need["answer"], "answered", None
     final = "second_opinion" if needs_second else status
     db.execute("UPDATE needs SET status=?, answer=?, confidence=?, likelihood=?, gap=?, timeout=?, closed=? WHERE id=?",
-               (final, answer, confidence, request.get("likelihood"), json.dumps(request.get("gap")) if
-                request.get("gap") else None, json.dumps(timeout), _iso() if final != "second_opinion" else None,
-                need["id"]))
+               (final, answer, confidence, request.get("likelihood"), gap, json.dumps(timeout),
+                _iso() if final != "second_opinion" else None, need["id"]))
     db.commit()
     _publish(db, run["id"])
     return dict(closed=final != "second_opinion", status=final, contradiction=contradiction,
-                next="A decisive need in a deep run needs a second independent analyst before it counts as closed."
+                next="A decisive need needs a second independent analyst on other sources before it counts as closed."
                 if needs_second else None)
 
 
@@ -628,7 +643,8 @@ def settle(db, request):
         return dict(settled=True)
     if need["status"] != "second_opinion":
         raise ValueError("Only a need waiting for its second opinion or with an unfinished rework can be settled")
-    db.execute("UPDATE needs SET status='answered', confidence=CASE WHEN confidence='high' THEN 'moderate' ELSE confidence END, "
+    db.execute("UPDATE needs SET status=CASE WHEN gap IS NULL THEN 'answered' ELSE 'gap' END, "
+               "confidence=CASE WHEN confidence='high' THEN 'moderate' ELSE confidence END, "
                "answer=answer || ' [single analyst: the second opinion was not reached]', closed=? WHERE id=?",
                (_iso(), need["id"]))
     db.commit()

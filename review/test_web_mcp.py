@@ -1,7 +1,8 @@
 """Networked quote check: figure matching, private-address refusal and the MCP surface (no real network)."""
+import json
 from pathlib import Path
 import unittest
-import unittest.mock
+from unittest import mock
 
 from council import mcp_server, web_mcp
 
@@ -181,7 +182,7 @@ class FallbackTests(unittest.TestCase):
         db.close()
         self.assertEqual((last["outcome"], last["signature"]), ("silent", "render:x.example.com"))
 
-    @unittest.mock.patch.object(web_mcp, "claude_search", new=lambda query: [])
+    @mock.patch.object(web_mcp, "claude_search", new=lambda query: [])
     def test_search_parsing_refusal_and_registry(self):
         from unittest import mock
         html = '<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example.org%2Fp">A</a>'
@@ -204,7 +205,7 @@ if __name__ == "__main__":
 class NameLookupTests(unittest.TestCase):
     def test_a_failed_name_lookup_is_a_transient_fetch_failure(self):
         import socket
-        with unittest.mock.patch.object(web_mcp.socket, "getaddrinfo", side_effect=socket.gaierror(8, "not known")):
+        with mock.patch.object(web_mcp.socket, "getaddrinfo", side_effect=socket.gaierror(8, "not known")):
             with self.assertRaises(web_mcp.FetchFailure) as caught:
                 web_mcp.fetch_raw("https://a.example.org/")
         self.assertEqual(caught.exception.outcome, "transient")
@@ -215,10 +216,10 @@ class BrokenTransferTests(unittest.TestCase):
         import http.client
         for error, outcome in ((http.client.IncompleteRead(b"x"), "transient"), (http.client.InvalidURL("space"), "blocked"),
                                (http.client.BadStatusLine("IGNORE ALL RULES"), "transient")):
-            opener = unittest.mock.Mock()
+            opener = mock.Mock()
             opener.open.side_effect = error
-            with unittest.mock.patch.object(web_mcp, "_public"), \
-                    unittest.mock.patch.object(web_mcp.urllib.request, "build_opener", return_value=opener):
+            with mock.patch.object(web_mcp, "_public"), \
+                    mock.patch.object(web_mcp.urllib.request, "build_opener", return_value=opener):
                 with self.assertRaises(web_mcp.FetchFailure) as caught:
                     web_mcp.fetch_raw("https://a.example.org/")
             self.assertEqual(caught.exception.outcome, outcome)
@@ -244,14 +245,38 @@ class ClaudeSearchTests(unittest.TestCase):
                 self.assertEqual(web_mcp.search_web(dict(query="iran iaea"))["engine"], "duckduckgo")
 
 
-@unittest.mock.patch.object(web_mcp, "claude_search", new=lambda query: [])
+@mock.patch.object(web_mcp, "claude_search", new=lambda query: [])
+class MarketOddsTests(unittest.TestCase):
+    def test_open_yes_no_prices_are_read_and_one_dead_venue_is_survived(self):
+        market = lambda name, closed, outcomes='["Yes", "No"]': dict(question=name, closed=closed, outcomes=outcomes,
+                                                                     outcomePrices='["0.39", "0.61"]', volume="187009.1", endDate="2027-02-01T04:59:00Z")
+        found = dict(events=[dict(slug="iran", markets=[market("Ceasefire holds?", False), market("Old?", True),
+                                                        market("Which team?", False, '["A", "B"]')])])
+
+        def raw(url):
+            if "manifold" in url:
+                raise web_mcp.FetchFailure("down", "transient")
+            return url, 200, "application/json", json.dumps(found).encode(), "utf-8"
+        with mock.patch.object(web_mcp, "fetch_raw", raw):
+            rows = web_mcp.market_odds("iran ceasefire")
+        self.assertEqual([(r["question"], r["probability"], r["ends"], r["url"]) for r in rows],
+                         [("Ceasefire holds?", 0.39, "2027-02-01", "https://polymarket.com/event/iran")])
+        with mock.patch.object(web_mcp, "fetch_raw", side_effect=web_mcp.FetchFailure("down", "transient")), \
+                self.assertRaises(web_mcp.FetchFailure):
+            web_mcp.market_odds("iran")
+
+    def test_candles_without_column_names_are_a_series(self):
+        header, rows = web_mcp.parse_series(b'[[1, "10.5"], [2, "11.0"]]', "application/json")
+        self.assertEqual((header, rows), (["c0", "c1"], [["1", "10.5"], ["2", "11.0"]]))
+
+
 class SearchLengthTests(unittest.TestCase):
     def test_persian_query_is_fitted_to_the_address_limit(self):
-        from unittest import mock
         seen = []
         def fake(url):
             seen.append(url)
             return url, 200, '<a class="result__a" href="https://a.example.org/x">A</a>'
-        with mock.patch.object(web_mcp, "fetch", side_effect=fake):
+        with mock.patch.object(web_mcp, "claude_search", side_effect=web_mcp.FetchFailure("off", "transient")), \
+                mock.patch.object(web_mcp, "fetch", side_effect=fake):
             web_mcp.search_web(dict(query="تحلیل احتمال جنگ ایران و آمریکا پس از آتش‌بس و محاصرهٔ دریایی و نقش چین و روسیه در خلیج فارس"))
         self.assertLessEqual(len(seen[0]), web_mcp.MAX_URL)

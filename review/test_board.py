@@ -114,7 +114,7 @@ class BoardTests(unittest.TestCase):
         self.assertIn("budget is spent", " ".join(check["refused"]))
 
     def test_answer_needs_opened_evidence_and_decisive_strength(self):
-        run, need, _ = self.run_with_need()
+        run, need, _ = self.run_with_need(tier="quick")      # one analyst per need
         self.plan(run, need)
         base = dict(run_id=run, need_id=need, status="answered", owner="positioning-a", answer="Net long 107k",
                     confidence="moderate", timeout=TIMEOUT)
@@ -134,7 +134,7 @@ class BoardTests(unittest.TestCase):
         self.assertTrue(self.call("close", **base)["closed"])
 
     def test_gap_only_after_ladder_walked(self):
-        run, need, _ = self.run_with_need()
+        run, need, _ = self.run_with_need(tier="quick")      # one analyst per need
         self.plan(run, need)
         base = dict(run_id=run, need_id=need, status="gap", owner="positioning-a", answer="Not public",
                     confidence="low", timeout=TIMEOUT, gap=GAP)
@@ -410,7 +410,7 @@ class StructuredVerdictTests(unittest.TestCase):
             self.two_verdicts(dict(probability=[0.5, 0.2]), dict())
 
     def test_unstructured_decisive_verdict_is_flagged(self):
-        run, need, _ = self.run_with_need()
+        run, need, _ = self.run_with_need(tier="quick")      # one analyst per need
         self.plan(run, need)
         self.call("evidence", run_id=run, need_id=need, claim="c", url="https://www.cftc.gov/x", origin="CFTC",
                   reliability="A", credibility="1", rung=1, opened=True)
@@ -468,6 +468,73 @@ class SettleTests(unittest.TestCase):
         db.close()
         self.assertEqual((row["status"], row["confidence"]), ("answered", "moderate"))
         self.assertIn("single analyst", row["answer"])
+
+
+class SecondOpinionTests(unittest.TestCase):
+    setUp, tearDown, call, plan = BoardTests.setUp, BoardTests.tearDown, BoardTests.call, BoardTests.plan
+    run_with_need = BoardTests.run_with_need
+    GAP = dict(why="w", decision_impact="d", would_close="c")
+
+    def closed(self, run, need, owner, status, confidence):
+        extra = dict(gap=self.GAP) if status == "gap" else {}
+        return self.call("close", run_id=run, need_id=need, status=status, owner=owner, answer=f"{owner} says {status}", direction=1,
+                         confidence=confidence, timeout=TIMEOUT, **extra)
+
+    def prepared(self):
+        run, need, _ = self.run_with_need()
+        self.plan(run, need)
+        self.call("evidence", run_id=run, need_id=need, claim="c", url="https://www.cftc.gov/x", origin="CFTC", reliability="A",
+                  credibility="1", rung=1, opened=True)
+        for level in (1, 2, 3, 5):
+            self.call("attempt", run_id=run, need_id=need, level=level, signature=f"method:{level}", outcome="partial")
+        return run, need
+
+    def row(self, need):
+        db = board.connect(self.path)
+        self.addCleanup(db.close)
+        return tuple(db.execute("SELECT status, answer, confidence, gap FROM needs WHERE id=?", (need,)).fetchone())
+
+    def test_a_second_analyst_never_replaces_a_good_first_answer(self):
+        run, need = self.prepared()
+        self.assertEqual(self.closed(run, need, "a", "answered", "high")["status"], "second_opinion")   # standard tier too
+        self.assertTrue(self.closed(run, need, "b", "gap", "low")["closed"])
+        self.assertEqual(self.row(need), ("answered", "a says answered", "low", None))
+
+    def test_a_second_analyst_can_fill_a_gap(self):
+        run, need = self.prepared()
+        self.assertEqual(self.closed(run, need, "a", "gap", "low")["status"], "second_opinion")
+        self.assertEqual(self.closed(run, need, "b", "answered", "moderate")["status"], "answered")
+        self.assertEqual(self.row(need), ("answered", "b says answered", "moderate", None))
+
+    def test_an_unreached_second_look_leaves_a_gap_a_gap(self):
+        run, need = self.prepared()
+        self.closed(run, need, "a", "gap", "low")
+        self.call("settle", run_id=run, need_id=need)
+        self.assertEqual(self.row(need)[0], "gap")
+
+
+class CountingTests(unittest.TestCase):
+    setUp, tearDown, call = BoardTests.setUp, BoardTests.tearDown, BoardTests.call
+    run_with_need = BoardTests.run_with_need
+
+    def test_searches_do_not_use_up_the_pages_but_are_limited(self):
+        run, need, budget = self.run_with_need()
+        for i in range(budget):
+            self.call("attempt", run_id=run, need_id=need, level=2, signature=f"search:query {i}", outcome="success")
+        self.assertEqual(self.call("status", run_id=run)["attempts_used"], 0)
+        self.assertTrue(self.call("check_route", run_id=run, need_id=need, level=1, url="https://a.example.org/x")["allowed"])
+        self.assertFalse(self.call("check_route", run_id=run, need_id=need, level=2, signature="search:one more")["allowed"])
+
+    def test_lenses_do_not_use_up_the_question_limit(self):
+        run = self.call("start", question="q", resolution="r", tier="quick")["run_id"]
+        add = lambda kind, i: self.call("add_need", run_id=run, kind=kind, title=f"{kind} {i}", question="q", serves="s",
+                                        changes_if="c", decisive=False, value=0.5, uncertainty=0.5)
+        for i in range(4):
+            add("lens", i)
+        for i in range(board.TIERS["quick"]["needs"]):
+            add("need", i)
+        with self.assertRaises(ValueError):
+            add("need", 99)
 
 
 class ExtendTests(unittest.TestCase):
