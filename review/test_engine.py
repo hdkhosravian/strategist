@@ -48,7 +48,7 @@ class FakeModel:
             if "Inside the lens" in task:
                 return dict(needs=[], covered=["covered by posture need", "covered by diplomacy need",
                                                   "covered by market need"])
-            if operator in ("surprise", "negative_space"):
+            if operator in engine.AUDIT:
                 return dict(needs=[], covered=["no surprise beyond the contradictions examined",
                                                   "map covers actors, markets and indicators",
                                                   "hidden side covered by footprint needs"])
@@ -223,6 +223,27 @@ class MapTests(EngineCase):
         self.assertEqual(eng._count("AND decisive=1"), engine.DECISIVE_MAX["standard"])
         self.assertIsNone(eng._add_need(self.need("late lens need"), "actors", titles, "expansion"))
         self.assertIsNotNone(eng._add_need(self.need("red team evidence"), "disagreement", titles))
+        # Twelve of a standard map's forty needs are kept for what the findings call for.
+        self.assertEqual({k: int(board.TIERS["standard"]["needs"] * v) for k, v in engine.SHARE["standard"].items()},
+                         dict(expansion=18, lenses=21, footprints=22, indicators=25, depth=37, last=40))
+        self.assertEqual(set(board.OPERATORS), set(engine.OPERATOR_HELP))
+        self.assertLessEqual(set(engine.AUDIT), set(board.OPERATORS))
+
+    def test_proposals_without_room_come_back_and_a_question_for_the_owner_goes_to_the_owner(self):
+        eng = self.engine()
+        core = eng.core_topics()
+        reply = dict(needs=[{**self.need("US Congress limits"), "from": ["C1", "P1"]}], ask_owner=["What does clause 7 of the lease say?", " "])
+        with mock.patch.object(eng.model, "ask", return_value=reply):
+            eng.select([("actors", self.need("one")), ("strategy", self.need("two", value=0.9))], 18, "strong", core)
+        self.assertEqual([(operator, need["title"]) for operator, need in eng.backlog], [("strategy", "two")])
+        self.assertEqual(eng.frame["owner_facts"], ["What does clause 7 of the lease say?"])
+        db = board.connect()
+        asked = db.execute("SELECT body FROM analyses WHERE run=? AND kind='owner_request'", (eng.run_id,)).fetchall()
+        db.close()
+        self.assertEqual(len(asked), 1)
+        with mock.patch.object(eng.model, "ask", return_value=reply):                      # the same question is not asked twice
+            eng.select([("actors", self.need("three"))], 5, "mid")
+        self.assertEqual(len(eng.frame["owner_facts"]), 1)
 
     def test_every_field_has_topics_with_known_operators(self):
         fields = json.loads(web_mcp.SOURCES_FILE.read_text(encoding="utf-8"))["fields"]
@@ -501,7 +522,7 @@ class RoutingTests(EngineCase):
 
         class Routed(FakeModel):
             def ask(self, tier, task, schema, context=""):
-                name = next(k for k, v in vars(engine).items() if v is schema and k.isupper())
+                name = next(k for k, v in {**vars(engine.committee), **vars(engine)}.items() if v is schema and k.isupper())
                 seen.add((name, tier))
                 return super().ask(tier, task, schema, context)
         engine.Engine(model=Routed(), state_dir=Path(self.tmp.name) / "runs").run("Will there be a war?", tier="standard", minutes=60)
@@ -773,6 +794,39 @@ class CaseDepthTests(EngineCase):
         eng = self.start(field="geopolitics")
         engine.committee.meet(eng, engine.committee.staff([], "geopolitics"))
         self.assertNotIn("revised view", eng.board_text())
+
+    def test_the_second_wave_is_drawn_from_the_findings(self):
+        eng = self.start(field="geopolitics")
+        eng.specialist_checks()                                                        # the team, with what each seat overlooks
+        eng.work_need(self.need())                                                     # one answered need, whose verdict leaves a lead
+        eng.backlog = [("strategy", dict(lens="Actors", title="Who gains from the delay", question="Who gains?", serves="s", changes_if="c",
+                                         decisive=False, value=0.7, uncertainty=0.7))]
+        fake = eng.model.ask
+
+        def ask(tier, task, schema, context=""):
+            if schema is engine.NEEDS and task.split("'")[1] == "other_professions":
+                return dict(needs=[dict(lens="Tax", title="Tax on the payment for leaving early", question="How is a payment for leaving taxed?",
+                                        serves="the finding on the cost of leaving", changes_if="tax takes a large share", decisive=False, value=0.9,
+                                        uncertainty=0.8)], covered=["covered by the cost need", "covered by the rent need", "covered by the base rate"])
+            return fake(tier, task, schema, context)
+        with mock.patch.object(eng.model, "ask", side_effect=ask) as asked:
+            added = eng.deepen()
+        waves = [c for c in asked.call_args_list if c.args[2] is engine.NEEDS]
+        self.assertEqual(sorted(c.args[1].split("'")[1] for c in waves), sorted(engine.AUDIT))      # asked side by side, in any order
+        self.assertEqual({c.args[0] for c in waves}, {"strong"})
+        for part in ("FINDINGS SO FAR", "Positioning is long but stable.", "QUESTIONS THAT THE EVIDENCE RAISED", "follow-up lead", "Decision makers: accidents"):
+            self.assertIn(part, waves[0].args[3])
+        self.assertEqual(added, 2)                                                     # the profession's check and the proposal that had found no room
+        db = board.connect(str(self.db))
+        operators = {r["title"]: r["operator"] for r in db.execute("SELECT title, operator FROM needs WHERE run=?", (eng.run_id,))}
+        passed = {r[0] for r in db.execute("SELECT operator FROM passes WHERE run=? AND scope='root'", (eng.run_id,))}
+        db.close()
+        self.assertEqual((operators["Tax on the payment for leaving early"], operators["Who gains from the delay"]), ("other_professions", "strategy"))
+        self.assertLessEqual(set(engine.AUDIT), passed)
+        self.assertEqual((eng.backlog, board.handle("status", dict(run_id=eng.run_id))["unused_leads"]), ([], []))
+        with mock.patch.object(eng, "_room", return_value=0), mock.patch.object(eng.model, "ask") as quiet:
+            self.assertEqual(eng.deepen(), 0)                                          # a full map asks nobody again
+        quiet.assert_not_called()
 
     def test_the_case_is_computed_and_shows_where_the_answer_changes(self):
         eng = self.start()

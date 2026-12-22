@@ -47,11 +47,13 @@ CONFIDENCE = ("low", "moderate", "high")
 OPERATORS = (
     "practitioner_method", "actors", "mechanism", "adjacency", "footprints", "time",
     "information_environment", "strategy", "rules_constraints", "disagreement", "surprise", "negative_space",
+    # depth operators: applied to what was found, not to the bare question
+    "assumptions", "second_order", "other_professions", "interfaces", "hidden_variable", "analogy",
 )
 TIERS = {   # needs, attempts per need (ceiling), attempts per run, reworks per need, deadline minutes
     "quick": dict(needs=10, need_attempts=5, run_attempts=50, reworks=1, minutes=20, root_needs=3),
-    "standard": dict(needs=30, need_attempts=20, run_attempts=700, reworks=2, minutes=60, root_needs=8),
-    "deep": dict(needs=80, need_attempts=20, run_attempts=1250, reworks=2, minutes=180, root_needs=15),
+    "standard": dict(needs=40, need_attempts=20, run_attempts=700, reworks=2, minutes=60, root_needs=8),
+    "deep": dict(needs=107, need_attempts=20, run_attempts=1250, reworks=2, minutes=180, root_needs=15),
 }
 BLOCK_MEMORY_DAYS = 14
 TIMEOUT_FIELDS = ("first_idea_accepted", "what_does_not_fit", "alternatives", "worst_case")

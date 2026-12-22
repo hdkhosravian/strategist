@@ -42,11 +42,18 @@ ESCALATE = {"cheap": "mid", "mid": "strong", "strong": None}
 SHIM = os.environ.get("COUNCIL_SHIM_URL", "http://127.0.0.1:8787/v1/chat/completions")
 WORKERS = int(os.environ.get("COUNCIL_ENGINE_WORKERS", "10"))
 CALL_BUDGET = {"quick": 180, "standard": 700, "deep": 1500}   # model calls per run; wrap-up starts at 85 %
-MAX_LENSES = {"quick": 4, "standard": 7, "deep": 10}
+MAX_LENSES = {"quick": 4, "standard": 9, "deep": 12}     # two more than the first map uses, for groups that only the findings open
 MIN_NEEDS = {"quick": 1, "standard": 2, "deep": 3}
 GOOD_DOCS = {True: 7, False: 4}       # documents to gather per need: decisive or not
 # Each phase may fill the need limit only up to its share, so later phases always find room.
-SHARE = dict(expansion=0.6, lenses=0.7, footprints=0.75, indicators=0.85, leads=0.95, last=1.0)
+# Ceiling of the map after each stage, as a share of the tier's needs. In the four runs of 22 December the first map took 18
+# of 30 needs before anything was read, and the six needs that came from findings repeated one question. The room between
+# `indicators` and `depth` now belongs to what the findings call for (deepen).
+SHARE = {"quick": dict(expansion=0.6, lenses=0.7, footprints=0.75, indicators=0.85, depth=0.95, last=1.0),
+         "standard": dict(expansion=0.45, lenses=0.525, footprints=0.55, indicators=0.625, depth=0.925, last=1.0),
+         "deep": dict(expansion=0.45, lenses=0.525, footprints=0.55, indicators=0.625, depth=0.925, last=1.0)}
+# Operators that read what was found. They run after each round, never on the bare question.
+AUDIT = ("surprise", "negative_space", "assumptions", "second_order", "other_professions", "interfaces", "hidden_variable", "analogy")
 DECISIVE_MAX = {"quick": 3, "standard": 8, "deep": 12}   # each is judged by two models on different sources
 FRESH_DAYS = 45                       # a need about the present state wants a source at most this old
 CORE = json.loads(Path(__file__).with_name("core_topics.json").read_text(encoding="utf-8"))
@@ -76,6 +83,17 @@ OPERATOR_HELP = {
     "disagreement": "where experts disagree, and the contrarian case",
     "surprise": "findings so far that contradict expectations or each other",
     "negative_space": "what a top specialist would say is missing from the whole map",
+    "assumptions": "what the present picture takes for granted without having checked it: the unstated conditions under which the main "
+                   "findings hold, the least supported first",
+    "second_order": "what follows from the main findings one and two steps on, for the person, for the other actors and over time, "
+                    "including the reaction that undoes the first effect",
+    "other_professions": "three to five other professions that would look at this same case and see what its main specialist does not: "
+                         "what each would check first, and why the main specialist tends to skip it",
+    "interfaces": "the places where the case crosses from one system into another, such as law into money, treatment into daily life, or a "
+                  "market into its broker, tax and settlement, where each side assumes that the other has checked",
+    "hidden_variable": "a factor that nobody has named and that could produce several of the findings at once, or make two of them only "
+                       "look connected",
+    "analogy": "another field, country or period in which a case of the same structure was decided, and what decided it there",
 }
 
 
@@ -304,7 +322,7 @@ CASE = {"possible": "bool", "outcome": "str", "unit": "str", "formula": "str", "
 NEEDS = {"needs": [{"lens": "str", "title": "str", "question": "str", "serves": "str", "changes_if": "str",
                     "decisive": "bool", "value": "float", "uncertainty": "float"}], "covered": ["str"]}
 SELECT = {"needs": [{"from": ["str"], "lens": "str", "title": "str", "question": "str", "serves": "str", "changes_if": "str",
-                     "decisive": "bool", "value": "float", "uncertainty": "float"}]}
+                     "decisive": "bool", "value": "float", "uncertainty": "float"}], "ask_owner?": ["str"]}
 PLAN = {"expectation": "str", "current?": "bool", "routes": [{"level": "int", "signature": "str", "description": "str", "url?": "str"}],
         "queries": ["str"], "series?": [{"url": "str", "column?": "str", "name?": "str"}]}
 CHECKS = {"institution": "str", "rule": "str", "asks": ["str"], "seats": [committee.SEAT],
@@ -352,6 +370,7 @@ class Engine:
         self.need_lock = threading.RLock()       # need creation: keeps duplicate detection exact under threads
         self.used_urls, self.scores, self.errors, self.prices = {}, {}, [], {}
         self.measured = None                     # data that code read and computed for this question (desks.py)
+        self.backlog = []                        # proposals of the first map that found no room; offered again in the second wave
         self.run_id = None
         self.resumed = False
         self.progress = dict(phase="starting", round=0, needs_done=0, started=_now().isoformat(timespec="seconds"))
@@ -414,7 +433,7 @@ class Engine:
                 self._write(f"{self.job_id or self.run_id}.engine.json", self.progress)
             if self.run_id:                      # what only this process knows, for a later resume
                 self._write(f"memory-{self.run_id}.json", dict(
-                    scores=self.scores, used_urls={k: sorted(v) for k, v in self.used_urls.items()}, prices=self.prices))
+                    scores=self.scores, used_urls={k: sorted(v) for k, v in self.used_urls.items()}, prices=self.prices, backlog=self.backlog))
 
     def _write(self, name, value):
         target = self.state_dir / name
@@ -459,31 +478,71 @@ class Engine:
         return started
 
     # 2. expansion
-    def expand(self, operators, scope_note=""):
+    def expand(self, operators):
+        """The first map, drawn before anything is read: the field's standard topics, the team's checks and the best
+        proposals of the expansion operators. What the findings call for comes later, in deepen()."""
         previous = self.b("lens_library", field=self.frame["field"])["lenses"]
         titles = self._titles()
-        added_total = 0
 
         def one(operator):
-            minimum = 0 if operator in ("surprise", "negative_space") else MIN_NEEDS[self.tier]
             context = (f"Question: {self.question}\nResolution: {self.frame['resolution']}\nField: {self.frame['field']}\n"
                        f"Lenses on the board (reuse one of these names when a need fits): {self._lens_names()}\n"
                        f"Hypotheses: {self.frame['hypotheses']}\nLenses used for this field before: {previous}\n"
-                       f"Needs already on the board: {sorted(titles)[:80]}\n{scope_note}")
+                       f"Needs already on the board: {sorted(titles)[:80]}")
             return operator, self.model.ask("mid", (
-                prompts.EXPAND.format(operator=operator, help=OPERATOR_HELP[operator], minimum=minimum)), NEEDS, context)
+                prompts.EXPAND.format(operator=operator, help=OPERATOR_HELP[operator], minimum=MIN_NEEDS[self.tier])), NEEDS, context)
 
         with ThreadPoolExecutor(max_workers=min(WORKERS, len(operators))) as pool:
             results = list(pool.map(lambda op: self._safe(one, op), operators))
         proposals = [(operator, need) for operator, reply in filter(None, results) for need in reply["needs"]]
-        first = scope_note == ""                 # the first map: the field's standard topics plus the best proposals
-        if first:
-            self.add_anchors(titles)
-        chosen = self.select(proposals, self._room("expansion" if first else "leads"), "strong" if first else "mid",
-                             self.core_topics() if first else [], (self._safe(self.specialist_checks) or []) if first else [])
+        self.add_anchors(titles)
+        chosen = self.select(proposals, self._room("expansion"), "strong", self.core_topics(), self._safe(self.specialist_checks) or [])
+        return self._grow(chosen, results, titles, "expansion")
+
+    def deepen(self):
+        """The second wave of the map, drawn from what was found. The depth operators read the answers, the questions that
+        the evidence raised and what the team's seats tend to overlook. One selection then turns their proposals, those
+        questions and the proposals that found no room in the first map into the next needs, so that one gap named by ten
+        analysts becomes one need. Returns the number of needs added."""
+        leads = sorted(self.b("status", run_id=self.run_id)["unused_leads"], key=lambda lead: -lead["value"])
+        used = lambda: [self._safe(lambda item: self.b("use_lead", run_id=self.run_id, lead_id=item["id"], outcome=(
+            "weighed with every other open question in the second wave of the map")), lead) for lead in leads]
+        db = board.connect(self.path)
+        try:
+            passed = {r[0] for r in db.execute("SELECT DISTINCT operator FROM passes WHERE run=? AND scope='root' AND kind='expansion'", (self.run_id,))}
+        finally:
+            db.close()
+        if not self._room("depth") and set(AUDIT) <= passed:     # the map is full and every operator has read the findings once
+            used()
+            return 0
+        team = self.bodies("team").get("Team")
+        seats = (team.get("seats") if isinstance(team, dict) else team) or []
+        titles = self._titles()
+        # Its needs become web queries, so it reads the board without the owner's own files.
+        findings = (f"Question: {self.question}\nResolution: {self.frame['resolution']}\nField: {self.frame['field']}\n"
+                    f"Lenses on the board (reuse one of these names when a need fits): {self._lens_names()}\n"
+                    "WHAT THE SEATS OF THE TEAM TEND TO OVERLOOK:\n" + "\n".join(f"- {s['seat']}: {s['misses']}" for s in seats)
+                    + "\nQUESTIONS THAT THE EVIDENCE RAISED:\n" + "\n".join(f"- {lead['text'][:300]}" for lead in leads[:40])
+                    + f"\nFINDINGS SO FAR:\n{self.digest(60000, public=True)}")
+        tier = "mid" if self.tier == "quick" else "strong"
+        results = self._parallel(lambda operator: (operator, self.model.ask(
+            tier, prompts.DEEPEN.format(operator=operator, help=OPERATOR_HELP[operator]), NEEDS, findings)), AUDIT)
+        proposals = [(operator, need) for operator, reply in filter(None, results) for need in reply["needs"]]
+        proposals += [("surprise", dict(lens="Leads", title=lead["text"][:150], question=lead["text"], serves=self.frame["resolution"],
+                                        changes_if="it contradicts the current verdict", decisive=lead["value"] >= 0.8, value=lead["value"],
+                                        uncertainty=0.6)) for lead in leads[:30] if lead["value"] >= 0.6]
+        proposals += self.backlog[:30]
+        chosen = self.select(proposals, self._room("depth"), tier)
+        added = self._grow(chosen, results, titles, "depth")
+        used()
+        self.backlog = []                        # offered once
+        return added
+
+    def _grow(self, chosen, results, titles, share):
+        """Add the chosen needs and record one pass for every operator that was asked. Returns the number of needs added."""
         added_by = {}
         for operators_of, need in chosen:
-            need_id = self._add_need(need, operators_of[0], titles, "expansion" if first else "leads")
+            need_id = self._add_need(need, operators_of[0], titles, share)
             for operator in operators_of if need_id else ():
                 added_by.setdefault(operator, []).append(need_id)
         for item in results:
@@ -499,9 +558,8 @@ class Engine:
                        added_need_ids=added, considered=considered)
             except ValueError as exc:
                 self.note_error(f"pass {operator}", exc)
-            added_total += len(added)
         self.save_state(phase="expanded", needs=len(self._titles()))
-        return added_total
+        return len({need_id for ids in added_by.values() for need_id in ids})
 
     def add_anchors(self, titles):
         """The outside view comes first on every map: how often such events happen, and what markets price in."""
@@ -587,7 +645,7 @@ class Engine:
             db.close()
 
     def _room(self, share):
-        return max(0, int(board.TIERS[self.tier]["needs"] * SHARE[share]) - self._count())
+        return max(0, int(board.TIERS[self.tier]["needs"] * SHARE[self.tier][share]) - self._count())
 
     def select(self, proposals, room, tier, core=(), checks=()):
         """One list from everything proposed: proposals that ask the same are merged, every required topic is carried,
@@ -609,7 +667,9 @@ class Engine:
             reply = self.model.ask(tier, (
                 prompts.SELECT.format(room=room, limit=limit)), SELECT,
                 f"Question: {self.question}\nResolution: {self.frame['resolution']}\nToday: {_now().date()}\n"
-                f"Already on the board:\n" + ("\n".join(existing[:80]) or "(nothing)") + f"\nITEMS:\n{listing}")["needs"]
+                f"Already on the board:\n" + ("\n".join(existing[:80]) or "(nothing)") + f"\nITEMS:\n{listing}")
+            self._safe(self.ask_owner, reply.get("ask_owner") or [])
+            reply = reply["needs"]
         except EngineError as exc:
             self.note_error("select", exc)
             reply = []
@@ -625,7 +685,19 @@ class Engine:
             chosen.append((any(items[key][2] for key in sources), list(dict.fromkeys(items[key][0] for key in sources)), dict(need, lens=lens)))
         chosen += [(True, [operator], _topic(need)) for key, (operator, need, required) in items.items() if required and key not in carried]
         chosen.sort(key=lambda c: (not c[0], not c[2]["decisive"], -float(c[2]["value"]) * float(c[2]["uncertainty"])))
+        if core:                                 # proposals of the first map that found no room are offered again once there are findings
+            left = [(operator, need) for key, (operator, need, _) in items.items() if key[0] == "P" and key not in carried]
+            self.backlog = sorted(left, key=lambda item: -float(item[1]["value"]) * float(item[1]["uncertainty"]))[:40]
         return [(operators, need) for _, operators, need in chosen[:room]]
+
+    def ask_owner(self, facts):
+        """A question that only the person can answer is asked of the person. Researching it again finds nothing."""
+        known = self.frame.get("owner_facts") or []
+        new = [fact.strip()[:300] for fact in facts if isinstance(fact, str) and fact.strip() and not any(_similar(fact, k) for k in known)][:5]
+        if new:
+            self.frame["owner_facts"] = (known + new)[:8]
+            self.b("analysis", run_id=self.run_id, kind="owner_request", title="Facts only the owner has",
+                   body="\n".join(f"- {fact}" for fact in new) + f"\nDrop files in {self.inbox()}.")
 
     def _lens_names(self):
         db = board.connect(self.path)
@@ -692,6 +764,8 @@ class Engine:
         try:
             lenses = db.execute("SELECT id, title FROM needs WHERE run=? AND kind='lens'", (self.run_id,)).fetchall()
             done = {r["scope"] for r in db.execute("SELECT scope FROM passes WHERE run=? AND scope!='root'", (self.run_id,))}
+            found = {lens["id"]: "\n".join(f"- {n['title']} [{n['status']}, {n['confidence'] or '-'}]: {(n['answer'] or '')[:500]}" for n in db.execute(
+                "SELECT title, status, answer, confidence FROM needs WHERE parent=? AND kind!='lens'", (lens["id"],))) for lens in lenses}
         finally:
             db.close()
         titles = self._titles()
@@ -700,9 +774,11 @@ class Engine:
             name = lens["title"].replace(" (lens)", "")
             return lens["id"], name, self._safe(self.model.ask, "mid", (
                 prompts.LENS.format(name=name)), NEEDS,
-                f"Resolution: {self.frame['resolution']}\nNeeds already on the board: {sorted(titles)[:80]}")
+                f"Resolution: {self.frame['resolution']}\nNeeds already on the board: {sorted(titles)[:80]}\n"
+                f"FINDINGS OF THIS LENS SO FAR:\n{found[lens['id']] or '(none yet)'}")
 
-        replies = self._parallel(one, [lens for lens in lenses if lens["id"] not in done])
+        # The owner's own files stay out: what this step proposes is researched on the web.
+        replies = self._parallel(one, [lens for lens in lenses if lens["id"] not in done and not lens["title"].startswith(OWNER)])
         proposals = [("practitioner_method", dict(need, lens=name)) for _, name, reply in replies for need in (reply or {}).get("needs", [])]
         added = {}
         for _, need in self.select(proposals, self._room("lenses"), "mid"):
@@ -1223,24 +1299,6 @@ class Engine:
 
         self._parallel(one, state["unresolved_contradictions"])
 
-    def promote_leads(self):
-        state = self.b("status", run_id=self.run_id)
-        titles = self._titles()
-        promoted = 0
-        for lead in state["unused_leads"]:
-            if lead["value"] >= 0.6 and promoted < 6:
-                need_id = self._add_need(dict(lens="Leads", title=lead["text"][:150], question=lead["text"],
-                                              serves=self.frame["resolution"], changes_if="it contradicts the current verdict",
-                                              decisive=lead["value"] >= 0.8, value=lead["value"], uncertainty=0.6),
-                                         "surprise", titles, "leads")
-                outcome = f"became need {need_id}" if need_id else "duplicate of an existing need, or no room left"
-                promoted += bool(need_id)
-            else:
-                outcome = f"dismissed: value {lead['value']:.2f} below the promotion bar"
-            self.b("use_lead", run_id=self.run_id, lead_id=lead["id"], outcome=outcome)
-        return promoted
-
-    # 5. actor desks, backcast, integration, red team
     def actor_desks(self):
         db = board.connect(self.path)
         try:
@@ -1743,7 +1801,7 @@ class Engine:
         if not self.measured:
             self.save_state(phase="measuring")
             self.measure()
-        missing = [op for op in board.OPERATORS if op not in ("surprise", "negative_space") and op not in done]
+        missing = [op for op in board.OPERATORS if op not in AUDIT and op not in done]     # the audit operators need findings
         if missing:                               # a resumed run keeps its map and continues the research
             self.save_state(phase="expanding")
             self.expand(missing)
@@ -1761,15 +1819,14 @@ class Engine:
             self.supervise()
             self.work_round()                       # second opinions and reworked needs
             self.examine()
-            self.promote_leads()
             interim = self.answer_draft()
             self.b("snapshot", run_id=self.run_id, answer=interim[:40000])
             self.save_state(phase="auditing", round=round_number)
             before = len(self._titles())
-            self.expand(["surprise", "negative_space"], "Look at what has been found so far.")
+            self._safe(self.deepen)                 # the second wave: what the findings, not the bare question, call for
             try:
                 self.b("pass", run_id=self.run_id, kind="audit", scope="root",
-                       added_need_ids=[], considered=[f"Audit after round {round_number}: {len(self._titles()) - before} needs added by surprise and negative space",
+                       added_need_ids=[], considered=[f"Second wave after round {round_number}: {len(self._titles()) - before} needs added from the findings by {len(AUDIT)} depth operators",
                                                       "Checked contradictions, leads and lens coverage against the resolution",
                                                       "Checked that each hypothesis has evidence for and against"])
             except ValueError as exc:
@@ -1880,6 +1937,7 @@ class Engine:
             self.scores = {k: tuple(v) for k, v in memory["scores"].items()}
             self.used_urls = {k: set(v) for k, v in memory["used_urls"].items()}
             self.prices = memory.get("prices") or {}
+            self.backlog = [tuple(item) for item in memory.get("backlog") or []]
         except (OSError, ValueError, KeyError):
             pass                                  # a run from before this file existed
         self.b("extend", run_id=run_id, minutes=max(5, min(int(minutes or 30), 720)))

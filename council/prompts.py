@@ -104,6 +104,23 @@ Write this case as one calculation whose result decides the answer. The council'
 - decides: what follows when the result is above the threshold, and what when it is below.
 - inputs: up to 12, each with name, value, meaning (what it stands for in the case) and from: 'row 3' for a number that stands in that row, 'question' for a number in the question, or 'assumption' with low, high and why. Code checks each number against the row or the question it names. A fact that only the person has and did not give enters as an assumption with the range of what is usual for such a case, so that the result shows which of these facts matters, and at which value.{again}"""
 
+DEEPEN = """\
+Apply the depth operator '{operator}': {help}.
+
+The first map of this research was drawn before anything had been read. The material now holds what the council has found since: the answers with their confidence, the questions that the evidence raised, and what the seats of the team tend to overlook. Go one layer below it. A good specialist of the field would have drawn most of the first map. This step is for what such a specialist does not look at: what lies outside the routine of the field, behind a finding that was taken at face value, or between two fields.
+
+needs: up to 5, each growing from something in the material. A need is a question that research can answer with a figure, a dated fact or a passage of a document. A question that only the person who asks can answer (their contract, their lab sheet, their accounts) is not a research need: leave it out. Where several findings point at the same gap, that gap is one need, and a need that the board already holds in other words is not proposed again.
+- lens: the group it belongs to. Reuse a lens that is on the board when it fits.
+- title: what is to be found out, specific to this case.
+- question: the full question, with the names, places, amounts and dates of the case.
+- serves: the finding it grows from, and the decision or judgement it informs.
+- changes_if: the answer that would change the conclusion, and to what.
+- decisive: true only when its answer alone could overturn the conclusion.
+- value: 0 to 1, how far the answer could move the conclusion.
+- uncertainty: 0 to 1, how open the answer is today.
+
+covered: at least three things that this operator looked for in the findings and found covered already, each with the need that covers it."""
+
 TEAM = """\
 {house}
 
@@ -151,7 +168,8 @@ How the list is built:
 - Merge items that one piece of research would answer, and drop what the needs already on the board cover.
 - C items are the standard topics of the field. Each one is carried by a need, made concrete for this question with its actors, places, products and dates. One need may carry two or three related C items.
 - M items are the checks that the case team ordered. Carry each one with its method, its measure and its inputs written into the question, and let it carry the C topics that it answers, so that no need asks for a general overview.
-- The room that is left goes to the P items that add a really different angle.
+- The room that is left goes to the P items that add a really different angle. Many P items ask for the same missing fact in different words: they are one need.
+- An item that only the person who asks can answer, from their own contract, lab sheet, accounts or plans, is not a research need. Leave it out of needs and write it under ask_owner as one short question that says where the fact stands.
 
 Fields of each need:
 - from: the item numbers it carries, exactly as they are listed.
@@ -162,10 +180,12 @@ Fields of each need:
 - changes_if: the answer that would change the conclusion, and to what.
 - value: 0 to 1, how far the answer could move the conclusion.
 - uncertainty: 0 to 1, how open the answer is today.
-- decisive: true for at most {limit} needs, those whose answer alone could overturn the conclusion. A decisive need is answered twice, by two analysts on different sources, so the mark is expensive."""
+- decisive: true for at most {limit} needs, those whose answer alone could overturn the conclusion. A decisive need is answered twice, by two analysts on different sources, so the mark is expensive.
+
+ask_owner: the questions for the person, when there are any."""
 
 LENS = """\
-Inside the lens '{name}', what would a top specialist examine that is not yet on the board? The first map was drawn from above. This step looks at one group of questions from the inside, where the specialist of that group sees gaps that a general view misses.
+Inside the lens '{name}', what would a top specialist examine that is not yet on the board? The first map was drawn from above. This step looks at one group of questions from the inside, where the specialist of that group sees gaps that a general view misses. Where the material holds findings of this lens, start from them: what they leave open, what they contradict, and what would have to be checked before they can be relied on.
 
 needs: 1 to 5 in this lens, each a question whose answer could change the conclusion and that no need on the board covers.
 - lens: this lens.
@@ -282,7 +302,7 @@ Integrate the research into one picture. The writer takes the findings of this s
 - causal_chain: how the outcome comes about, from the wider system down to the resolution.
 - agreement: whether indices, positions, money flows, actions and news point the same way, and where they part.
 - staging_check: what we would see if someone wanted us to believe this, and whether we see it.
-- non_obvious: 5 to 7 findings, the best first. Look for a price, a date or an act that contradicts the common story; two facts from separate topics that together mean something neither says alone; who gains from the present story; a limit or deadline that will force a move; a cause that is widely expected and turns out not to matter. Each finding has: finding; evidence (the dated facts with their links); common_view (what most people assume instead); so_what (what the reader should do or expect differently)."""
+- non_obvious: 5 to 7 findings, the best first. Look for a price, a date or an act that contradicts the common story; two facts from separate topics that together mean something neither says alone; who gains from the present story; a limit or deadline that will force a move; a cause that is widely expected and turns out not to matter; what an adjacent profession sees and the main specialist of the field skips; an assumption that nobody stated and the evidence does not support; an effect of the second order that undoes the first. Each finding has: finding; evidence (the dated facts with their links); common_view (what most people assume instead); so_what (what the reader should do or expect differently)."""
 
 RED_TEAM = """\
 Attack the leading conclusion. The council will search for the evidence you ask for and then rule on whether the conclusion survives, so an attack is useful when it names something that can be looked up. Assume that the conclusion has turned out wrong, and ask what made it so.
@@ -327,7 +347,7 @@ Facts come from the research only, each with its date and its link in Markdown. 
 1. The answer in three sentences: position, probability, and what would change it most.{number}{stand} Then one line on exactly what counts (who, what, by when, border cases), one on who this is written for and what you assumed, and one with the date of the newest evidence used.
 2. Where things stand today, with the newest dated facts and what is not known since then. Then one table with the figures that carry the answer, from MEASURED DATA and the results marked 'Computed here': figure, date, what is normal, what it changes in the answer. For a traded market the table covers trend and indicators on each timeframe, volume, volume by price, the drivers of the move, the days that made the move, what past shocks did and whether one is under way, the past days most like today, related markets, options and positions. Say of an indicator what the same state was worth in the past; within chance means that it is no signal. Call your own calculations calculations, with their inputs.
 3. How the conclusion is built: the base rate with its count and period, the separate paths that add up to the headline, the market price and why the headline differs from it, and the adjustments with size and reason.{views}{decision}
-4. The four to six findings of INTEGRATION that change the answer or the reader's choice most, strongest first, each with what people usually assume, and 'so what'. When a finding holds only from one starting date or one example, say so.
+4. The four to six findings of INTEGRATION that change the answer or the reader's choice most, strongest first, each with what people usually assume, and 'so what'. Where a finding lies outside what the usual specialist for such a question looks at, say whose routine misses it. When a finding holds only from one starting date or one example, say so.
 5. The people or parties that decide: what each wants, what holds it back, its most likely next move, and how the others would answer.
 6. The wider picture, for each of these topics not covered above: the newest dated figure, how it changed against an earlier date or what is normal, and what that does to the answer; or that nothing reliable was found: {topics}.
 7. What is said against what is done: test the main public claims against costly actions; which look like bluff, cover or real preparation, and one check that would tell a feint from the real thing; what a surprise would look like.

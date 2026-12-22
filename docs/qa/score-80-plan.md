@@ -304,3 +304,30 @@ The owner pointed out that gold, war, kidney and lease are only examples: the co
 
 What this does not solve: a host that cannot be reached from this network stays unreachable in the browser too. Reading such pages through another network path is a decision for the owner. The unit tests of this round are written and were not run, and no live run has used it.
 
+
+
+### Seventh round (2026-12-22): a map that grows from what was found
+
+The owner asked for an architecture that widens itself: where a trader looks at some sides, the council also looks at the others; where a doctor looks at one finding, it brings out what is connected; and it reaches layers that a person in the field does not think of. The board data of the four runs shows that the old architecture could not do this.
+
+- Every run ended with 29 needs. 18 of them were fixed in the first map, before anything had been read.
+- The two operators that were meant to react to findings, surprise and negative space, added no need in any of their 12 passes. They were given the titles of the needs and not one answer.
+- The six needs per run that did come from findings were single leads promoted one by one, and they repeated one question: six times the gold spot price on 22 December, five times whether the lease has a termination clause (which only the owner can answer), three times the status on 22 December in the war run. Each run produced 168 to 190 leads; the rest was dismissed.
+- The step that looks inside a lens was also given titles only and added about three needs per run.
+
+What changed:
+
+| Before | Now |
+|---|---|
+| The map was drawn once, from the bare question | A first map before reading (`Engine.expand`), then a second wave after each round that reads the findings (`Engine.deepen`) |
+| Two blind audit operators | Eight depth operators on the strong model, each reading the answers with their confidence, the leads, and what each seat of the team tends to overlook: surprise, negative space, unstated assumptions, second-order effects, other professions, interfaces between systems, a hidden variable, an analogy from another field |
+| Leads promoted one by one | One selection weighs the depth proposals, the best leads and the proposals that found no room in the first map, and merges what asks for the same fact |
+| A question that only the owner can answer was researched again and again | The selection sets it aside as a question for the owner; it joins the owner's facts and the answer asks for it |
+| Proposals that found no room were lost | They are kept and offered once more in the second wave |
+| 30 needs, 3 of them free for findings | 40 needs in a standard run (107 in a deep one): the first map keeps its 18, and 12 are reserved for the second wave |
+| The step inside a lens saw titles | It sees the lens's findings |
+| The writer listed findings | It also says whose routine view misses a finding |
+
+Cost: a standard run can now hold a third more needs, so it needs more time; a 60-minute limit will often cut the second wave short, and 90 minutes is the fitting limit. The depth operators add 8 calls of the strong model per round.
+
+Not checked: tests written and not run; no live run. Whether the second wave finds layers that matter can only be seen in a run.
