@@ -195,10 +195,11 @@ def fetch_raw(url):
             raise FetchFailure(f"The page answered HTTP {exc.code}", outcome) from None
         except http.client.InvalidURL:
             raise FetchFailure("The address is malformed", "blocked") from None
-        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
-            reason = str(getattr(exc, "reason", exc))
-            outcome = "transient" if "timed out" in reason.lower() or isinstance(
-                exc, (TimeoutError, http.client.HTTPException)) else "blocked"
+        except http.client.HTTPException as exc:      # its text can hold what the server sent: name the type only
+            raise FetchFailure(f"The server sent a broken HTTP response ({type(exc).__name__})", "transient") from None
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            reason = str(getattr(exc, "reason", exc))[:200]
+            outcome = "transient" if "timed out" in reason.lower() or isinstance(exc, TimeoutError) else "blocked"
             raise FetchFailure(f"The page could not be fetched: {reason}", outcome) from None
     raise FetchFailure("Too many redirects", "blocked")
 
