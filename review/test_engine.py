@@ -244,6 +244,19 @@ class MapTests(EngineCase):
         self.assertIn("claim 0 ", text)
         self.assertIn("claim 39 ", eng.board_text())
 
+    def test_a_red_team_stopped_half_way_searches_again_after_the_resume(self):
+        eng = self.engine()
+        docs = [dict(url="https://data.example.org/report", text="t", archived=False)]
+        row = dict(claim="c", rung=2, reliability="A", url="https://data.example.org/report", origin="o", observed="2026-12-01")
+        with mock.patch.object(eng, "gather", return_value=docs), mock.patch.object(eng, "extract", return_value=[row]), \
+                mock.patch.object(eng, "conclude"):
+            for _ in range(2):
+                eng.red_team("Yes, probably")
+        db = board.connect()
+        self.addCleanup(db.close)
+        found = [json.loads(r[0])["new_evidence"] for r in db.execute("SELECT body FROM analyses WHERE kind='red_team'")]
+        self.assertEqual(found, [1, 1])
+
     def test_a_headline_without_the_computed_number_is_corrected(self):
         eng = self.engine()
         forecast = dict(probability=0.354, event="strike")

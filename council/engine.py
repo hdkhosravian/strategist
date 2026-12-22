@@ -1230,11 +1230,13 @@ class Engine:
         except EngineError as exc:
             self.note_error("red team", exc)
             return None
-        titles = self._titles()
-        need_id = self._add_need(dict(lens="Red team", title="Red team: evidence against the leading conclusion",
+        # After a stop the first attempt is already on the board, and this one still needs its own search.
+        earlier = self._count("AND title LIKE 'Red team: %'")
+        title = "Red team: evidence against the leading conclusion" + (f" (attempt {earlier + 1})" if earlier else "")
+        need_id = self._add_need(dict(lens="Red team", title=title,
                                       question=attack["weakest_assumption"], serves=self.frame["resolution"],
                                       changes_if="evidence against the conclusion is found", decisive=False, value=0.7,
-                                      uncertainty=0.6), "disagreement", titles)
+                                      uncertainty=0.6), "disagreement", set())
         rows = []
         if need_id:
             need = dict(id=need_id, title="Red team", question=attack["weakest_assumption"], decisive=1, status="open",
@@ -1395,7 +1397,8 @@ class Engine:
                 "desk, board, composite, run, attempts), and explain a technical term where it first appears. Use plain headings of "
                 "your own, in this order, and leave out a part that does not fit the question:\n"
                 f"1. The answer in three sentences: position, probability, and what would change it most.{number} Then one line on "
-                "exactly what counts (who, what, by when, border cases), and one on who this is written for and what you assumed.\n"
+                "exactly what counts (who, what, by when, border cases), one on who this is written for and what you assumed, and "
+                "one with the date of the newest evidence used.\n"
                 "2. Where things stand today, with the newest dated facts and what is not known since then.\n"
                 "3. How the conclusion is built: the base rate with its count and period, the separate paths that add up to the "
                 "headline, the market price and why the headline differs from it, and the adjustments with size and reason."
@@ -1406,10 +1409,12 @@ class Engine:
                 f"6. The wider picture: for each of these topics not covered above, two concrete sentences with dated figures, or "
                 f"that nothing reliable was found: {topics}.\n"
                 "7. What is said against what is done: test the main public claims against costly actions; which look like bluff, "
-                "cover or real preparation, and what a surprise would look like.\n"
+                "cover or real preparation, and one check that would tell a feint from the real thing; what a surprise would look like.\n"
                 "8. A table of 6-8 signals: what to watch, threshold, date to check, and the new probability or changed decision.\n"
                 "9. What to do: the first step this week, dated decision points, if-then steps for each level of probability or "
-                "result, what to do in two or three different situations the reader may be in, and the next review date. In "
+                "result with how soon to act once it is reached, what to do when a signal is still open on its date, how others "
+                "may react to the reader's own step where that matters, what to do in two or three different situations the "
+                "reader may be in, and the next review date. In "
                 "medicine, law or money at risk, say what needs a professional and what cannot wait.\n"
                 "10. What is weak: gaps, sources that disagree, blocked sources, and what would close each.\n"
                 "Then the list of sources. At most 2500 words before that list. Leave out stale or marginal items."), ANSWER,
