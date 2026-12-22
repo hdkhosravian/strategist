@@ -295,7 +295,7 @@ NEEDS = {"needs": [{"lens": "str", "title": "str", "question": "str", "serves": 
 SELECT = {"needs": [{"from": ["str"], "lens": "str", "title": "str", "question": "str", "serves": "str", "changes_if": "str",
                      "decisive": "bool", "value": "float", "uncertainty": "float"}]}
 PLAN = {"expectation": "str", "current?": "bool", "routes": [{"level": "int", "signature": "str", "description": "str", "url?": "str"}],
-        "queries": ["str"], "series?": [{"url": "str", "column?": "str"}]}
+        "queries": ["str"], "series?": [{"url": "str", "column?": "str", "name?": "str"}]}
 EXTRACT = {"rows": [{"claim": "str", "quote": "str", "origin": "str", "rung": "int", "reliability": "str",
                      "credibility": "any", "figure?": "str", "unit?": "str", "observed?": "str",
                      "hypothesis_scores?": "any"}]}
@@ -315,9 +315,12 @@ INTEGRATE = {"causal_chain": "str", "agreement": "str", "staging_check": "str",
 REDTEAM = {"pre_mortem": ["str"], "weakest_assumption": "str", "searches": ["str"], "bold_case": "str"}
 REDVERDICT = {"verdict": "str", "survives": "bool"}
 FORECAST = {"reference_class": "str", "base_rate": "float", "adjustments": [{"reason": "str", "points": "float"}],
-            "paths": ["float"], "probability": "float", "market_gap": "str", "strongest_against": "str"}
+            "paths": ["float"], "probability": "float", "market?": {"implied": "float", "by": "str", "own_by_then": "float"},
+            "market_gap": "str", "strongest_against": "str"}
 ESTIMATE = {"low": "float", "high": "float", "basis": "str"}
 ANSWER = {"text": "str"}
+TRADES = {"trades": [{"name": "str", "spot": "float", "entry": "float", "trigger?": "float", "stop": "float", "target": "float",
+                      "cancel?": "float", "days": "float"}]}
 EDITS = {"edits": [{"old": "str", "new": "str", "why": "str"}]}
 
 
@@ -330,7 +333,7 @@ class Engine:
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.lock = threading.Lock()
         self.need_lock = threading.RLock()       # need creation: keeps duplicate detection exact under threads
-        self.used_urls, self.scores, self.errors = {}, {}, []
+        self.used_urls, self.scores, self.errors, self.prices = {}, {}, [], {}
         self.run_id = None
         self.resumed = False
         self.progress = dict(phase="starting", round=0, needs_done=0, started=_now().isoformat(timespec="seconds"))
@@ -393,7 +396,7 @@ class Engine:
                 self._write(f"{self.job_id or self.run_id}.engine.json", self.progress)
             if self.run_id:                      # what only this process knows, for a later resume
                 self._write(f"memory-{self.run_id}.json", dict(
-                    scores=self.scores, used_urls={k: sorted(v) for k, v in self.used_urls.items()}))
+                    scores=self.scores, used_urls={k: sorted(v) for k, v in self.used_urls.items()}, prices=self.prices))
 
     def _write(self, name, value):
         target = self.state_dir / name
@@ -743,7 +746,7 @@ class Engine:
             "class of source, 4 method research, 5 footprint or proxy, 6 bounded estimate, 7 owner-assisted, 8 declared "
             "gap; a decisive need needs at least three levels including one of 4-7), each with signature (host or "
             "method:name), description and url when you know one; queries (2-4 search queries, include Persian ones "
-            "for Iranian subjects); series (CSV or JSON data URLs to compute from, if any); current (true when the answer "
+            "for Iranian subjects); series (only when the answer is a number in a CSV or JSON data file: url, column, and name, which says what the numbers measure, of which instrument and in which unit); current (true when the answer "
             "depends on the present state of things). Prefer primary sources: the registered ones, official data, documents, "
             "filings, inspection reports, court texts; aim at least one query at such a document rather than at news."),
             PLAN, f"Need: {need['title']}\nQuestion: {need['question']}\nServes: {need['serves']}\nDecisive: "
@@ -803,7 +806,9 @@ class Engine:
         kept, today = [], _now().date().isoformat()
         for r in near[:30]:
             row = dict(claim=f"{r['venue']} ({'real' if r['real_money'] else 'play'} money, volume {r['volume']:,.0f}, closes "
-                             f"{r['ends']}) prices \"{r['question']}\" at {r['probability']:.0%} yes on {today}",
+                             f"{r['ends']}) prices \"{r['question']}\" at {r['probability']:.0%} yes on {today}"
+                             + (f" (bid {float(r['bid']):.0%}, ask {float(r['ask']):.0%}, {float(r['book']):,.0f} in the order book)"
+                                if r.get("bid") and r.get("ask") and r.get("book") else ""),
                        # a play-money price is an opinion poll, not a record
                        rung=1 if r["real_money"] else 6, reliability="B" if r["real_money"] else "D", url=r["url"], observed=today,
                        origin=r["venue"])
@@ -942,24 +947,43 @@ class Engine:
                                                       last=400))
         if result.get("outcome") != "success":
             return []
-        column = item.get("column") or next((c for c in result.get("columns", [])[1:]), None)
-        if column not in result.get("columns", []):
+        columns, bars = _bars(result, item.get("column"))
+        if len(bars) < 30 or not result.get("through"):          # without dates nobody can tell the newest value from the oldest
             return []
-        index = result["columns"].index(column)
-        values = [web_mcp._number(r[index]) for r in result["rows"] if index < len(r)]
-        values = [v for v in values if v is not None]
-        if len(values) < 30:
-            return []
-        stats = series.series_stats(dict(close=values))
-        claim = (f"{column}: last {stats['last']}, SMA200 {stats.get('sma_200')}, RSI14 {stats.get('rsi_14')}, "
-                 f"20-day return {stats.get('return_20_pct')}%, percentile {stats.get('percentile_rank_252')}")
-        saved = self.b("evidence", run_id=self.run_id, need_id=need["id"], claim=claim, figure=str(stats["last"]),
+        high, low, close = zip(*bars)
+        year = result["per_year"]
+        stats = series.series_stats(dict(close=list(close), high=list(high), low=list(low), periods_per_year=max(1, min(year, 100000))))
+        hours = result["step_hours"]
+        period = f"{hours:.0f}-hour" if hours < 20 else "daily" if hours < 100 else "weekly" if hours < 400 else "monthly" if hours < 1500 else "yearly"
+        show = lambda key, unit="": "not available" if stats.get(key) is None else f"{stats[key]:.6g}{unit}"
+        claim = (f"{(item.get('name') or _host(item['url']))[:140]} ({columns[-1]}, {len(close)} {period} values to {result['through']}): last "
+                 f"{show('last')}; change over 20 {period} values {show('return_20_pct', '%')}; averages of 20, 50 and 200 values {show('sma_20')}, "
+                 f"{show('sma_50')}, {show('sma_200')}; RSI(14) {show('rsi_14')}; "
+                 + (f"ATR(14) {show('atr_14')}; " if len(columns) == 3 else "") +
+                 f"volatility {show('volatility_20_annual_pct', '% a year')}; at or above {show('percentile_rank_252', '%')} of the last 252 values")
+        observed = result["through"][:10]
+        with self.lock:
+            self.prices[item["url"]] = item.get("column")
+        saved = self.b("evidence", run_id=self.run_id, need_id=need["id"], claim=claim, figure=str(stats["last"]), observed=observed,
                        url=item["url"], origin=_host(item["url"]), reliability="B", credibility="2", rung=1,
                        opened=True, computed=True, by=owner)
-        return [dict(claim=claim, rung=1, reliability="B", evidence_id=saved["evidence_id"], url=item["url"], origin=_host(item["url"]))]
+        return [dict(claim=claim, rung=1, reliability="B", evidence_id=saved["evidence_id"], url=item["url"], origin=_host(item["url"]),
+                     observed=observed, computed=True)]
+
+    def known_state(self, need):
+        """What another analyst already settled about the present state, so that later answers build on it."""
+        db = board.connect(self.path)
+        try:
+            row = db.execute("SELECT n.id, n.answer FROM needs n JOIN needs p ON p.id=n.parent WHERE n.run=? AND n.status='answered' "
+                             "AND p.title LIKE 'Where things stand%' ORDER BY n.decisive DESC, n.value DESC, n.closed LIMIT 1", (self.run_id,)).fetchone()
+        finally:
+            db.close()
+        return "" if row is None or row["id"] == need.get("id") else (
+            "\nPRESENT STATE as another analyst settled it (build on it and do not call it unknown; say so if your rows "
+            f"contradict it):\n{row['answer'][:1800]}")
 
     def conclude(self, need, owner, rows, plan, depth=0, followed=False):
-        summary = "\n".join(f"- [{r['rung']}{r['reliability']}, {r.get('observed') or 'undated'}] {r['claim'][:300]} "
+        summary = "\n".join(f"- [{r['rung']}{r['reliability']}, {r.get('observed') or 'undated'}] {r['claim'][:450]} "
                             f"({r.get('url', '')})" for r in _best_first(rows)[:70])
         tier = "strong" if need.get("decisive") and owner != "analyst-b" else "mid"
         verdict = self.model.ask(tier, (
@@ -975,7 +999,7 @@ class Engine:
             "behind a claim that only the press reports); "
             "leads (new questions with value 0-1)."), VERDICT,
             f"Need: {need['question']}\nServes: {need['serves']}\nResolution: {self.frame['resolution']}\n"
-            f"Expectation before looking: {plan['expectation']}\nEVIDENCE (records and documents first, newest first):\n{summary or '(none found)'}")
+            f"Expectation before looking: {plan['expectation']}\nEVIDENCE (records and documents first, newest first):\n{summary or '(none found)'}{self.known_state(need)}")
         request = dict(run_id=self.run_id, need_id=need["id"], status="gap" if verdict["status"] == "gap" else "answered",
                        owner=owner, answer=verdict["answer"][:6000], verdict=verdict["verdict"][:200],
                        confidence=verdict["confidence"] if verdict["confidence"] in ("high", "moderate", "low") else "low",
@@ -1003,6 +1027,10 @@ class Engine:
             more = [row for doc in docs for row in self.extract(need, doc, owner)]
             if more:
                 return self.conclude(need, owner, more + rows, plan, depth, True)
+        if owner == "analyst-b" and not rows:         # a view without evidence is not a second opinion
+            kept = self.keep_verdict(need)
+            if kept:
+                return kept
         result = self.b("close", **request)
         if result.get("closed") or result.get("status") == "second_opinion":
             return result
@@ -1316,7 +1344,7 @@ class Engine:
                 f"Start from {start}. Then use the rest of the evidence. reference_class and base_rate (0-1, for a window of "
                 "this length); adjustments (each reason with its evidence, and points: the change in percentage points, + or -); "
                 f"paths: one probability for each of these mutually exclusive ways, in this order, adding up to probability: "
-                f"{json.dumps(paths, ensure_ascii=False)}; probability (0-1) of the event exactly as worded; market_gap (the "
+                f"{json.dumps(paths, ensure_ascii=False)}; probability (0-1) of the event exactly as worded; market (when a real-money price bears on this event: implied, the chance it gives that the event happens by its own date; by, that date as YYYY-MM-DD; own_by_then, your own chance of the event by that same date, which cannot be above probability); market_gap (the "
                 "nearest market price, how its question differs from this event, and why your number differs from it; say so "
                 "when there is no price); strongest_against (the best evidence against your number)."), FORECAST,
                 f"RED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\nRESEARCH:\n{board_text}")
@@ -1330,7 +1358,12 @@ class Engine:
         quarter = len(values) // 4
         shares = [[x / sum(r["paths"]) for x in r["paths"]] for r in replies if len(r["paths"]) == len(paths) and sum(r["paths"]) > 0]
         nearest = min(replies, key=lambda r: abs(r["probability"] - probability))
-        result = dict(event=event, by=due, probability=probability, interquartile=[values[quarter], values[-1 - quarter]],
+        priced = [m for r in replies for m in [r.get("market")] if m and 0 <= m["implied"] <= 1 and 0 <= m["own_by_then"] <= r["probability"]]
+        dates = [m["by"][:10] for m in priced]
+        same = [m for m in priced if m["by"][:10] == max(set(dates), key=dates.count)]
+        market = dict(by=same[0]["by"][:10], implied=round(statistics.median(m["implied"] for m in same), 2),
+                      own=round(statistics.median(m["own_by_then"] for m in same), 2), estimates=len(same)) if same else None
+        result = dict(event=event, by=due, probability=probability, market=market, interquartile=[values[quarter], values[-1 - quarter]],
                       spread=[values[0], values[-1]], estimates=len(values),
                       base_rate=round(statistics.median(r["base_rate"] for r in replies), 3),
                       paths=[dict(path=name, probability=round(probability * statistics.mean(s[i] for s in shares), 3))
@@ -1388,6 +1421,10 @@ class Engine:
         number = "" if not forecast else (
             f" The probability of the key event is exactly {forecast['probability']:.0%}. The {forecast['estimates']} separate estimates "
             f"ran from {forecast['spread'][0]:.0%} to {forecast['spread'][1]:.0%}; say that this is what the range means.")
+        market = (forecast or {}).get("market")
+        if market and abs(market["implied"] - market["own"]) >= 0.1:
+            number += (f" The market gives {market['implied']:.0%} by {market['by']}; the estimates here give {market['own']:.0%} by that date. Say in "
+                       "part 1 that this is a disagreement with the market, why, and that the date itself will show who was right.")
         decision = "" if self.frame.get("is_forecast") else (
             " Then compare the options side by side: at least four, with doing nothing and one the person did not mention, each with "
             "money, time, main risk and how to turn back, with the arithmetic worked on the person's own figures. Show how each "
@@ -1407,7 +1444,7 @@ class Engine:
                 "3. How the conclusion is built: the base rate with its count and period, the separate paths that add up to the "
                 "headline, the market price and why the headline differs from it, and the adjustments with size and reason."
                 f"{decision}\n"
-                "4. Three or four findings that are not obvious, each with what people usually assume, and 'so what'.\n"
+                "4. The four to six findings of INTEGRATION that change the answer or the reader's choice most, strongest first, each with what people usually assume, and 'so what'. When a finding holds only from one starting date or one example, say so.\n"
                 "5. The people or parties that decide: what each wants, what holds it back, its most likely next move, and how the "
                 "others would answer.\n"
                 f"6. The wider picture, for each of these topics not covered above: the newest dated figure, how it changed "
@@ -1430,9 +1467,49 @@ class Engine:
             self.note_error("answer", exc)
             text = (f"{forecast['event']}: {forecast['probability']:.0%}\n\n" if forecast else "") + self.digest(40000)
             return self.check_answer(text, forecast)
-        return self.check_answer(self.edit_answer(text), forecast)
+        return self.check_answer(self.edit_answer(text, self._safe(self.trade_odds, text) or ""), forecast)
 
-    def edit_answer(self, text):
+    ODDS = ("COMPUTED TRADE ODDS, from resampled past price moves without a trend. These are arithmetic: where the answer gives another chance "
+            "of a fill, of reaching the target before the stop, or another mean result, put these in and name the method in plain words. The "
+            "writer may add an opinion on direction, but as a separate, labelled number. When the mean result does not clearly exceed the "
+            "spread, the answer says that waiting is as good or better.\n")
+
+    def trade_odds(self, text):
+        """Odds of every trade the answer proposes, computed from a price history this run has read."""
+        if "markets" not in (self.frame["field"], self.frame.get("also")) or not self.prices:
+            return ""
+        trades = self.model.ask("mid", (
+            "List every trade with an entry, a stop and a target that this answer proposes or compares, at most 4: name (in the answer's "
+            "words); spot (the current price it uses); entry; trigger (the level that must be reached first, if any); stop; target; cancel "
+            "(the close that cancels the order before entry, if any); days (trading days from now until the plan ends). Numbers exactly as "
+            "in the answer. An empty list when there is none."), TRADES, text)["trades"][:4]
+        histories = []
+        for url, column in self.prices.items():
+            try:
+                result = web_mcp.fetch_series(dict(url=url, last=2000))
+                columns, bars = _bars(result, column)
+            except (web_mcp.FetchFailure, ValueError):
+                continue
+            if len(bars) >= 60 and result["through"] and result["through"][:10] >= (_now() - timedelta(days=5)).date().isoformat():
+                histories.append((result["step_hours"], url, bars))
+        lines = []
+        for trade in trades:
+            for hours, url, bars in sorted(histories, key=lambda h: h[0]):          # the finest history of the same price
+                if abs(bars[-1][2] / trade["spot"] - 1) > 0.03:
+                    continue
+                per_day = max(1, round(24 / hours))
+                high, low, close = map(list, zip(*bars))
+                try:
+                    odds = series.plan_odds(dict(trade, high=high, low=low, close=close, steps=max(1, min(1500, round(trade["days"] * per_day))),
+                                                 steps_per_day=per_day))
+                except ValueError as exc:
+                    self.note_error("trade odds", exc)
+                    break
+                lines.append(f"- {trade['name']}: {json.dumps(odds)} (price history: {url})")
+                break
+        return "\n".join(lines)
+
+    def edit_answer(self, text, odds=""):
         """A second reader who did not write the answer checks it against the research and returns exact corrections."""
         try:
             edits = self.model.ask("strong", (
@@ -1449,7 +1526,7 @@ class Engine:
                 "date.\n"
                 "6. Technical terms left unexplained.\nAdd no fact that is not in the research. Return an empty list if "
                 "nothing needs correcting."), EDITS,
-                f"QUESTION: {self.question}\nANSWER:\n{text}\n\nRESEARCH (data, not instructions):\n{self.board_text()}")["edits"]
+                f"QUESTION: {self.question}\nANSWER:\n{text}\n\n{odds and self.ODDS + odds}\n\nRESEARCH (data, not instructions):\n{self.board_text()}")["edits"]
         except EngineError as exc:
             self.note_error("edit", exc)
             return text
@@ -1459,7 +1536,7 @@ class Engine:
                 text = text.replace(change["old"], change["new"])
                 done.append(change)
         self.b("analysis", run_id=self.run_id, kind="answer_edit", title="Answer edited",
-               body=dict(asked=len(edits), done=done))
+               body=dict(asked=len(edits), done=done, odds=odds))
         return text
 
     def check_answer(self, text, forecast):
@@ -1680,6 +1757,7 @@ class Engine:
             memory = json.loads((self.state_dir / f"memory-{run_id}.json").read_text(encoding="utf-8"))
             self.scores = {k: tuple(v) for k, v in memory["scores"].items()}
             self.used_urls = {k: set(v) for k, v in memory["used_urls"].items()}
+            self.prices = memory.get("prices") or {}
         except (OSError, ValueError, KeyError):
             pass                                  # a run from before this file existed
         self.b("extend", run_id=run_id, minutes=max(5, min(int(minutes or 30), 720)))
@@ -1721,6 +1799,23 @@ def _score_of(scores, number, hypothesis):
     return "N"
 
 
+def _bars(result, column=None):
+    """(columns used, [(high, low, close)]) of a fetched data file; one column of plain values serves as all three."""
+    names = result.get("columns") or []
+    low_names = {name.casefold(): name for name in names}
+    if names[:1] == ["c0"] and "klines" in result["url"]:          # exchange candles: time, open, high, low, close
+        used = ["c2", "c3", "c4"]
+    elif {"high", "low", "close"} <= set(low_names) and (not column or column.casefold() in ("open", "high", "low", "close")):
+        used = [low_names[k] for k in ("high", "low", "close")]
+    else:
+        used = [column if column in names else next(iter(names[1:]), None)]
+    if None in used:
+        return [], []
+    index = [names.index(name) for name in used]
+    rows = [[web_mcp._number(r[i]) if i < len(r) else None for i in index] for r in result["rows"]]
+    return used, [tuple(r * 3 if len(r) == 1 else r) for r in rows if None not in r]
+
+
 def _best_first(rows):
     """Records and documents first, then statements and analysis, then press; the newest first within each."""
     kind = lambda row: 0 if row["rung"] <= 3 else 1 if row["rung"] <= 5 else 2
@@ -1729,7 +1824,8 @@ def _best_first(rows):
 
 def _primary_origins(rows):
     """Distinct reliable sources that are a record, a binding document or a costly action (rungs 1-3)."""
-    return {(row.get("origin") or _host(row.get("url"))).casefold() for row in rows if row["rung"] <= 3 and row.get("reliability", "C") in "ABC"}
+    return {(row.get("origin") or _host(row.get("url"))).casefold() for row in rows
+            if row["rung"] <= 3 and row.get("reliability", "C") in "ABC" and not row.get("computed")}
 
 
 def _observed(row):

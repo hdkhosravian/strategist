@@ -4,6 +4,7 @@ Agents fetch primary data (council-web fetch_series) and compute here instead of
 indicator values. Analytics use floats rounded to six places; money calculations stay in council.cash.
 """
 import math
+from random import Random
 from statistics import NormalDist
 
 ND = NormalDist()
@@ -146,6 +147,59 @@ def touch_probability(request):
                 one_sigma_range=[_r(spot * math.exp(-sigma)), _r(spot * math.exp(sigma))],
                 note="Assumes no drift and constant volatility; fat tails make real touch odds higher.")
 
+
+def plan_odds(request):
+    """Odds of a conditional order. Past moves are drawn at random in blocks of six, with their trend taken out, so the
+    result shows what the levels alone give; an opinion about direction has to be added openly."""
+    close = _numbers(request.get("close"), "close", 60)
+    spot, entry, stop, target = _numbers([request.get(k) for k in ("spot", "entry", "stop", "target")], "spot, entry, stop, target", 4)
+    side = 1 if target > entry else -1
+    if min(spot, entry, stop, target, *close) <= 0 or side * (entry - stop) <= 0:
+        raise ValueError("prices must be positive, with the entry between the stop and the target")
+    steps, per_day = request.get("steps"), request.get("steps_per_day", 1)
+    if type(steps) is not int or not 1 <= steps <= 1500 or type(per_day) is not int or per_day < 1:
+        raise ValueError("steps must be a whole number from 1 to 1500 and steps_per_day at least 1")
+    high = _numbers(request.get("high") or close, "high", 60)
+    low = _numbers(request.get("low") or close, "low", 60)
+    if not len(high) == len(low) == len(close):
+        raise ValueError("high, low and close must have the same length")
+    level, cancel = float(request.get("trigger") or entry), request.get("cancel")
+    fair = math.exp(-math.log(close[-1] / close[0]) / (len(close) - 1))
+    moves = [(high[i] / close[i - 1] * fair, low[i] / close[i - 1] * fair, close[i] / close[i - 1] * fair) for i in range(1, len(close))]
+    rng, runs = Random(7), max(1000, min(5000, 1_000_000 // steps))
+    filled = cancelled = won = lost = 0
+    total = 0.0
+    for _ in range(runs):
+        price, held, at = spot, abs(level / spot - 1) < 0.001, 0
+        filled += held
+        for step in range(steps):
+            if step % 6 == 0:
+                at = rng.randrange(len(moves) - 5)
+            up, down, end = (price * m for m in moves[at + step % 6])
+            if held:
+                if side * ((down if side > 0 else up) - stop) <= 0:      # both touched in one step: count the loss
+                    lost += 1
+                    total -= abs(entry - stop)
+                    break
+                if side * ((up if side > 0 else down) - target) >= 0:
+                    won += 1
+                    total += abs(target - entry)
+                    break
+            elif (up >= level) if level > spot else (down <= level):
+                held = True
+                filled += 1
+            elif cancel is not None and (step + 1) % per_day == 0 and side * (end - float(cancel)) < 0:
+                cancelled += 1
+                break
+            price = end
+        else:
+            total += side * (price - entry) if held else 0
+    return dict(fills=_r(filled / runs), cancelled_before_fill=_r(cancelled / runs),
+                target_first=_r(won / filled) if filled else None, stop_first=_r(lost / filled) if filled else None,
+                still_open=_r((filled - won - lost) / filled) if filled else None,
+                target_before_stop_when_one_is_hit=_r(won / (won + lost)) if won + lost else None,
+                break_even=_r(abs(entry - stop) / abs(target - stop)), mean_result_per_unit=_r(total / runs), past_moves=len(moves),
+                note="No trend assumed; spread, swap, slippage and gaps through the stop are not included.")
 
 FEATURES = ("rsi_below", "rsi_above", "below_sma", "above_sma", "return_below_pct", "return_above_pct",
             "drawdown_below_pct", "return_window")

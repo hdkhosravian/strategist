@@ -101,6 +101,18 @@ class DataToolTests(unittest.TestCase):
         header, rows = web_mcp.parse_series(b'{"data": [{"d": "a", "v": 1}, {"d": "b", "v": 2}]}', "application/json")
         self.assertEqual(rows, [["a", "1"], ["b", "2"]])
 
+    def test_a_file_with_the_newest_row_first_is_read_oldest_first(self):
+        from unittest import mock
+        days = [f"{m:02d}/{d:02d}/2026,{m}.{d:02d}" for m in (12, 11, 10) for d in range(28, 0, -1)]
+        for body, last, through in (("Date,\"2 Yr\"\n" + "\n".join(days), "12.28", "2026-12-28T00:00"),
+                                    ("day,v\n13/01/2026,2\n02/01/2026,1\n", "2", "2026-01-13T00:00"),
+                                    ("[[1766000000000,\"7\"],[1765900000000,\"5\"]]", "7", "2025-12-17T19:33")):
+            with mock.patch.object(web_mcp, "fetch_raw", return_value=("u", 200, "text/csv", body.encode(), "utf-8")):
+                out = web_mcp.fetch_series(dict(url="https://data.example.org/a.csv", last=2))
+            self.assertEqual((out["rows"][-1][1], out["through"]), (last, through))
+        with mock.patch.object(web_mcp, "fetch_raw", return_value=("u", 200, "text/csv", b"name,v\nx,1\ny,2\n", "utf-8")):
+            self.assertIsNone(web_mcp.fetch_series(dict(url="https://data.example.org/a.csv"))["through"])
+
     def test_tables(self):
         parser = web_mcp._Tables()
         parser.feed("<table><tr><th>Trader</th><th>Long</th></tr><tr><td>Managed money</td><td>131,231</td></tr></table>")

@@ -24,6 +24,7 @@ import math
 import re
 import socket
 import socketserver
+import statistics
 import threading
 import unicodedata
 from urllib.parse import quote, unquote, urljoin, urlsplit, parse_qs
@@ -565,6 +566,27 @@ def parse_series(body, content_type=""):
     return (reader[0], reader[1:]) if reader else ([], [])
 
 
+def _moments(rows):
+    """The times in the date column of a data file, one per row (None where a row has none), or None without such a column."""
+    def read(cell, form):
+        text = str(cell).strip()
+        try:
+            if form == "epoch":
+                return datetime.fromtimestamp(int(text[:10]), timezone.utc).replace(tzinfo=None) if re.fullmatch(r"1\d{9}(\d{3})?", text) else None
+            if form == "iso":
+                return datetime.fromisoformat(text).replace(tzinfo=None) if re.match(r"\d{4}-\d\d-\d\d", text) else None
+            return datetime.strptime(text, form)
+        except ValueError:
+            return None
+    for i in range(len(rows[0])):
+        for form in ("iso", "epoch", "%m/%d/%Y", "%d/%m/%Y", "%Y-%m", "%b %d, %Y", "%d %b %Y"):
+            if read(rows[0][i], form):
+                found = [read(r[i], form) if i < len(r) else None for r in rows]
+                if sum(m is not None for m in found) >= 0.9 * len(rows):
+                    return found
+    return None
+
+
 def fetch_series(request):
     if not {"url"} <= request.keys() - {"op"} <= {"url", "columns", "last"}:
         raise ValueError("Supply url, and optionally columns and last")
@@ -577,6 +599,15 @@ def fetch_series(request):
     if not header or not rows:
         return dict(url=url, final_url=final, status=status, columns=[], rows=[], _text="",
                     note="No tabular rows found.")
+    moments, through, step, per_year = _moments(rows), None, None, None
+    if moments:                                      # the US Treasury and others publish the newest row first
+        pairs = sorted(((m, r) for m, r in zip(moments, rows) if m), key=lambda p: p[0])
+        moments, rows = [p[0] for p in pairs], [p[1] for p in pairs]
+        recent = moments[-last:]
+        hours = [(b - a).total_seconds() / 3600 for a, b in zip(recent, recent[1:])]
+        if sum(hours) > 0:
+            step, per_year = statistics.median(hours), round(len(hours) * 8766 / sum(hours))
+        through = moments[-1].isoformat()[:16]
     wanted = request.get("columns") or header
     if not isinstance(wanted, list) or any(c not in header for c in wanted):
         raise ValueError(f"columns must be names from the header: {header[:30]}")
@@ -589,8 +620,8 @@ def fetch_series(request):
                             mean=round(sum(values) / len(values), 6))
     tail_rows = [[r[i] if i < len(r) else "" for i in index] for r in rows[-last:]]
     return dict(url=url, final_url=final, status=status, columns=wanted, total_rows=len(rows), rows=tail_rows,
-                stats=stats, _text=" ".join(header) + " " + " ".join(" ".join(r) for r in tail_rows[-50:]),
-                note="Series values exactly as published. Pass the numbers to the council series calculators "
+                through=through, step_hours=step, per_year=per_year, stats=stats, _text=" ".join(header) + " " + " ".join(" ".join(r) for r in tail_rows[-50:]),
+                note="Series values exactly as published, oldest first when the file has a date column. Pass the numbers to the council series calculators "
                      "instead of quoting indicators from third parties.")
 
 
@@ -817,6 +848,7 @@ def market_odds(query):
                 names, prices = json.loads(m.get("outcomes") or "[]"), json.loads(m.get("outcomePrices") or "[]")
                 if not m.get("closed") and names[:1] == ["Yes"] and prices and float(m.get("volume") or 0) >= MARKET_VOLUME:
                     yield dict(question=clean(m["question"]), probability=float(prices[0]), volume=float(m.get("volume") or 0),
+                               bid=m.get("bestBid"), ask=m.get("bestAsk"), book=m.get("liquidityNum"),
                                ends=(m.get("endDate") or "")[:10], venue="Polymarket", real_money=True,
                                url="https://polymarket.com/event/" + quote(str(event.get("slug"))))
 

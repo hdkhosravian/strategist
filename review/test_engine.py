@@ -96,6 +96,8 @@ class FakeModel:
             return dict(low=0.1, high=0.3, basis="base rate")
         if schema is engine.ANSWER:
             return dict(text="Answer: 30%. [Report](https://data.example.org/report) and [rumour](https://made-up.example.org/x).")
+        if schema is engine.TRADES:
+            return dict(trades=[dict(name="buy", spot=101.0, entry=102.0, stop=98.0, target=108.0, days=8.0)])
         if schema is engine.EDITS:
             return dict(edits=[dict(old="Answer: 30%", new="The answer is 30%", why="plain words")])
         raise AssertionError(f"unexpected schema {schema}")
@@ -341,6 +343,12 @@ class ScoreTests(unittest.TestCase):
             board.handle("evidence", dict(run_id=run, need_id=need, claim="c2", origin="other", reliability="A", credibility="1",
                                           rung=2, opened=True, url="https://y.example.org"))
             self.assertEqual(score.board_criteria(run)["access"], 100.0)
+            other = board.handle("add_need", dict(run_id=run, title="t2", question="q2", serves="s", changes_if="c",
+                                                  decisive=True, value=0.9, uncertainty=0.9))["need_id"]
+            for host in ("gold-token", "oil"):       # two computed price files do not make a question well sourced
+                board.handle("evidence", dict(run_id=run, need_id=other, claim=host, origin=host, reliability="B", credibility="2",
+                                              rung=1, opened=True, computed=True, url=f"https://{host}.example.org"))
+            self.assertEqual(score.board_criteria(run)["access"], 50.0)
             self.assertEqual(parts["discipline"], 50.0)
             self.assertIsNone(parts["reproducibility"])
 
@@ -558,6 +566,84 @@ class GapFollowUpTests(EngineCase):
         gather.assert_called_once()
         self.assertLess(prompts[1].index("new fact"), prompts[1].index("old fact"))
         self.assertEqual([c.args[0] for c in board_call.call_args_list], ["close"])
+
+
+class ComputedNumberTests(EngineCase):
+    def start(self, **frame):
+        self.eng = engine.Engine(FakeModel(), path=str(self.db), state_dir=self.tmp.name)
+        self.eng.open("q?", "quick", 20)
+        self.eng.frame.update(frame)
+        return self.eng
+
+    def need(self, title, **more):
+        need_id = board.handle("add_need", dict(run_id=self.eng.run_id, title=title, question=title, serves="s", changes_if="c",
+                                                decisive=True, value=0.9, uncertainty=0.9, **more))["need_id"]
+        return next(n for n in self.eng.open_needs() if n["id"] == need_id)
+
+    def series(self, newest, n=80):
+        day = lambda i: (engine._now() - engine.timedelta(days=i)).date().isoformat()
+        return dict(url="https://data.example.org/a.csv", columns=["Date", "Open", "High", "Low", "Close"], outcome="success", through=day(newest),
+                    step_hours=24.0, per_year=252, rows=[[day(newest + n - i), "100", str(102 + i % 3), str(99 + i % 3), str(100 + i % 3)] for i in range(n)])
+
+    def test_a_computed_series_names_the_thing_its_dates_and_its_period(self):
+        eng = self.start()
+        need, item = self.need("price"), dict(url="https://data.example.org/a.csv", name="Gold spot, dollars an ounce")
+        with mock.patch.dict(web_mcp.TOOLS, {"fetch_series": (lambda r: self.series(1), [], "")}):
+            row = eng.compute_series(need, item, "analyst-a")[0]
+        for part in ("Gold spot, dollars an ounce", "80 daily values to", "last 101", "ATR(14)", "RSI(14)"):
+            self.assertIn(part, row["claim"])
+        self.assertEqual(row["observed"], self.series(1)["through"])
+        self.assertEqual(engine._primary_origins([row]), set())            # arithmetic is not a second source
+        undated = dict(self.series(1), through=None)
+        with mock.patch.dict(web_mcp.TOOLS, {"fetch_series": (lambda r: undated, [], "")}):
+            self.assertEqual(eng.compute_series(need, item, "analyst-a"), [])
+
+    def test_the_odds_of_a_proposed_trade_are_computed_and_reach_the_editor(self):
+        eng = self.start(field="markets")
+        eng.prices = {"https://data.example.org/a.csv": None}
+        with mock.patch.object(web_mcp, "fetch_series", side_effect=lambda r: self.series(1)):
+            odds = eng.trade_odds("Buy at 102, stop 98, target 108.")
+            self.assertIn("target_before_stop_when_one_is_hit", odds)
+            with mock.patch.object(eng.model, "ask", wraps=eng.model.ask) as ask:
+                eng.edit_answer("Answer: 30%", odds)
+            self.assertIn("COMPUTED TRADE ODDS", ask.call_args.args[3])
+        with mock.patch.object(web_mcp, "fetch_series", side_effect=lambda r: self.series(30)):
+            self.assertEqual(eng.trade_odds("Buy at 102."), "")           # an old price history says nothing about today
+        eng.frame["field"] = "geopolitics"
+        self.assertEqual(eng.trade_odds("Buy at 102."), "")
+
+    def test_a_gap_to_the_market_is_measured_on_the_market_s_own_date(self):
+        eng = self.start()
+        reply = lambda own, by="2027-01-31": dict(reference_class="r", base_rate=0.2, adjustments=[], paths=[0.2, 0.1], probability=0.6,
+                                                  market=dict(implied=0.61, by=by, own_by_then=own), market_gap="g", strongest_against="s")
+        replies = [reply(0.3), reply(0.4), reply(0.35), reply(0.9), reply(0.2, "2026-12-31")]       # 0.9 is above the whole event: dropped
+        with mock.patch.object(eng, "_parallel", return_value=replies):
+            forecast = eng.forecast({})
+        self.assertEqual(forecast["market"], dict(by="2027-01-31", implied=0.61, own=0.35, estimates=3))
+        with mock.patch.object(eng.model, "ask", wraps=eng.model.ask) as ask:
+            eng.write_answer(forecast, None, None)
+        self.assertIn("The market gives 61% by 2027-01-31; the estimates here give 35%", ask.call_args_list[0].args[1])
+
+    def test_a_settled_present_state_reaches_the_later_analysts(self):
+        eng = self.start()
+        lens = board.handle("add_need", dict(run_id=eng.run_id, kind="lens", title="Where things stand (lens)", question="q", serves="s",
+                                             changes_if="c", decisive=False, value=0.5, uncertainty=0.5))["need_id"]
+        first, other = self.need("baseline today", parent=lens), self.need("another matter")
+        self.assertEqual(eng.known_state(other), "")
+        db = board.connect(str(self.db))
+        with db:
+            db.execute("UPDATE needs SET status='answered', answer='No fire since 8 September.' WHERE id=?", (first["id"],))
+        db.close()
+        self.assertIn("No fire since 8 September.", eng.known_state(other))
+        self.assertEqual(eng.known_state(first), "")
+
+    def test_a_second_analyst_without_evidence_leaves_the_first_verdict(self):
+        eng = self.start()
+        need = self.need("n")
+        with mock.patch.object(eng, "keep_verdict", return_value=dict(closed=True, kept=True)) as keep, \
+                mock.patch.object(eng, "gather", return_value=[]):
+            self.assertTrue(eng.conclude(need, "analyst-b", [], dict(expectation="e"))["kept"])
+            self.assertEqual(keep.call_count, 1)
 
 
 class LockAndPauseTests(unittest.TestCase):

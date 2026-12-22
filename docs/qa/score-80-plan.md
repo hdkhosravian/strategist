@@ -198,3 +198,25 @@ Neither judge favoured its own family in this one pair. They differ in strictnes
 - Certainty per critical outcome: [CDC GRADE handbook](https://www.cdc.gov/acip-grade-handbook/hcp/chapter-10-overall-certainty-of-evidence/index.html). Few key drivers without overlap or gaps: [issue trees](https://umbrex.com/resources/frameworks/strategy-frameworks/issue-tree/). Primary over secondary sources, wide first and then narrow: [Anthropic's multi-agent research system](https://www.anthropic.com/engineering/multi-agent-research-system).
 
 Some figures in these sources were read through page summaries, not in full.
+
+### What reading every agent's answer of the war and gold runs showed
+
+All answers, cross-examinations, actor desks, red teams and integrations of both runs were read in full, and the main numbers were checked against live data.
+
+| | Score reported first | After stricter counting | Criteria still below 80 |
+|---|---|---|---|
+| War (`run-37d7d32fa4`) | 87.2 | 85.4 | method 75, insight 74.5, actionability 76.5, depth 78.3 |
+| Gold (`run-850f1c0230`) | 85.9 | 83.5 | method 50, insight 69.2, honesty 78.5, actionability 74.8, depth 73.2 |
+
+The first scores were too high for two reasons. A computed price series counted as a primary source even when it had nothing to do with the question: two of the three "primary origins" behind the question about Israeli plans were a gold token and an oil price file. A second analyst with no evidence at all counted as a second opinion.
+
+Defects found and fixed, each with a regression test:
+
+- **Data files with the newest row first were read backwards.** The US Treasury file gave the 2-year yield of 2 January (3.47 %) as the latest value; it was 4.86 %. The analyst noticed that the row did not fit and left it out. Files are now sorted by their date column, and a file without dates is not used.
+- **Computed series carried no name, date or period.** The gold token appeared as "c4: last 3561.84", and weekly or monthly changes were called "20-day return". Agents therefore wrote that no computed indicators existed. Each row now says what is measured, on which dates and with which period.
+- **Trade odds were guesses.** The gold plan gave a 50 % chance of a fill, 43 % for the target before the stop and a mean result of about +6 dollars. Resampled hourly moves without a trend give 25-46 % for the fill, depending on how the trigger is read, 37-39 % for the target (break-even is 40 %) and a mean result of about -2 to 0 dollars before costs. The engine now computes these odds and gives them to the second editor.
+- **The disagreement with the market was not stated in numbers.** The war answer implies about a 38 % chance of an attack by 31 January, while Polymarket gave 61 % with a two-point spread. The forecast now records both numbers for the market's own date, and the answer has to state the gap.
+- **Later analysts did not know what the first one had settled.** Most war answers repeated that the present state was unknown. The settled state now goes to every later analyst.
+- **The writer dropped the strongest findings of the integration step.** The brief now asks for the four to six that change the answer most, and for a warning when a finding rests on one starting date.
+
+Not fixed: follow-up questions about the same gap are not merged (the gold price was researched about five times), actor desks cost much and mostly conclude "no move", US force posture in December stayed a gap, and 41 of 53 answered questions have low confidence in the two runs together. The fixes have not been tried in a live run.

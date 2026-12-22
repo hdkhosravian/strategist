@@ -1,5 +1,6 @@
 """Series and judgement calculators: indicators, touch odds, analogues, correlation, ACH and the lens scorecard."""
 import math
+import random
 import unittest
 
 from council import series
@@ -23,6 +24,26 @@ class SeriesTests(unittest.TestCase):
         # Wilder's classic 14-period example closes; reference RSI about 70.5 after the first 15 values.
         closes = [44.34, 44.09, 44.15, 43.61, 44.33, 44.83, 45.10, 45.42, 45.84, 46.08, 45.89, 46.03, 45.61, 46.28, 46.28]
         self.assertAlmostEqual(series.rsi(closes, 14), 70.53, delta=0.1)
+
+    def test_plan_odds(self):
+        rng, close = random.Random(3), [100.0]
+        for _ in range(600):
+            close.append(close[-1] * math.exp(rng.gauss(0.002, 0.01)))                          # a strong trend that must not count
+        plan = dict(close=close, spot=100, entry=100, stop=95, target=105, steps=300)
+        even = series.plan_odds(plan)
+        self.assertEqual((even["fills"], even["break_even"]), (1.0, 0.5))
+        self.assertAlmostEqual(even["target_before_stop_when_one_is_hit"], 0.5, delta=0.08)
+        self.assertEqual(even, series.plan_odds(plan))                                          # the same question, the same answer
+        far = series.plan_odds(dict(plan, target=115))
+        self.assertLess(far["target_before_stop_when_one_is_hit"], even["target_before_stop_when_one_is_hit"])
+        short = series.plan_odds(dict(plan, stop=105, target=95))
+        self.assertAlmostEqual(short["target_before_stop_when_one_is_hit"], 0.5, delta=0.08)
+        waiting = series.plan_odds(dict(plan, entry=104, trigger=103, stop=99, target=110, cancel=99.5))
+        self.assertLess(waiting["fills"], 1.0)
+        self.assertGreater(waiting["cancelled_before_fill"], 0)
+        for bad in (dict(stop=101), dict(steps=0), dict(entry=0)):
+            with self.assertRaises(ValueError):
+                series.plan_odds(dict(plan, **bad))
 
     def test_touch_probability(self):
         near = series.touch_probability(dict(spot=100, level=101, volatility_annual=0.2, days=20))

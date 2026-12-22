@@ -37,13 +37,15 @@ def board_criteria(run_id, rerun=None, path=None):
         decisive = {n["id"] for n in needs if n["decisive"] and n["kind"] != "lens"}
         evidence = db.execute("SELECT * FROM evidence WHERE run=?", (run_id,)).fetchall()
         dec_ev = [e for e in evidence if e["need"] in decisive]
-        primary = [e for e in dec_ev if (e["rung"] <= 3 and e["opened"] and e["reliability"] in "ABC") or e["computed"]]
+        # A computed series is arithmetic on a data file that may have nothing to do with the question, so it is not a second source.
+        primary = [e for e in dec_ev if e["rung"] <= 3 and e["opened"] and e["reliability"] in "ABC" and not e["computed"]]
         verified = [e for e in dec_ev if e["opened"] or e["computed"]]
         origins = {n: {e["origin"] for e in primary if e["need"] == n} for n in decisive}
         owners = {n: {r[0] for r in db.execute("SELECT owner FROM verdicts WHERE need=?", (n,))} for n in decisive}
         urls = {}
         for e in dec_ev:
             urls.setdefault((e["need"], e["by"]), set()).add(e["url"])
+        owners = {n: {o for o in names if urls.get((n, o))} for n, names in owners.items()}    # a view without evidence is no opinion
         disjoint = 0
         for need, names in owners.items():
             sets = [urls.get((need, o), set()) for o in names]
