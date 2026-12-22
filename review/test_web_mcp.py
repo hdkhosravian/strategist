@@ -83,6 +83,10 @@ class WebCheckTests(unittest.TestCase):
 
 
 class DataToolTests(unittest.TestCase):
+    def test_a_feed_keeps_the_article_inside_its_marks(self):
+        text = web_mcp.page_text("<rss><item><title><![CDATA[Fleet]]></title><d><![CDATA[<p>Two carriers</p><script>x()</script>]]></d></item></rss>")
+        self.assertEqual(text.split(), ["Fleet", "Two", "carriers"])
+
     def test_classify_walls_and_empty_pages(self):
         self.assertEqual(web_mcp.classify("")[0], "silent")
         self.assertEqual(web_mcp.classify("Attention Required! Verify you are human " + "x" * 300)[0], "blocked")
@@ -246,6 +250,28 @@ class ClaudeSearchTests(unittest.TestCase):
 
 
 @mock.patch.object(web_mcp, "claude_search", new=lambda query: [])
+class PersianAddressTests(unittest.TestCase):
+    def test_persian_addresses_are_encoded_and_measured_in_letters(self):
+        seen = []
+
+        class Opener:
+            def open(self, request, timeout):
+                seen.append(request.full_url)
+                raise TimeoutError
+        page = "https://www.asriran.com/fa/news/1/" + "از-سنگر-تا-پناهگاه-" * 6
+        with mock.patch.object(web_mcp.urllib.request, "build_opener", return_value=Opener()), \
+                mock.patch.object(web_mcp.socket, "getaddrinfo", return_value=[(0, 0, 0, "", ("8.8.8.8", 443))]):
+            for address in (page, web_mcp.quote(page, safe=":/")):          # the second is over 400 characters once encoded
+                with self.assertRaises(web_mcp.FetchFailure) as failed:
+                    web_mcp.fetch_raw(address)
+                self.assertEqual(failed.exception.outcome, "transient")
+            for address in ("https://a.example.org/" + "x" * 400, "https://a.example.org/" + "%D8%A7" * 200):
+                with self.assertRaises(ValueError):
+                    web_mcp.fetch_raw(address)
+        self.assertTrue(seen[0].isascii())
+        self.assertEqual(seen[0], seen[1])
+
+
 class MarketOddsTests(unittest.TestCase):
     def test_open_yes_no_prices_are_read_and_one_dead_venue_is_survived(self):
         market = lambda name, closed, outcomes='["Yes", "No"]': dict(question=name, closed=closed, outcomes=outcomes,

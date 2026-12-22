@@ -66,7 +66,7 @@ class _Text(HTMLParser):
 
 def page_text(raw):
     parser = _Text()
-    parser.feed(raw)
+    parser.feed(raw.replace("<![CDATA[", "").replace("]]>", ""))      # feeds keep the whole article inside these marks
     parser.close()
     return " ".join(parser.parts)
 
@@ -87,7 +87,8 @@ MAX_URL = 400  # long query strings are the cheapest way to smuggle data out thr
 
 def _public(url):
     parts = urlsplit(url)
-    if len(url) > MAX_URL:
+    # A Persian letter takes six characters once encoded, so the limit counts letters; three per letter caps the raw length.
+    if len(unquote(url)) > MAX_URL or len(url) > 3 * MAX_URL:
         raise ValueError(f"url longer than {MAX_URL} characters is refused")
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError("url must be an http or https address")
@@ -179,6 +180,7 @@ def fetch_raw(url):
                                "blocked", private=not exc.filtered) from None
         except socket.gaierror as exc:
             raise FetchFailure(f"The host name could not be resolved: {exc}", "transient") from None
+        url = re.sub(r"[^\x00-\x7f]+", lambda letters: quote(letters[0]), url)      # Persian addresses often arrive unencoded
         request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; council-check)",
                                                        "Accept-Language": "fa,en;q=0.8"})
         try:

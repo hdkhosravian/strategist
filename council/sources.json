@@ -35,6 +35,7 @@
       {"name": "UK Maritime Trade Operations incidents", "url": "https://www.ukmto.org/recent-incidents", "kind": "page", "covers": "Gulf, Hormuz and Red Sea shipping incidents", "status": "tested"},
       {"name": "US Congress bills and votes", "url": "https://www.congress.gov/search?q={q}", "kind": "page", "covers": "war powers resolutions, sanctions bills", "status": "untested"},
       {"name": "House Clerk roll call votes", "url": "https://clerk.house.gov/Votes", "kind": "page", "covers": "recorded votes", "status": "untested"},
+      {"name": "USNI fleet and marine tracker (weekly)", "url": "https://news.usni.org/category/fleet-tracker/feed", "kind": "feed", "covers": "US carrier strike groups, amphibious groups and ships by region, force posture", "status": "tested"},
       {"name": "EASA conflict zone bulletins", "url": "https://www.easa.europa.eu/en/domains/air-operations/czibs", "kind": "page", "covers": "airspace risk notices", "status": "tested"},
       {"name": "Lloyd's Market Association Joint War Committee listed areas", "url": "https://lmalloyds.com/committee/joint-war-committee/", "kind": "page", "covers": "war-risk insurance listed areas", "status": "tested"},
       {"name": "CENTCOM press releases (archived copy)", "url": "https://archive.org/wayback/available?url=centcom.mil/MEDIA/PRESS-RELEASES/", "kind": "api", "covers": "US military statements", "status": "refuses_fetcher"},
