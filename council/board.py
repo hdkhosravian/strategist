@@ -616,12 +616,18 @@ def record_calls(db, request):
 
 
 def settle(db, request):
-    """End of a run: a decisive need answered by one analyst whose second opinion was not reached stays answered,
-    marked as a single-analyst verdict, instead of being lost."""
+    """Unfinished extra work never costs the verdict a need already had. A need whose second opinion was not reached
+    stays answered as a single-analyst verdict; a need whose rework was not finished returns to its earlier verdict."""
     run = _run(db, request.get("run_id"))
     need = _need(db, run["id"], request.get("need_id"))
+    if need["status"] == "working" and need["reworks"] and need["answer"]:
+        db.execute("UPDATE needs SET status=?, answer=answer || ' [the review rework was not finished]', closed=? WHERE id=?",
+                   ("gap" if need["gap"] else "answered", _iso(), need["id"]))
+        db.commit()
+        _publish(db, run["id"])
+        return dict(settled=True)
     if need["status"] != "second_opinion":
-        raise ValueError("Only a need waiting for its second opinion can be settled")
+        raise ValueError("Only a need waiting for its second opinion or with an unfinished rework can be settled")
     db.execute("UPDATE needs SET status='answered', confidence=CASE WHEN confidence='high' THEN 'moderate' ELSE confidence END, "
                "answer=answer || ' [single analyst: the second opinion was not reached]', closed=? WHERE id=?",
                (_iso(), need["id"]))
@@ -755,7 +761,7 @@ def review(db, request):
         (run["id"],)).fetchall()
     findings = []
     for need in rows:
-        issues = []
+        issues, notes = [], []      # issues send the need back; notes are weaknesses that new research rarely mends
         ev = db.execute("SELECT * FROM evidence WHERE run=? AND need=?", (run["id"], need["id"])).fetchall()
         tried = _levels_tried(db, run["id"], need["id"])
         if not need["expectation"]:
@@ -766,14 +772,14 @@ def review(db, request):
             if any(r["rung"] >= 6 for r in ev) and not any(r["rung"] <= 4 for r in ev):
                 issues.append("rests on media or social reports only")
             if any(r["figure"] and not r["computed"] and r["rung"] >= 5 for r in ev):
-                issues.append("uses a third party's derived figure; compute it from primary data if possible")
+                notes.append("uses a third party's derived figure; compute it from primary data if possible")
             if len({r["origin"] for r in ev}) == 1 and need["decisive"]:
                 issues.append("single origin for a decisive need")
         if need["status"] in ("gap", "unreachable") and not set(tried) & {4, 5}:
             issues.append("gap declared without method research or footprints")
         timeout = json.loads(need["timeout"]) if need["timeout"] else {}
         if timeout and len(timeout.get("what_does_not_fit", "")) < 15:
-            issues.append("diagnostic time-out is perfunctory")
+            notes.append("diagnostic time-out is perfunctory")
         if need["decisive"] and need["kind"] != "lens" and need["status"] == "answered" and not db.execute(
                 "SELECT 1 FROM verdicts WHERE need=? AND (direction IS NOT NULL OR plow IS NOT NULL OR key_figure IS NOT NULL)",
                 (need["id"],)).fetchone():
@@ -782,11 +788,11 @@ def review(db, request):
         broken = db.execute("SELECT COUNT(*) FROM attempts WHERE run=? AND need=? AND violation IS NOT NULL",
                             (run["id"], need["id"])).fetchone()[0]
         if broken:
-            issues.append(f"{broken} attempts broke a route rule (repeat, blocked host or missed level)")
+            notes.append(f"{broken} attempts broke a route rule (repeat, blocked host or missed level)")
         if need["reworks"] >= _limits(run)["reworks"]:
             issues.append("rework limit reached; accept with stated weakness")
         findings.append(dict(need_id=need["id"], title=need["title"], status=need["status"], decisive=bool(need["decisive"]),
-                             issues=issues, verdict="request_changes" if issues and need["reworks"] < _limits(run)["reworks"]
+                             issues=issues + notes, verdict="request_changes" if issues and need["reworks"] < _limits(run)["reworks"]
                              else "accept"))
     return dict(findings=findings,
                 note="This checks process and evidence form. Also judge whether the answer serves its decision and "

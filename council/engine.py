@@ -656,10 +656,10 @@ class Engine:
                        dict(level=4, signature="method:practitioners", description="how practitioners obtain this"),
                        dict(level=6, signature="method:estimate", description="bounded estimate from base rates")]
             self.b("plan_routes", run_id=self.run_id, need_id=need["id"], expectation=plan["expectation"], routes=routes)
-        # A resumed run starts from the evidence the interrupted analyst had already saved for this need.
-        rows = self.saved_rows(need, owner) if self.resumed and not instructions else []
+        # A resumed run, a rework or a retry starts from the evidence this analyst had already saved for this need.
+        rows = self.saved_rows(need, owner) if self.resumed or instructions else []
         read = {r["url"] for r in rows}
-        docs = self.gather(need, plan, exclude | read) if len(read) < GOOD_DOCS[bool(need["decisive"])] else []
+        docs = self.gather(need, plan, exclude | read) if instructions or len(read) < GOOD_DOCS[bool(need["decisive"])] else []
         for doc in docs:
             rows += self.extract(need, doc, owner)
         for item in plan.get("series") or []:
@@ -891,7 +891,17 @@ class Engine:
                body=f"Anything you can supply on: {need['question']} (export, report, screenshot, contact's answer). "
                     f"Drop files in {self.inbox()}.")
 
+    def keep_verdict(self, need):
+        """Return a need to the verdict it had before unfinished extra work. None when it never had one."""
+        state = self._need_state(need["id"])
+        if state["status"] == "second_opinion" or state["status"] == "working" and state["reworks"] and state["answer"]:
+            return dict(self.b("settle", run_id=self.run_id, need_id=need["id"]), closed=True)
+        return None
+
     def force_gap(self, need, owner, verdict, request):
+        kept = self.keep_verdict(need)
+        if kept:
+            return kept
         if not self._need_state(need["id"]).get("expectation"):
             self.b("plan_routes", run_id=self.run_id, need_id=need["id"], expectation="Not reached by direct routes",
                    routes=[dict(level=3, signature="search:primary", description="different class of source"),
@@ -910,7 +920,7 @@ class Engine:
     def _need_state(self, need_id):
         db = board.connect(self.path)
         try:
-            return dict(db.execute("SELECT used, budget, status, expectation FROM needs WHERE id=?", (need_id,)).fetchone())
+            return dict(db.execute("SELECT used, budget, status, expectation, reworks, answer FROM needs WHERE id=?", (need_id,)).fetchone())
         finally:
             db.close()
 
@@ -1331,9 +1341,9 @@ class Engine:
                 break
         self.work_round()
         for need in self.open_needs():               # anything still open is closed explicitly
-            if need["status"] == "second_opinion":
-                self._safe(lambda n: self.b("settle", run_id=self.run_id, need_id=n["id"]), need)
-            elif not need["decisive"]:
+            if self._safe(self.keep_verdict, need):
+                continue
+            if not need["decisive"]:
                 self._safe(lambda n: self.b("drop", run_id=self.run_id, need_id=n["id"],
                                             reason="not reached within the run's budget; listed as a gap"), need)
             else:

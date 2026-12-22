@@ -336,6 +336,36 @@ class RefusedAddressTests(EngineCase):
             self.assertEqual(eng.fetch(dict(id=need), "https://a.example.org/x", 2), (None, {}))
 
 
+class KeepVerdictTests(EngineCase):
+    def test_an_unfinished_rework_keeps_the_answer_and_its_evidence(self):
+        eng = engine.Engine(model=FakeModel(), state_dir=Path(self.tmp.name) / "runs")
+        eng.run_id = board.handle("start", dict(question="q", resolution="r", tier="quick"))["run_id"]
+        eng.tier, eng.frame = "quick", dict(resolution="r", field="general")
+        need = dict(id=eng._add_need(dict(lens="L", title="t", question="q", serves="s", changes_if="c", decisive=True,
+                                          value=1.0, uncertainty=1.0), "actors", set()))
+        self.assertIsNone(eng.keep_verdict(need))
+        db = board.connect(eng.path)
+        db.execute("UPDATE needs SET status='answered', answer='good answer', confidence='moderate' WHERE id=?", (need["id"],))
+        db.commit()
+        db.close()
+        board.handle("rework", dict(run_id=eng.run_id, need_id=need["id"], reason="single origin"))
+        eng.force_gap(need, "analyst-a", {}, dict(run_id=eng.run_id, need_id=need["id"], answer="Not reached"))
+        state = eng._need_state(need["id"])
+        self.assertEqual(state["status"], "answered")
+        self.assertIn("good answer", state["answer"])
+
+    def test_a_rework_sees_the_saved_evidence(self):
+        eng = engine.Engine(model=FakeModel(), state_dir=Path(self.tmp.name) / "runs")
+        eng.frame, eng.run_id, eng.known_blocked = dict(resolution="r", field="general"), "run-x", []
+        old = dict(claim="old", rung=2, reliability="A", url="u1", observed=None)
+        with mock.patch.object(eng, "b"), mock.patch.object(eng, "deadline_passed", return_value=False), \
+                mock.patch.object(eng, "saved_rows", return_value=[old]), mock.patch.object(eng, "gather", return_value=[]), \
+                mock.patch.object(eng.model, "ask", return_value=dict(expectation="e", routes=[], queries=[])), \
+                mock.patch.object(eng, "conclude") as conclude:
+            eng.work_need(dict(id="n", title="t", question="q", serves="s", decisive=1, status="working"), None, "Fix this")
+        self.assertEqual(conclude.call_args.args[2], [old])
+
+
 class GapFollowUpTests(EngineCase):
     def test_a_gap_is_searched_for_once_before_it_is_declared(self):
         eng = engine.Engine(model=FakeModel(), state_dir=Path(self.tmp.name) / "runs")
