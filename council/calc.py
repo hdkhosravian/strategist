@@ -76,8 +76,8 @@ def _stands_in(value, text):
     return False
 
 
-def compute(request, rows, question):
-    """Check the inputs, compute the formula, and return dict(value, low, high, used, assumed). ValueError names what is wrong."""
+def _parts(request, rows, question):
+    """Check the inputs and the formula. Returns (tree, values, ranges of the assumptions, rows used, assumptions in words)."""
     inputs = request["inputs"]
     if not 1 <= len(inputs) <= 12:
         raise ValueError("a calculation needs 1 to 12 inputs")
@@ -114,16 +114,55 @@ def compute(request, rows, question):
         raise ValueError("the formula is too long")
     try:
         tree = ast.parse(formula, mode="eval").body
-        loose = sorted({n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and type(n.value) in (int, float) and n.value not in PLAIN})
-        if loose:               # a figure written into the formula would pass as computed evidence without any source
-            raise ValueError(f"the number {loose[0]:g} stands in the formula without a source: name it as an input")
-        missing = set(values) - {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
-        if missing:
-            raise ValueError(f"the formula does not use {', '.join(sorted(missing))}")
-        # An interval of a formula that rises or falls in each assumption lies at the ends of their ranges.
-        results = [_run(tree, {**values, **dict(zip(ranges, ends))}) for ends in product(*ranges.values())] + [_run(tree, values)]
-    except (SyntaxError, TypeError, ArithmeticError, RecursionError) as exc:
+    except (SyntaxError, RecursionError, ValueError) as exc:
         raise ValueError(f"the formula cannot be computed: {type(exc).__name__}") from None
-    if any(isinstance(r, complex) or not math.isfinite(r) for r in results):
+    loose = sorted({n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and type(n.value) in (int, float) and n.value not in PLAIN})
+    if loose:               # a figure written into the formula would pass as computed evidence without any source
+        raise ValueError(f"the number {loose[0]:g} stands in the formula without a source: name it as an input")
+    missing = set(values) - {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+    if missing:
+        raise ValueError(f"the formula does not use {', '.join(sorted(missing))}")
+    return tree, values, ranges, sorted(set(used)), assumed
+
+
+def _value(tree, values):
+    try:
+        result = _run(tree, values)
+    except (TypeError, ArithmeticError, RecursionError) as exc:
+        raise ValueError(f"the formula cannot be computed: {type(exc).__name__}") from None
+    if isinstance(result, complex) or not math.isfinite(result):
         raise ValueError("the result is not a finite number")
-    return dict(value=results[-1], low=min(results), high=max(results), used=sorted(set(used)), assumed=assumed)
+    return result
+
+
+def _span(tree, values, ranges):
+    # An interval of a formula that rises or falls in each assumption lies at the ends of their ranges.
+    results = [_value(tree, {**values, **dict(zip(ranges, ends))}) for ends in product(*ranges.values())] + [_value(tree, values)]
+    return dict(value=results[-1], low=min(results), high=max(results))
+
+
+def compute(request, rows, question):
+    """Check the inputs, compute the formula, and return dict(value, low, high, used, assumed). ValueError names what is wrong."""
+    tree, values, ranges, used, assumed = _parts(request, rows, question)
+    return dict(_span(tree, values, ranges), used=used, assumed=assumed)
+
+
+def study(request, rows, question):
+    """compute(), and what the result hangs on: for each assumed input the result at both ends of its range and, when the
+    request names a `threshold`, the value of that input at which the result crosses it while the others keep their value."""
+    tree, values, ranges, used, assumed = _parts(request, rows, question)
+    threshold = request.get("threshold")
+    threshold = float(threshold) if type(threshold) in (int, float) and math.isfinite(threshold) else None
+    swings = []
+    for name, (low, high) in ranges.items():
+        at = lambda x: _value(tree, {**values, name: x})
+        a, b, flips = at(low), at(high), None
+        if threshold is not None and (a - threshold) * (b - threshold) < 0:
+            near, far = low, high                   # the result at `near` stays on the side of `a`
+            for _ in range(60):
+                middle = (near + far) / 2
+                near, far = (middle, far) if (at(middle) - threshold) * (a - threshold) > 0 else (near, middle)
+            flips = (near + far) / 2
+        swings.append(dict(name=name, low=low, high=high, at_low=a, at_high=b, flips_at=flips))
+    return dict(_span(tree, values, ranges), used=used, assumed=assumed, threshold=threshold,
+                swings=sorted(swings, key=lambda s: -abs(s["at_high"] - s["at_low"])))

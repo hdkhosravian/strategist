@@ -284,3 +284,23 @@ Security review of this round, fixed the same day (tests written, not run):
 - **A figure cannot be written into a formula.** The calculator now refuses any bare number other than numbers of counting and of units (12, 100, 365 and the like); a figure of the case has to be an input with its source.
 - **The present state is quoted line by line** instead of fenced with a marker that its own text could repeat.
 
+### Sixth round (2026-12-22): any question, not only the examples
+
+The owner pointed out that gold, war, kidney and lease are only examples: the council has to go as deep on any question, must not lean on the model alone, and should try the browser when a site cannot be reached. The whole pipeline was read again with that in mind.
+
+**What the logs of the four runs show about reading pages.** About a quarter of the pages were not read (61 to 76 of roughly 300 in each run). Three causes: the connection timed out during the handshake (36 and 34 pages in the gold and war runs), the site refused the program with an HTTP error (5 to 23), and the page needed a script (3 to 50). The browser was only tried for the last kind. Fourteen of the lost pages were tried again on 2026-12-22: a second try read 3; the browser read 2 of the 7 that had answered HTTP 403, and 3 showed a bot wall, where the council stops; of the 6 that timed out the browser read none, because it uses the same line (among them wikipedia.org and archive.org, which cannot be reached from this network at all).
+
+| Gap | Change |
+|---|---|
+| A page that timed out was lost | It is asked for once more (`web_mcp.tracked`) |
+| The browser was tried only for script-only pages | Also for a page that refused the program (HTTP 403 or 406, a redirect loop): one normal load, headless, empty profile, no disguise. A captcha, bot or login wall there still counts as a block, and a rate limit (429) or a login (401) is not tried |
+| Every lookup of an archived copy cost a full timeout when the archive was unreachable | After one failure the archive is not asked for ten minutes |
+| Measured data existed only for markets, geopolitics and Iran | `council/scout.py`: for every question the strong model names up to 8 pulls from ten open services, and code makes them: World Bank indicators, scholarly work (Crossref), medical papers and trials (Europe PMC, ClinicalTrials.gov), US drug labels (openFDA), ECB exchange rates, US-listed shares, GitHub, npm, PyPI. The model gives a subject, never an address; a subject that does not fit the service's pattern is refused. All ten answered on 2026-12-22 |
+| The general field had 5 registered sources | 9 more that answered on 2026-12-22 (`council/sources.json`) |
+| The answer said "it depends" where a figure could decide | `Engine.case_model` and `calc.study`: the strong model writes the case as one calculation with verified inputs; code computes the result, its range, how far each uncertain input moves it, and the value at which the answer changes. The writer has to show it |
+| The largest gap of the kidney and lease answers was the person's own facts, named only at the end | The first step now lists up to five facts that only the person has. They are recorded as a request at once, enter the case calculation as assumptions with ranges, and the answer says at which value each one changes it |
+| Seven fixed institutions | The team step first names the institution that is best at exactly this kind of case, its rule and its standing questions; the field's house is the starting point and the fallback |
+| The event study read the owner's own files and wrote into the measured data (security review) | It reads the board without them |
+
+What this does not solve: a host that cannot be reached from this network stays unreachable in the browser too. Reading such pages through another network path is a decision for the owner. The unit tests of this round are written and were not run, and no live run has used it.
+

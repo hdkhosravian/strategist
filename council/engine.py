@@ -29,7 +29,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from . import board, calc, committee, desks, prompts, series, web_mcp
+from . import board, calc, committee, desks, prompts, scout, series, web_mcp
 
 TIERS = {"cheap": os.environ.get("COUNCIL_TIER_CHEAP", "claude-code-haiku"),
          "mid": os.environ.get("COUNCIL_TIER_MID", "claude-code-sonnet"),
@@ -297,14 +297,17 @@ class Model:
 
 SHARPEN = {"resolution": "str", "horizon_end": "str", "field": "str", "also?": "str", "is_forecast": "bool",
            "event": "str", "event_by": "str", "paths": ["str"], "actors": ["str"],
-           "hypotheses": ["str"], "terms_en": ["str"], "terms_fa?": ["str"], "readings?": ["str"]}
+           "hypotheses": ["str"], "terms_en": ["str"], "terms_fa?": ["str"], "readings?": ["str"], "owner_facts?": ["str"]}
+SCOUT = {"pulls": [{"service": "str", "subject": "str", "detail?": "str", "why": "str"}]}
+CASE = {"possible": "bool", "outcome": "str", "unit": "str", "formula": "str", "threshold?": "float", "decides": "str",
+        "inputs": [{"name": "str", "value": "float", "low?": "float", "high?": "float", "from": "str", "why?": "str", "meaning": "str"}]}
 NEEDS = {"needs": [{"lens": "str", "title": "str", "question": "str", "serves": "str", "changes_if": "str",
                     "decisive": "bool", "value": "float", "uncertainty": "float"}], "covered": ["str"]}
 SELECT = {"needs": [{"from": ["str"], "lens": "str", "title": "str", "question": "str", "serves": "str", "changes_if": "str",
                      "decisive": "bool", "value": "float", "uncertainty": "float"}]}
 PLAN = {"expectation": "str", "current?": "bool", "routes": [{"level": "int", "signature": "str", "description": "str", "url?": "str"}],
         "queries": ["str"], "series?": [{"url": "str", "column?": "str", "name?": "str"}]}
-CHECKS = {"seats": [committee.SEAT],
+CHECKS = {"institution": "str", "rule": "str", "asks": ["str"], "seats": [committee.SEAT],
           "checks": [{"seat": "str", "lens": "str", "title": "str", "question": "str", "method": "str", "measure": "str", "inputs": "str", "decides": "str",
                       "decisive": "bool", "value": "float", "uncertainty": "float"}]}
 CALCS = {"calculations": [{"title": "str", "formula": "str", "unit": "str", "meaning": "str",
@@ -449,6 +452,9 @@ class Engine:
         self.known_blocked = started.get("known_blocked_hosts", [])
         self.lessons = started.get("lessons", [])
         self.b("analysis", run_id=self.run_id, kind="scout", title="Sharpened question", body=frame)
+        if frame.get("owner_facts"):              # what only the person has is asked for at once, not after the research failed
+            self.b("analysis", run_id=self.run_id, kind="owner_request", title="Facts only the owner has",
+                   body="\n".join(f"- {fact}" for fact in frame["owner_facts"][:5]) + f"\nDrop files in {self.inbox()}.")
         self.save_state(phase="opened", run_id=self.run_id, resolution=frame["resolution"])
         return started
 
@@ -523,16 +529,29 @@ class Engine:
             prompts.TEAM.format(house=committee.brief(self.frame["field"]))), CHECKS,
             f"Question: {self.question}\nResolution: {self.frame['resolution']}\nToday: {_now().date()}\nField: {self.frame['field']}"
             f"{self.measured_text()}")
-        self.b("analysis", run_id=self.run_id, kind="team", title="Team", body=committee.staff(reply["seats"], self.frame["field"]))
+        self.b("analysis", run_id=self.run_id, kind="team", title="Team", body=dict(
+            institution=reply["institution"][:300], rule=reply["rule"][:600], asks=[ask[:240] for ask in reply["asks"][:6]],
+            seats=committee.staff(reply["seats"], self.frame["field"])))
         return [dict(lens=c["lens"], title=c["title"], decisive=c["decisive"], value=c["value"], uncertainty=c["uncertainty"],
                      question=f"{c['question']} Method: {c['method']} Comes out: {c['measure']}. Inputs: {c['inputs']}"[:1500],
                      serves=self.frame["resolution"][:500], changes_if=c["decides"][:500]) for c in reply["checks"][:12]]
 
     def measure(self):
-        """Read and compute the field's data once; every later step gets the same figures."""
+        """Read and compute the case's data once; every later step gets the same figures. The field's desk first, then
+        what the model asks the open data services for this very question (scout.py)."""
         self.measured = self._safe(desks.measure, self.frame, self.question)
+        pulled = self._safe(self.pull)
+        if pulled:
+            self.measured = dict(sections=[*(self.measured or {}).get("sections", []), *pulled["sections"]],
+                                 missing=[*(self.measured or {}).get("missing", []), *pulled["missing"]])
         if self.measured:
             self.b("analysis", run_id=self.run_id, kind="scout", title="Measured data", body=self.measured)
+
+    def pull(self):
+        """What can be measured for this question in open data: the model names the pulls, code makes them."""
+        reply = self.model.ask("strong", prompts.SCOUT.format(catalogue=scout.catalogue(), most=scout.MAX_PULLS), SCOUT,
+                               f"Question: {self.question}\nResolution: {self.frame['resolution']}\nField: {self.frame['field']}{self.measured_text()}")
+        return scout.run(reply["pulls"], _now().date())
 
     def measured_text(self, sections=None):
         """The measured data, or only the named sections of it."""
@@ -546,7 +565,7 @@ class Engine:
         if not {"markets", "geopolitics"} & {self.frame["field"], self.frame.get("also")}:
             return
         events = self.model.ask("mid", (
-            prompts.EVENTS), EVENTS, self.board_text(90000))["events"][:15]
+            prompts.EVENTS), EVENTS, self.board_text(90000, public=True))["events"][:15]     # its result joins MEASURED DATA
         events = sorted((e for e in events if re.fullmatch(r"20\d\d-\d\d-\d\d", e["date"])), key=lambda e: e["date"])
         section = desks.event_section(events, self.frame, self.question, _now().date()) if events else None
         if section:
@@ -1319,6 +1338,59 @@ class Engine:
             self.note_error("integrate", exc)
             return None
 
+    def case_model(self):
+        """The case as one calculation: its result, its range, and the inputs on which the answer hangs (calc.study).
+        Returns text for the chair, the writer and the editor, "" when the case cannot be computed. It holds the owner's
+        own figures, so it never joins MEASURED DATA, which reaches steps that write web queries."""
+        saved = self.bodies("case_model").get("Case model")
+        if saved:
+            return saved["text"]
+        db = board.connect(self.path)
+        try:
+            rows = [dict(r) for r in db.execute("SELECT claim, rung, reliability, url, observed, origin, computed FROM evidence WHERE run=?", (self.run_id,))]
+        finally:
+            db.close()
+        rows = [r for r in _best_first(rows) if not r["computed"] and re.search(r"\d", web_mcp.normalize(r["claim"]))][:120]
+        rows += [dict(claim=line[:900], url=s["url"]) for s in (self.measured or {}).get("sections", []) for line in s["text"].splitlines()
+                 if re.search(r"\d", line)][:60]
+        context = (f"Question: {self.question}\nResolution: {self.frame['resolution']}\nFacts only the person has, not given: "
+                   f"{json.dumps(self.frame.get('owner_facts') or [], ensure_ascii=False)}\nROWS:\n"
+                   + "\n".join(f"row {i}: {r['claim'][:500]}" for i, r in enumerate(rows, 1)))
+        again = ""
+        for _ in range(2):                         # the calculator refuses what it cannot verify; one correction is allowed
+            request = self.model.ask("strong", prompts.CASE_MODEL.format(help=calc.HELP, again=again), CASE, context)
+            if not request["possible"]:
+                return ""
+            try:
+                result = calc.study(request, rows, self.question)
+                break
+            except ValueError as exc:
+                again = f"\n\nThe calculator refused a first draft: {exc}. Correct exactly that."
+        else:
+            self.note_error("case model", ValueError(again.strip()))
+            return ""
+        show = lambda x: f"{x:,.0f}" if abs(x) >= 1000 else f"{x:.4g}"
+
+        def origin(item):
+            row = re.fullmatch(r"row\s*(\d+)", str(item["from"]).strip().casefold())
+            return (rows[int(row.group(1)) - 1].get("url") or "evidence") if row else item["from"]
+        unit, meaning = request["unit"][:40], {i["name"]: i["meaning"][:200] for i in request["inputs"]}
+        lines = [f"CASE MODEL, computed by the council's code: {request['outcome'][:300]} = {show(result['value'])} {unit}"
+                 + (f", from {show(result['low'])} to {show(result['high'])} over the ranges of what is assumed" if result["assumed"] else "") + ".",
+                 f"Formula: {request['formula']}. Inputs: " + "; ".join(
+                     f"{i['name']} = {show(float(i['value']))} ({origin(i)}; {i['meaning'][:120]})" for i in request["inputs"]) + ".",
+                 request["decides"][:500] + (f" The answer changes at {show(result['threshold'])} {unit}." if result["threshold"] is not None else "")]
+        for s in result["swings"][:6]:
+            flips = ("" if result["threshold"] is None else f"; the answer changes when it passes {show(s['flips_at'])}" if s["flips_at"] is not None
+                     else "; inside this range the answer does not change")
+            lines.append(f"- {s['name']} ({meaning.get(s['name'], '')}): from {show(s['low'])} to {show(s['high'])} the result runs from "
+                         f"{show(s['at_low'])} to {show(s['at_high'])}{flips}.")
+        if result["assumed"]:
+            lines.append("Assumed, not found in any source: " + "; ".join(result["assumed"]) + ".")
+        text = "\n".join(lines) + "\n"
+        self.b("analysis", run_id=self.run_id, kind="case_model", title="Case model", body=dict(request=request, result=result, text=text))
+        return text
+
     def probe(self, lens, title, question, queries, owner, expectation, titles=None):
         """A question that comes up late (from the red team, from a dispute in the meeting), searched at once.
         Returns (need, rows); (None, []) when the board has no room for it or already holds it."""
@@ -1441,14 +1513,15 @@ class Engine:
         return result
 
     # 7. answer
-    def board_text(self, limit=380000, only=None, sections=None):
+    def board_text(self, limit=380000, only=None, sections=None, public=False):
         """The board for one step: every answer in full, then as many evidence rows per need as fit. `only` and `sections`
-        cut it down to one seat's needs and measured data, without the cross-need analyses."""
+        cut it down to one seat's needs and measured data, without the cross-need analyses. `public` leaves out the
+        owner's own files and those analyses, for a step whose output can end up in a web query."""
         db = board.connect(self.path)
         try:
             needs = db.execute("SELECT * FROM needs WHERE run=? AND kind!='lens' AND status!='dropped' ORDER BY decisive DESC, created",
                                (self.run_id,)).fetchall()
-            needs = [n for n in needs if only is None or n["id"] in only]
+            needs = [n for n in needs if (only is None or n["id"] in only) and not (public and _private(n))]
             verdicts, evidence = {}, {}
             for v in db.execute("SELECT need, owner, verdict, answer, confidence FROM verdicts WHERE run=? ORDER BY id", (self.run_id,)):
                 verdicts.setdefault(v["need"], {})[v["owner"]] = v
@@ -1466,7 +1539,7 @@ class Engine:
                     text += f"\nSecond view ({v['confidence']}): {v['answer'][:1500]}"
             blocks.append((text, [f"- [{e['rung']}{e['reliability']}, {e['observed'] or 'undated'}, {e['origin'][:60]}] {e['claim'][:260]} {e['url'] or ''}"
                                   for e in _best_first(evidence.get(need["id"], []))]))
-        tail = "" if only is not None else "".join(f"\n### {a['kind']}: {a['title']}\n{a['body'][:4000]}" for a in analyses)
+        tail = "" if only is not None or public else "".join(f"\n### {a['kind']}: {a['title']}\n{a['body'][:4000]}" for a in analyses)
         fixed = sum(len(text) for text, _ in blocks) + len(tail)
         share = max(0, limit - fixed) // max(1, len(blocks))
         out = []
@@ -1480,7 +1553,7 @@ class Engine:
             out.append("\n".join([text, *kept]))
         return (self.measured_text(sections) + "".join(out) + tail)[:limit]
 
-    def write_answer(self, forecast, integration, red, meeting=""):
+    def write_answer(self, forecast, integration, red, meeting="", case=""):
         language = "Persian" if self.language == "fa" else "English"
         state = self.b("status", run_id=self.run_id)
         topics = "; ".join(topic["title"] for topic, _ in self.core_topics())
@@ -1499,6 +1572,14 @@ class Engine:
             " Then a table of the SEPARATE VIEWS: angle, its figure or direction, its best dated evidence with its link, what would prove it wrong and by when. "
             "Below it, the strongest view that lost, argued fairly, and why it lost; and any objection that changed a figure. When the separate views and the headline "
             "probability are 15 points or more apart, say so and explain it.")
+        facts = self.frame.get("owner_facts") or []
+        if facts:
+            stand += (" Then name the facts that only the reader has and that would change the answer (OWNER FACTS), each with the value at which "
+                      "it changes the answer where the CASE MODEL gives one, and ask the reader for them.")
+        if case:
+            views += (" Then the CASE MODEL as a calculation of this report: the formula in words, its inputs with their sources, the result with its "
+                      "range, and for the two or three inputs on which it hangs most, the value at which the answer changes. Name assumed inputs as "
+                      "assumptions, with their ranges.")
         decision = "" if self.frame.get("is_forecast") else (
             " Then compare the options side by side: at least four, with doing nothing and one the person did not mention, each with "
             "money, time, main risk and how to turn back, with the arithmetic worked on the person's own figures. Show how each "
@@ -1507,13 +1588,13 @@ class Engine:
             text = self.model.ask("strong", (
                 prompts.ANSWER.format(language=language, style=prompts.PERSIAN if self.language == "fa" else "", today=_now().date(), question=self.question, resolution=self.frame["resolution"], number=number, stand=stand, views=views, decision=decision, topics=topics)), ANSWER,
                 f"FORECAST: {json.dumps(forecast, ensure_ascii=False)}\nINTEGRATION: {json.dumps(integration, ensure_ascii=False)}\n"
-                f"{meeting}RED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\nBLOCKED SOURCES: {state['blocked_hosts'][:20]}\n"
+                f"OWNER FACTS, not given: {json.dumps(facts, ensure_ascii=False)}\n{case}{meeting}RED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\nBLOCKED SOURCES: {state['blocked_hosts'][:20]}\n"
                 f"RESEARCH:\n{self.board_text()}")["text"]
         except EngineError as exc:
             self.note_error("answer", exc)
             text = (f"{forecast['event']}: {forecast['probability']:.0%}\n\n" if forecast else "") + self.digest(40000)
             return self.check_answer(text, forecast)
-        return self.check_answer(self.edit_answer(text, self._safe(self.trade_odds, text) or "", meeting), forecast)
+        return self.check_answer(self.edit_answer(text, self._safe(self.trade_odds, text) or "", case + meeting), forecast)
 
     ODDS = ("COMPUTED TRADE ODDS, from resampled past price moves without a trend. These are arithmetic: where the answer gives another chance "
             "of a fill, of reaching the target before the stop, or another mean result, put these in and name the method in plain words. The "
@@ -1715,14 +1796,16 @@ class Engine:
         self.save_state(phase="concluding")
         hypotheses = self.hypotheses_matrix()
         scorecard = self.scorecard()
-        seats = self.bodies("team").get("Team") or committee.staff([], self.frame["field"])
+        case = self._safe(self.case_model) or ""
+        team = self.bodies("team").get("Team")
+        seats = (team.get("seats") if isinstance(team, dict) else team) or committee.staff([], self.frame["field"])
         room = self._safe(committee.meet, self, seats)
         red = self.red_team(committee.summary(room)[:6000] if room else self.answer_draft()[:3000])
         forecast = self.forecast(red)                # its estimators do not see the seats' figures: two independent numbers
         integration = self.integrate(scorecard, hypotheses, forecast)
-        decision = self._safe(committee.decide, self, room, forecast, integration, red) if room else None
+        decision = self._safe(committee.decide, self, room, forecast, integration, red, case) if room else None
         self.tidy()                                  # the red team may have added a need and a lens
-        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision))
+        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision), case)
         self.b("snapshot", run_id=self.run_id, answer=answer[:40000])
         (self.state_dir / f"{self.run_id}.answer.md").write_text(answer, encoding="utf-8")
         lessons = self.lessons_learned()

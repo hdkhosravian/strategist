@@ -200,6 +200,45 @@ class FallbackTests(unittest.TestCase):
         db.close()
         self.assertEqual((last["outcome"], last["signature"]), ("silent", "render:x.example.com"))
 
+    def test_a_page_that_timed_out_is_asked_for_once_more(self):
+        tool, calls = web_mcp.TOOLS["read_page"][0], []
+        page = "Managed money net long 107,000 contracts in gold futures. " * 10
+
+        def slow_then_fine(url):
+            calls.append(url)
+            if len(calls) == 1:
+                raise web_mcp.FetchFailure("The page could not be fetched: The handshake operation timed out", "transient")
+            return url, 200, page
+        with mock.patch.object(web_mcp, "fetch", side_effect=slow_then_fine), mock.patch.object(web_mcp, "render_html") as render:
+            out = tool(dict(url="https://slow.example.com/p", run_id=self.run, need_id=self.need, level=1))
+        self.assertEqual((out["outcome"], out["route_used"], len(calls)), ("success", "second try", 2))
+        render.assert_not_called()
+
+    def test_a_page_that_refuses_the_program_is_loaded_in_the_browser_and_a_dead_line_is_not(self):
+        tool = web_mcp.TOOLS["read_page"][0]
+        rendered = "EASA conflict zone bulletin for Iranian airspace, valid until 31 January 2027. " * 8
+        refuse = web_mcp.FetchFailure("The page answered HTTP 403", "blocked")
+        with mock.patch.object(web_mcp, "fetch_raw", side_effect=refuse), mock.patch.object(web_mcp, "wayback_url", return_value=None), \
+                mock.patch.object(web_mcp, "chrome", return_value="/bin/chrome"), \
+                mock.patch.object(web_mcp, "render_html", return_value=("https://www.easa.example.org/b", 200, rendered)):
+            out = tool(dict(url="https://www.easa.example.org/b", run_id=self.run, need_id=self.need, level=1))
+        self.assertIn("system browser", out["route_used"])
+        self.assertEqual(out["first_attempt"], "The page answered HTTP 403")
+        dead = web_mcp.FetchFailure("The page could not be fetched: The handshake operation timed out", "transient")
+        for failure in (dead, web_mcp.FetchFailure("The page answered HTTP 429", "transient"), web_mcp.FetchFailure("The page answered HTTP 401", "blocked")):
+            with mock.patch.object(web_mcp, "fetch_raw", side_effect=failure), mock.patch.object(web_mcp, "wayback_url", return_value=None), \
+                    mock.patch.object(web_mcp, "chrome", return_value="/bin/chrome"), mock.patch.object(web_mcp, "render_html") as render:
+                out = tool(dict(url="https://dead.example.net/p", run_id=self.run, need_id=self.need, level=2))
+            render.assert_not_called()                 # the browser has the same line, and a rate limit or a login is respected
+            self.assertFalse(out.get("fetched", True))
+
+    def test_an_archive_that_cannot_be_reached_is_not_asked_again_for_a_while(self):
+        with mock.patch.object(web_mcp, "fetch_raw", side_effect=web_mcp.FetchFailure("timed out", "transient")) as raw, \
+                mock.patch.object(web_mcp, "_archive_down", [0.0]):
+            self.assertIsNone(web_mcp.wayback_url("https://a.example.org/x"))
+            self.assertIsNone(web_mcp.wayback_url("https://a.example.org/y"))
+        self.assertEqual(raw.call_count, 1)
+
     @mock.patch.object(web_mcp, "claude_search", new=lambda query: [])
     def test_search_parsing_refusal_and_registry(self):
         from unittest import mock

@@ -45,6 +45,12 @@ def house(field):
     return HOUSES.get(field) or HOUSES["general"]
 
 
+def house_for(eng):
+    """The institution of this run: the one that the team step named for this very case, else the house of the field."""
+    team, standard = eng.bodies("team").get("Team"), house(eng.frame["field"])
+    return dict(standard, **{k: team[k] for k in ("institution", "rule", "asks") if isinstance(team, dict) and team.get(k)})
+
+
 def brief(field):
     """The house's rule and its seats, for the step that staffs the team."""
     h = house(field)
@@ -145,7 +151,7 @@ def meet(eng, seats):
            for seat, keys in shares.items()}
     tiers = {s["seat"]: ("strong", "mid")[i % 2] for i, s in enumerate(seats)}      # two models: their errors differ
     papers, objections, finals = eng.bodies("position"), eng.bodies("objection"), eng.bodies("final_position")
-    rule = house(eng.frame["field"])["rule"]
+    rule = house_for(eng)["rule"]
 
     def write(seat):
         name = seat["seat"]
@@ -201,11 +207,11 @@ def summary(room):
     return "\n".join(f"- {seat}: {room['finals'].get(seat, paper)['position']}" for seat, paper in room["papers"].items())
 
 
-def decide(eng, room, forecast, integration, red):
+def decide(eng, room, forecast, integration, red, case=""):
     """Step 6: the chair."""
-    h = house(eng.frame["field"])
+    h = house_for(eng)
     decision = eng.model.ask("strong", prompts.DECISION.format(institution=h["institution"], rule=h["rule"], asks=" ".join(h["asks"])), DECISION,
-                             _context(eng) + f"VOTE, counted: {json.dumps(room['vote'], ensure_ascii=False)}\nFORECAST: {json.dumps(forecast, ensure_ascii=False)}\n"
+                             _context(eng) + f"{case}VOTE, counted: {json.dumps(room['vote'], ensure_ascii=False)}\nFORECAST: {json.dumps(forecast, ensure_ascii=False)}\n"
                              f"PAPERS: {json.dumps(room['papers'], ensure_ascii=False)}\nOBJECTIONS: {json.dumps(room['objections'], ensure_ascii=False)}\n"
                              f"ANSWERS: {json.dumps(room['finals'], ensure_ascii=False)}\nRED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\n"
                              f"INTEGRATION: {json.dumps(integration, ensure_ascii=False)[:12000]}")

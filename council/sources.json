@@ -1,12 +1,21 @@
 {
-  "note": "Primary and official sources with free endpoints. status: tested = fetched from the owner's machine on 2026-12-20; refuses_fetcher = answered 403 to the council fetcher (use the archived copy or feed); unreliable = answered on 2026-12-20 but timed out on 2026-12-22, so plan an alternative; untested = not yet checked. {q} is a URL-encoded query.",
+  "note": "Primary and official sources with free endpoints. status: tested = fetched from the owner's machine on 2026-12-20 (the general entries from Stack Exchange on, on 2026-12-22); refuses_fetcher = answered 403 to the council fetcher (use the archived copy or feed); unreliable = answered on 2026-12-20 but timed out on 2026-12-22, so plan an alternative; untested = not yet checked. {q} is a URL-encoded query.",
   "fields": {
     "general": [
       {"name": "Wayback Machine availability", "url": "https://archive.org/wayback/available?url={q}", "kind": "api", "covers": "archived copy of any blocked page", "status": "tested"},
       {"name": "Crossref works search", "url": "https://api.crossref.org/works?query={q}&rows=10", "kind": "api", "covers": "academic papers metadata", "status": "tested"},
       {"name": "UN News Middle East feed", "url": "https://news.un.org/feed/subscribe/en/news/region/middle-east/feed/rss.xml", "kind": "feed", "covers": "UN statements and Security Council", "status": "tested"},
       {"name": "Federal Register documents", "url": "https://www.federalregister.gov/api/v1/documents.json?per_page=20&conditions[term]={q}", "kind": "api", "covers": "US executive orders, sanctions rules, regulations", "status": "tested"},
-      {"name": "World Bank indicators", "url": "https://api.worldbank.org/v2/country/{country}/indicator/{indicator}?format=json&per_page=60", "kind": "api", "covers": "GDP inflation unemployment trade by country", "status": "tested"}
+      {"name": "World Bank indicators", "url": "https://api.worldbank.org/v2/country/{country}/indicator/{indicator}?format=json&per_page=60", "kind": "api", "covers": "GDP inflation unemployment trade by country", "status": "tested"},
+      {"name": "Stack Exchange question search", "url": "https://api.stackexchange.com/2.3/search?order=desc&sort=votes&intitle={q}&site=stackoverflow&pagesize=10", "kind": "api", "covers": "practitioner questions and accepted answers on software, with votes and dates", "status": "tested"},
+      {"name": "Hacker News search", "url": "https://hn.algolia.com/api/v1/search?query={q}&hitsPerPage=10", "kind": "api", "covers": "practitioner discussion of technology, products and startups, with dates and points", "status": "tested"},
+      {"name": "GitHub repository search", "url": "https://api.github.com/search/repositories?q={q}&per_page=10", "kind": "api", "covers": "software projects by stars, last push and licence", "status": "tested"},
+      {"name": "arXiv search", "url": "https://export.arxiv.org/api/query?search_query=all:{q}&max_results=10", "kind": "api", "covers": "preprints in physics, computing, statistics, economics", "status": "tested"},
+      {"name": "DBLP publications", "url": "https://dblp.org/search/publ/api?q={q}&format=json&h=10", "kind": "api", "covers": "computer science papers by venue and year", "status": "tested"},
+      {"name": "Eurostat statistics", "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/{dataset}?format=JSON&lastTimePeriod=5", "kind": "api", "covers": "official European statistics by dataset code: prices, labour, trade, population", "status": "tested"},
+      {"name": "ILOSTAT indicators", "url": "https://rplumber.ilo.org/data/indicator/?id={indicator}&ref_area={country}&format=.csv", "kind": "series", "covers": "labour statistics by country: unemployment, wages, employment", "status": "tested"},
+      {"name": "Open Library search", "url": "https://openlibrary.org/search.json?q={q}&limit=10", "kind": "api", "covers": "books by title, author and year", "status": "tested"},
+      {"name": "OpenStreetMap place search", "url": "https://nominatim.openstreetmap.org/search?q={q}&format=json&limit=3", "kind": "api", "covers": "coordinates and type of a place", "status": "tested"}
     ],
     "markets": [
       {"name": "Yahoo Finance chart JSON", "url": "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=2y&interval=1d", "kind": "series", "covers": "price history futures (GC=F gold, SI=F silver, CL=F oil, DX-Y.NYB dollar index, ^VIX), daily OHLC and volume", "status": "unreliable"},

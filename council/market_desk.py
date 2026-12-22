@@ -66,10 +66,10 @@ def _float(cell):
     return web_mcp._number(str(cell).replace(",", ""))
 
 
-def fund_history(ticker, years=10, today=None):
-    """Daily (date, open, high, low, close, volume), oldest first. Closes are not adjusted for dividends."""
+def fund_history(ticker, years=10, today=None, asset="etf"):
+    """Daily (date, open, high, low, close, volume), oldest first. Closes are not adjusted for dividends. asset: etf or stocks."""
     today = today or date.today()
-    url = NASDAQ.format(ticker, "historical") + f"limit=4000&fromdate={today - timedelta(days=round(years * 365.25))}&todate={today}"
+    url = NASDAQ.format(ticker, "historical").replace("assetclass=etf", f"assetclass={asset}") + f"limit=4000&fromdate={today - timedelta(days=round(years * 365.25))}&todate={today}"
     rows = json.loads(_get(url))["data"]["tradesTable"]["rows"]
     bars = []
     for r in rows:

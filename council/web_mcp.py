@@ -26,6 +26,7 @@ import socket
 import socketserver
 import statistics
 import threading
+import time
 import unicodedata
 from urllib.parse import quote, unquote, urljoin, urlsplit, parse_qs
 import urllib.error
@@ -379,14 +380,21 @@ def render_html(url):
     return url, 200, dom
 
 
+_archive_down = [0.0]          # until when the archive is not asked again: from some networks it cannot be reached at all
+BROWSER_HELPS = re.compile(r"HTTP (403|406)\b|Too many redirects")     # refusals that a normal browser load often does not get
+
+
 def wayback_url(url):
     """Closest archived copy of a page, or None."""
-    if "web.archive.org" in url or "archive.org/wayback" in url:
+    if "web.archive.org" in url or "archive.org/wayback" in url or time.time() < _archive_down[0]:
         return None
     try:
         _, _, _, body, _ = fetch_raw("https://archive.org/wayback/available?url=" + quote(url, safe=""))
         closest = json.loads(body.decode("utf-8", errors="replace")).get("archived_snapshots", {}).get("closest") or {}
-    except (ValueError, FetchFailure, AttributeError):
+    except FetchFailure:
+        _archive_down[0] = time.time() + 600          # every lookup would cost a full timeout
+        return None
+    except (ValueError, AttributeError):
         return None
     if not closest.get("available") or not closest.get("url"):
         return None
@@ -396,8 +404,10 @@ def wayback_url(url):
 
 def tracked(tool, name):
     """Wrap a fetch tool. With run_id, need_id and level the board is asked first and every outcome is logged.
-    A blocked page is retried once from its archived copy, and a script-only page once through the system browser,
-    each as its own logged level-1 route; a captcha or login wall there counts as a block and the ladder moves on."""
+    A page that timed out is asked for once more. A blocked page is read from its archived copy. A script-only page, and
+    one that refused the program outright (HTTP 403 or 406, a redirect loop), is loaded once in the system browser as any
+    reader would load it: headless, empty profile, no disguise. Each is its own logged route. A captcha, bot or login wall
+    in the browser counts as a block and the ladder moves on to another source; nothing here tries to get past one."""
     def call(plain, rendered=False):
         token = _RENDER.set(rendered)
         try:
@@ -441,6 +451,13 @@ def tracked(tool, name):
         outcome, result = attempt(url, _host(url) or url)
         if outcome is None:
             return result
+        if outcome == "transient":                  # a slow handshake or a busy server often answers the second time
+            again, second = attempt(url, _host(url) or url)
+            if again in ("success", "partial"):
+                second.update(route_used="second try", first_attempt=result.get("error"))
+                return second
+            if again is not None:
+                outcome, result = again, second
         if outcome == "blocked" and name in ARCHIVABLE:
             archived = wayback_url(url)
             if archived:
@@ -449,10 +466,11 @@ def tracked(tool, name):
                     second.update(route_used="archived copy", original_url=url, first_attempt=result.get("error") or
                                   result.get("outcome_reason"))
                     return second
-        if outcome == "silent" and name in RENDERABLE and chrome():
+        refused = outcome in ("blocked", "transient") and BROWSER_HELPS.search(result.get("error") or "")
+        if (outcome == "silent" or refused) and name in RENDERABLE and chrome():
             again, second = attempt(url, "render:" + (_host(url) or url), rendered=True)
             if again in ("success", "partial"):
-                second.update(route_used="system browser (headless, empty profile)", first_attempt=result.get("outcome_reason"))
+                second.update(route_used="system browser (headless, empty profile)", first_attempt=result.get("outcome_reason") or result.get("error"))
                 return second
         return result
     return run

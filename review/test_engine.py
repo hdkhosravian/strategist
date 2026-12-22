@@ -98,7 +98,8 @@ class FakeModel:
         if schema is engine.ANSWER:
             return dict(text="Answer: 30%. [Report](https://data.example.org/report) and [rumour](https://made-up.example.org/x).")
         if schema is engine.CHECKS:
-            return dict(seats=[dict(seat="Capability", owns="o", method="count tankers", reads="trackers", number="aircraft", misses="intent")],
+            return dict(institution="A crisis desk", rule="Acts weigh more than words.", asks=["Are the means in place?"],
+                        seats=[dict(seat="Capability", owns="o", method="count tankers", reads="trackers", number="aircraft", misses="intent")],
                         checks=[dict(seat="Capability", lens="Actors", title="Tankers at one named base", question="How many tankers?", method="count", measure="aircraft",
                                      inputs="tracker", decides="more than 20", decisive=True, value=0.9, uncertainty=0.8)])
         if schema is engine.committee.ASSIGN:
@@ -115,6 +116,10 @@ class FakeModel:
                         dissent=dict(seat="Precedents", argument="a", why_not="w"), reverses=[dict(sign="s", threshold="t", by="2027-01-10")])
         if schema is engine.CALCS:
             return dict(calculations=[])
+        if schema is engine.SCOUT:
+            return dict(pulls=[])
+        if schema is engine.CASE:
+            return dict(possible=False, outcome="no figure decides this", unit="none", formula="none", decides="none", inputs=[])
         if schema is engine.EVENTS:
             return dict(events=[dict(date="2026-12-01", event="a strike"), dict(date="early December", event="no exact day")])
         if schema is engine.TRADES:
@@ -768,6 +773,64 @@ class CaseDepthTests(EngineCase):
         eng = self.start(field="geopolitics")
         engine.committee.meet(eng, engine.committee.staff([], "geopolitics"))
         self.assertNotIn("revised view", eng.board_text())
+
+    def test_the_case_is_computed_and_shows_where_the_answer_changes(self):
+        eng = self.start()
+        eng.frame["owner_facts"] = ["What does the landlord offer for leaving?"]
+        need = self.need()
+        board.handle("evidence", dict(run_id=eng.run_id, need_id=need["id"], claim="A comparable shop costs 80,000,000 a month", url="https://a.example.org/x",
+                                      origin="Agents", reliability="B", credibility="2", rung=2, opened=True, by="analyst-a"))
+        inputs = [dict(name="rent", value=45e6, meaning="present rent", **{"from": "question"}),
+                  dict(name="new", value=80e6, meaning="rent of a comparable shop", **{"from": "row 1"}),
+                  dict(name="months", value=6.0, low=3.0, high=6.0, why="months left", meaning="months until the lease ends", **{"from": "assumption"}),
+                  dict(name="offer", value=300e6, low=0.0, high=600e6, why="no sum named", meaning="what the landlord pays", **{"from": "assumption"})]
+        good = dict(possible=True, outcome="net cost of leaving early", unit="toman", formula="(new - rent) * months - offer", threshold=0.0,
+                    decides="Above zero leaving costs money.", inputs=inputs)
+        bad = dict(good, formula="(new - rent) * 6 - offer")
+        with mock.patch.object(eng.model, "ask", side_effect=[bad, good]) as ask:
+            text = eng.case_model()
+        self.assertIn("stands in the formula without a source", ask.call_args_list[1].args[1])     # the refusal reaches the second try
+        self.assertIn("net cost of leaving early = -90,000,000 toman, from -495,000,000 to 210,000,000", text)
+        self.assertIn("offer (what the landlord pays): from 0 to 600,000,000 the result runs from 210,000,000 to -390,000,000; the answer changes when it passes 210,000,000", text)
+        self.assertIn("https://a.example.org/x", text)
+        self.assertEqual(eng.case_model(), text)                                 # a resumed run does not ask again
+        self.assertNotIn("CASE MODEL", eng.measured_text())                      # the owner's figures stay out of what feeds web queries
+        with mock.patch.object(eng.model, "ask", side_effect=[dict(text="answer 30%"), dict(edits=[])]) as ask:
+            eng.write_answer(None, None, None, "", text)
+        self.assertIn("the value at which the answer changes", ask.call_args_list[0].args[1])
+        self.assertIn("OWNER FACTS, not given: [\"What does the landlord offer for leaving?\"]", ask.call_args_list[0].args[3])
+
+    def test_the_institution_named_for_the_case_chairs_the_meeting(self):
+        eng = self.start(field="geopolitics")
+        eng.specialist_checks()
+        house = engine.committee.house_for(eng)
+        self.assertEqual((house["institution"], house["asks"]), ("A crisis desk", ["Are the means in place?"]))
+        self.assertTrue(house["seats"])                                           # the field's own seats stay as the fallback
+        room = engine.committee.meet(eng, engine.committee.staff([], "geopolitics"))
+        with mock.patch.object(eng.model, "ask", wraps=eng.model.ask) as ask:
+            engine.committee.decide(eng, room, None, None, None, "CASE MODEL, computed\n")
+        self.assertIn("You chair the decision meeting of A crisis desk", ask.call_args.args[1])
+        self.assertIn("CASE MODEL, computed", ask.call_args.args[3])
+
+    def test_open_data_is_pulled_for_the_question_and_joins_the_measured_data(self):
+        eng = self.start()
+        section = dict(topic="Inflation, Iran", url="https://api.worldbank.org/x", observed="2025-12-31", text="2025: 42.17")
+        asked = dict(pulls=[dict(service="world_bank", subject="IRN", detail="FP.CPI.TOTL.ZG", why="rent rises with prices")])
+        with mock.patch.object(eng.model, "ask", return_value=asked), mock.patch.object(engine.scout, "run", return_value=dict(sections=[section], missing=["x: no answer"])) as run:
+            eng.measure()
+        self.assertEqual(run.call_args.args[0], asked["pulls"])
+        self.assertIn("2025: 42.17", eng.measured_text())
+        self.assertEqual(eng.measured["missing"], ["x: no answer"])
+
+    def test_the_event_study_does_not_read_a_file_of_the_owner(self):
+        eng = self.start(field="geopolitics")
+        (eng.inbox() / "private-lease.txt").write_text(PAGE, encoding="utf-8")
+        eng.read_inbox()
+        with mock.patch.object(eng, "board_text", wraps=eng.board_text) as text:
+            eng.event_study()
+        self.assertTrue(text.call_args.kwargs["public"])
+        self.assertNotIn("Owner material", eng.board_text(public=True))
+        self.assertIn("Owner material", eng.board_text())
 
     def test_the_material_comes_first_and_cannot_close_its_own_tag(self):
         model, seen = engine.Model(url="http://127.0.0.1:1/none"), []

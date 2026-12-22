@@ -6,7 +6,7 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 
-from council import calc, committee, desks, market_desk, web_mcp
+from council import calc, committee, desks, market_desk, scout, web_mcp
 
 
 def bars(n=600, drift=0.0, seed=5, volume=1000.0):
@@ -50,6 +50,19 @@ class CalcTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "without a source"):
                 self.run_it(formula, rent)
         self.assertEqual(self.run_it("rent * 12 / 100", rent)["value"], 5.4e6)
+
+    def test_the_study_shows_what_the_result_hangs_on_and_where_it_flips(self):
+        rows = [dict(claim="Rent is 45,000,000 toman a month"), dict(claim="A comparable shop costs 80,000,000 toman a month")]
+        request = dict(formula="(new - rent) * months - offer", threshold=0, inputs=[
+            dict(name="rent", value=45e6, **{"from": "row 1"}), dict(name="new", value=80e6, **{"from": "row 2"}),
+            dict(name="months", value=6, low=3, high=6, **{"from": "assumption"}), dict(name="offer", value=300e6, low=0, high=600e6, **{"from": "assumption"})])
+        out = calc.study(request, rows, "q")
+        self.assertEqual((out["value"], out["low"], out["high"]), (-90e6, -495e6, 210e6))
+        self.assertEqual([s["name"] for s in out["swings"]], ["offer", "months"])           # the widest swing first
+        self.assertAlmostEqual(out["swings"][0]["flips_at"], 210e6, delta=1)
+        self.assertIsNone(out["swings"][1]["flips_at"])                                     # months alone never bring it to zero
+        self.assertIsNone(calc.study(dict(request, threshold=None), rows, "q")["swings"][0]["flips_at"])
+        self.assertEqual(calc.compute(request, rows, "q"), {k: out[k] for k in ("value", "low", "high", "used", "assumed")})
 
     def test_rates_and_shares(self):
         self.assertAlmostEqual(calc.FUNCTIONS["chance_in_window"](5, 500, 100), 1 - math.exp(-1))
@@ -167,6 +180,38 @@ class DeskTests(unittest.TestCase):
             text = desks.shipping("Strait of Hormuz")["text"]
         self.assertIn("last 7 days 4 a day", text)
         self.assertIn("a year earlier: 60 a day, 30 tankers", text)
+
+
+class ScoutTests(unittest.TestCase):
+    def test_a_pull_that_does_not_fit_its_service_is_never_made(self):
+        bad = [dict(service="world_bank", subject="iran", detail="x"), dict(service="fetch", subject="http://127.0.0.1"), dict(service="github", subject="../../etc/passwd"),
+               dict(service="stock", subject="AAPL; rm"), dict(service="fx", subject="USD"), dict(service="drug_label", subject="metformin", detail="extra")]
+        with mock.patch.object(scout, "_json") as read:
+            out = scout.run(bad)
+        read.assert_not_called()
+        self.assertEqual((out["sections"], len(out["missing"])), ([], 6))
+        self.assertIsNone(scout.run([]))
+        self.assertEqual(len(scout.catalogue().splitlines()), len(scout.SERVICES))
+
+    def test_a_yearly_figure_is_set_beside_its_own_past(self):
+        rows = [dict(date=str(year), value=value, indicator=dict(value="Inflation"), country=dict(value="Iran")) for year, value in
+                ((2025, 42.0), (2024, 32.0), (2020, 30.0), (2015, 12.0), (1995, 50.0), (2026, None))]
+        with mock.patch.object(scout, "_json", return_value=[{}, rows]) as read:
+            out = scout.run([dict(service="world_bank", subject="IRN", detail="FP.CPI.TOTL.ZG")], date(2026, 12, 22))
+        self.assertIn("/country/IRN/indicator/FP.CPI.TOTL.ZG", read.call_args.args[0])
+        text = out["sections"][0]["text"]
+        self.assertIn("2025: 42; earlier 2024: 32; 2020: 30; 2015: 12. Highest since 1995: 50 (1995)", text)
+        self.assertEqual(out["sections"][0]["observed"], "2025-12-31")
+
+    def test_a_service_that_does_not_answer_costs_only_its_own_pull(self):
+        def read(url):
+            if "github" in url:
+                raise web_mcp.FetchFailure("down", "transient")
+            return dict(data=dict(last_day=1, last_week=7, last_month=30))
+        with mock.patch.object(market_desk, "_get", side_effect=lambda url: (_ for _ in ()).throw(web_mcp.FetchFailure("down", "transient"))), \
+                mock.patch.object(scout, "_json", side_effect=read):
+            out = scout.run([dict(service="github", subject="a/b"), dict(service="pypi", subject="requests")], date(2026, 12, 22))
+        self.assertEqual(([s["topic"] for s in out["sections"]], out["missing"]), (["PyPI package requests"], ["github a/b: no answer"]))
 
 
 class CommitteeRules(unittest.TestCase):

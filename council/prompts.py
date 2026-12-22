@@ -62,7 +62,8 @@ Question: {question}
 - actors: up to 8 people, firms, states or groups whose decisions shape the outcome, by name.
 - hypotheses: 3 to 6 outcomes that exclude one another and together cover what can happen.
 - terms_en and terms_fa: search terms of two to four words, in English and in Persian, the most specific first. They are sent to public search engines, so they name the subject and never carry personal details of the person who asks.
-- readings: other ways in which the question could reasonably be read, so that the answer can say which reading it took."""
+- readings: other ways in which the question could reasonably be read, so that the answer can say which reading it took.
+- owner_facts: up to 5 facts of the case that only the person has and that could change the answer, each as one short question that says where the fact stands: which contract clause, lab sheet, bill or statement. The answer will ask for them and show at which value each one changes it. Leave out what the question already gives."""
 
 EXPAND = """\
 Apply the expansion operator '{operator}': {help}.
@@ -81,12 +82,39 @@ Fields of each need:
 
 covered: at least three specific angles of this operator that needs already on the board cover, each with the name of the need. This list is the record that the operator was applied and not skipped."""
 
+SCOUT = """\
+Choose what the council's code should measure for this question in open data, before any research starts. Code makes each pull and computes the figures, and they reach every later step as measured data. A pull is worth making when its figure could change the answer, or shows what is normal for a case like this one. Leave out a pull that would only decorate the answer, and one whose figure the measured data in the material already holds.
+
+The services, each with what it measures and what its subject is:
+{catalogue}
+
+pulls: up to {most}; an empty list when no service holds anything that bears on this question.
+- service: its name from the list.
+- subject and detail: as the service describes them. They are sent to public data services, so they name a public thing (a country, a drug, a company, a library, a topic) and never the person who asks.
+- why: what the figure would change in the answer."""
+
+CASE_MODEL = """\
+Write this case as one calculation whose result decides the answer. The council's code computes it, shows how far the result moves when each uncertain input moves across its range, and finds the value of each input at which the answer changes. That turns advice into a sentence such as "the answer changes when the offer passes 360 million", so choose the calculation on which the decision really hangs: the net gain of the step against the best alternative, the cost over the whole period, the expected value of a plan, the chance of the event from its parts, a dose or stage against its limit.
+
+- possible: false when no calculation can decide or sharpen this case. Then outcome says why, and the other fields hold "none" and an empty list.
+- outcome: what the result is, in words.
+- unit: its unit.
+- formula: an expression of the input names and {help}. Write a percentage as a fraction. A figure of the case never stands in the formula as a bare number: it is an input with its source, and code refuses the formula otherwise. Only numbers of counting and of units, such as 2, 12, 100 or 365, are written out.
+- threshold: the value of the result at which the decision changes, for example 0 for a net gain, or the cost of the alternative.
+- decides: what follows when the result is above the threshold, and what when it is below.
+- inputs: up to 12, each with name, value, meaning (what it stands for in the case) and from: 'row 3' for a number that stands in that row, 'question' for a number in the question, or 'assumption' with low, high and why. Code checks each number against the row or the question it names. A fact that only the person has and did not give enters as an assumption with the range of what is usual for such a case, so that the result shows which of these facts matters, and at which value.{again}"""
+
 TEAM = """\
 {house}
 
-Staff the team that this institution would put on exactly this case, and say what each member has to measure. The council lets this team order the research now and seats the same team at the decision meeting later, where each member defends one figure from its own evidence. A team described in general terms produces a general answer, so every seat and every check carries the names, places, amounts and dates of this case.
+The institution above is the council's starting point for this field. First name the institution that is best in the world at exactly this kind of case, which is narrower than the field: for a used car, an independent inspection firm with a fleet pricing desk; for a move to microservices, the architecture review board of a large engineering organisation with its reliability and finance partners.
+- institution: who they are, in one line.
+- rule: the rule by which that institution decides cases of this kind, in one or two sentences.
+- asks: the 4 to 6 questions that it puts to every decision of this kind.
 
-seats: 5 to 8. Start from the institution's seats above. Make each one concrete for the case, leave out a seat that has nothing to do here, and add the seat that this case needs and a standard team would forget. No two seats share a method: two seats with one method are one opinion counted twice.
+Then staff the team that this institution would put on exactly this case, and say what each member has to measure. The council lets this team order the research now and seats the same team at the decision meeting later, where each member defends one figure from its own evidence. A team described in general terms produces a general answer, so every seat and every check carries the names, places, amounts and dates of this case.
+
+seats: 5 to 8. Start from the seats above. Make each one concrete for the case, leave out a seat that has nothing to do here, and add the seat that this case needs and a standard team would forget. No two seats share a method: two seats with one method are one opinion counted twice.
 - seat: the job, in one to four words.
 - owns: the one question that this seat alone answers, with the names, places and dates of the case.
 - method: how the seat reaches its answer: the formula, comparison, test or document.
@@ -334,7 +362,7 @@ What to correct:
 5. Advice without a date, an amount or a threshold, or without what to do if the awaited sign has not come by its date.
 6. Technical terms left unexplained.
 7. A general sentence that would be true of any similar question: replace it with the fact of this case from the research, or with an empty text to delete it.
-8. A figure of MEASURED DATA or a result marked 'Computed here' that contradicts the answer and is not mentioned.
+8. A figure of MEASURED DATA, of the CASE MODEL or of a result marked 'Computed here' that contradicts the answer and is not mentioned.
 9. A first step, a size or a certainty that goes beyond DECISION, or a dissent that was left out or weakened.
 10. COMPUTED TRADE ODDS, where the material gives them, are arithmetic on past price moves. Where the answer gives another chance of a fill, another chance of reaching the target before the stop, or another mean result, put the computed ones in and name the method in plain words. The writer's own opinion on direction may stand beside them as a separate, labelled number. When the mean result does not clearly exceed the spread, the answer says that waiting is as good or better.
 
@@ -391,7 +419,7 @@ You chair the decision meeting of {institution}. Its rule: {rule}
 
 Decide from the papers, the objections, the answers and the counted vote. The number of seats on a side does not decide; the evidence does. The person who asked will carry the decision out, so it has to be something they can do this week, sized to what the evidence supports.
 
-This house puts these questions to every decision: {asks} The decision has to hold against each of them. Where nobody in the room could answer one, say so under unknown.
+This house puts these questions to every decision: {asks} The decision has to hold against each of them. Where nobody in the room could answer one, say so under unknown. Where the material holds a CASE MODEL, the decision and its size agree with it, and the decision names the input on which the result hangs most and the value at which the answer changes.
 
 - decision: one sentence that someone can carry out, or to do nothing, with the reason.
 - size: none, small, normal or large: how much money, health risk or freedom to turn back to commit now. Code lowers a normal or large size to small when there is no edge, when the seats are split, or when a seat asked to stop.
