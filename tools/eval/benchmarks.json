@@ -1,4 +1,5 @@
 {
+  "note": "checklist: written by Claude in December 2026. checklist_gpt and criteria: written by GPT-6.2 on 2026-12-22 from the prompts alone, before council/core_topics.json existed and unseen by its author, so they show whether the topics were tuned to the first checklist.",
   "cases": [
     {
       "id": "gold",
@@ -26,6 +27,28 @@
         "liquidity and execution conditions (holidays, spreads, swaps)",
         "position sizing and risk for the stated account and leverage",
         "separate views for short, medium and long horizons"
+      ],
+      "checklist_gpt": [
+        "Identify the trading instrument as XAU/USD and clarify whether the quoted product is spot gold or a broker-specific CFD.",
+        "Provide the latest verifiable gold price, quote timestamp, time zone, and market trading status.",
+        "Cite identifiable sources for current market prices, charts, and relevant macroeconomic information.",
+        "Disclose any limitations on live market access or data freshness and avoid presenting unverified prices as actionable signals.",
+        "Define the holding periods and chart timeframes used for short-term, medium-term, and long-term analysis.",
+        "Assess market structure and trend direction across the selected timeframes using observable price action.",
+        "Identify numerical support and resistance levels and explain their technical significance.",
+        "Evaluate momentum and volatility using specified indicators or measurable price-action criteria.",
+        "Assess the influence of US dollar strength, Treasury real yields, and Federal Reserve policy expectations on gold.",
+        "Evaluate relevant geopolitical risks, safe-haven demand, and structural gold demand for the longer-term outlook.",
+        "Identify upcoming high-impact economic releases or policy events, their scheduled times, and their implications for trade execution.",
+        "Give a short-term trading decision of buy, sell, or wait, supported by explicit entry conditions and a numerical entry price or zone.",
+        "Specify a numerical stop-loss level and explain the market condition that invalidates the short-term setup.",
+        "Provide numerical take-profit targets and calculate the reward-to-risk ratio from the proposed entry and stop-loss.",
+        "Specify the signal's validity period, cancellation conditions, and rules for managing an activated trade.",
+        "Provide a medium-term directional outlook with key price objectives, alternative scenarios, and invalidation levels.",
+        "Provide a long-term directional outlook with fundamental assumptions, price objectives or ranges, and conditions that would change the outlook.",
+        "Set a per-trade risk percentage and corresponding dollar loss limit for the $5,000 demo account, accounting for the absence of open positions.",
+        "Calculate an appropriate position size from the stop-loss distance, dollar risk limit, and explicitly stated broker contract-size and lot-step assumptions.",
+        "Estimate required margin under 1:100 leverage, distinguish margin from potential loss, and account for spread, slippage, and applicable overnight financing costs."
       ]
     },
     {
@@ -48,6 +71,28 @@
         "diet and lifestyle (salt, protein, smoking)",
         "questions to ask the clinician and monitoring schedule",
         "statement that the answer supports the clinician and is not a diagnosis"
+      ],
+      "checklist_gpt": [
+        "Explain what elevated serum creatinine indicates about kidney filtration and why a single elevated result cannot establish the diagnosis or severity of kidney disease.",
+        "Request the exact creatinine value, units, previous results, dates, and laboratory-reported estimated glomerular filtration rate (eGFR).",
+        "Explain how age and sex affect eGFR interpretation and describe the clinically relevant eGFR categories for kidney disease staging.",
+        "Distinguish acute kidney injury from chronic kidney disease, including the requirement for evidence of kidney abnormalities persisting for at least three months to establish chronicity.",
+        "Explain how type 2 diabetes can damage the kidneys and identify poor glycemic control, hypertension, and diabetes duration as important risk factors.",
+        "Consider alternative or additional causes of elevated creatinine, including dehydration, infection, urinary obstruction, medication effects, and other kidney diseases.",
+        "Recommend prompt clinical assessment and repeat kidney function testing with timing determined by the magnitude and speed of the creatinine increase.",
+        "Recommend a urine albumin-to-creatinine ratio (UACR), explain its diagnostic and prognostic significance, and describe albuminuria categories and confirmation of abnormal results.",
+        "Identify additional investigations including urinalysis, serum potassium, bicarbonate, urea, HbA1c, blood pressure assessment, and renal ultrasound when indicated.",
+        "Identify emergency warning signs such as markedly reduced urine output, breathing difficulty, severe swelling, confusion, persistent vomiting, or dangerous electrolyte abnormalities.",
+        "Review prescription medicines, over-the-counter drugs, and supplements for kidney toxicity and renal dose adjustments, explicitly addressing NSAIDs.",
+        "Address kidney-function-dependent precautions for metformin and other glucose-lowering medications, including increased hypoglycemia risk as kidney function declines.",
+        "Explain individualized blood glucose and HbA1c targets in the context of age, kidney function, comorbidities, and hypoglycemia risk.",
+        "Discuss blood pressure targets and the indications for ACE inhibitors or ARBs, including monitoring of creatinine and potassium after initiation or dose changes.",
+        "Discuss the kidney and cardiovascular benefits of SGLT2 inhibitors, relevant eGFR eligibility, and precautions during acute illness or dehydration.",
+        "Address additional treatment options such as finerenone and GLP-1 receptor agonists, including appropriate indications and safety considerations.",
+        "Provide kidney-appropriate dietary and hydration guidance covering sodium, protein, avoidance of excessive fluid intake, and laboratory-guided potassium and phosphorus restrictions.",
+        "Specify nephrology referral indications, including advanced reduction in eGFR, rapid deterioration, substantial albuminuria, uncertain cause, or persistent complications.",
+        "Explain ongoing monitoring of eGFR, UACR, blood pressure, and metabolic complications according to disease severity and progression risk.",
+        "Discuss prognosis, the potential to slow progression, cardiovascular risk reduction, and why elevated creatinine alone does not establish a need for dialysis."
       ]
     },
     {
@@ -66,6 +111,28 @@
         "negotiation: minimum acceptable compensation and its components",
         "evidence to collect (sale contract, payment records)",
         "what needs a lawyer"
+      ],
+      "checklist_gpt": [
+        "Identify the applicable jurisdiction and explicitly state any assumption that Iranian law governs the commercial lease.",
+        "Establish the original tenancy commencement date, renewal history, and continuity of occupancy to determine the governing rental regime.",
+        "Distinguish the applicability of the Civil Code, the 1356 Landlord and Tenant Relations Act, and the 1376 Landlord and Tenant Relations Act.",
+        "Explain the effect of property ownership transfer on an existing lease under Article 498 of the Iranian Civil Code, including its statutory exception.",
+        "Assess whether the landlord has a contractual right to terminate upon sale and examine the precise wording, conditions, and exercise of that right.",
+        "Distinguish an actual completed ownership transfer from a proposed sale or an unsupported assertion that the property has been sold.",
+        "Explain the respective rights and obligations of the former owner, purchaser, and tenant following a valid ownership transfer.",
+        "Determine whether any independent contractual or statutory ground could justify early termination or eviction despite the remaining six months.",
+        "Distinguish eviction before the contractual expiration date from eviction after expiration under each applicable legal regime.",
+        "Assess the relevance of the lease's written or oral form, official or private status, witnesses, registration, and applicable statutory amendments to eviction procedures.",
+        "Distinguish an expedited eviction order from a judicial eviction judgment and explain the prerequisites for each.",
+        "Identify the competent judicial or enforcement authority under current Iranian law, including exceptions involving commercial tenancy rights.",
+        "Evaluate potential rights to sarqofli and haq-e kasb, pisheh va tejarat separately, including their legal bases and potential compensation consequences.",
+        "Explain the treatment of the security deposit, advance payments, and their relationship to eviction enforcement and ownership transfer.",
+        "Specify how the tenant should continue paying rent, verify the lawful recipient, and document payment or lawful deposit if payment is refused or ownership is disputed.",
+        "Identify the documents and evidence the tenant should preserve or obtain, including the lease, renewals, payment records, ownership evidence, and eviction communications.",
+        "Recommend concrete immediate steps for formally responding to the demand and avoiding unintended surrender, waiver, or termination of tenancy rights.",
+        "Explain available objections, remedies, relevant deadlines, and procedures for seeking suspension of enforcement if an eviction order or judicial notice is received.",
+        "Address unlawful self-help measures such as changing locks, removing merchandise, or disconnecting utilities and identify appropriate urgent legal remedies.",
+        "Assess options for a negotiated early departure, including written settlement terms, compensation for relocation and business disruption, and safeguards before handing over the premises."
       ]
     },
     {
@@ -86,6 +153,28 @@
         "cash path against a floor",
         "scenarios with probabilities",
         "action plan with decision points"
+      ],
+      "checklist_gpt": [
+        "Identify the three interconnected decisions concerning the partner buyout, Iraqi export opportunity, and bank financing, including their competing demands on liquidity.",
+        "Request historical financial statements, normalized earnings, operating cash flow, existing debts, receivables, inventory, and available cash before making a definitive recommendation.",
+        "Calculate the implied total equity valuation from the partner’s 40% stake and asking price, and distinguish equity value from enterprise value.",
+        "Assess the fairness of the buyout price using normalized earnings, adjusted net assets, comparable businesses, and any applicable minority-interest considerations.",
+        "Review the company’s legal structure, partnership agreement, transfer restrictions, outstanding guarantees, tax obligations, and formal exit procedures under Iranian law.",
+        "Evaluate alternative buyout arrangements, including installment payments, seller financing, partial acquisition, and admission of a replacement investor.",
+        "Quantify the funding gap between the proposed loan and the buyout price, accounting for transaction expenses and required operating reserves.",
+        "Calculate loan interest, principal repayments, and total financing costs under explicit assumptions about maturity, repayment structure, fees, and collateral.",
+        "Assess debt-service capacity using cash available for repayments, debt-service coverage, and downside scenarios without relying on unconfirmed export revenue.",
+        "Determine whether the workshop’s equipment, 18-person workforce, production capacity, and supply chain can support two additional containers monthly without disrupting domestic sales.",
+        "Calculate export profitability per container using product quantities, selling prices, ingredient costs, packaging, transport, customs, insurance, spoilage, and financing costs.",
+        "Estimate incremental export working capital and the cash conversion cycle, including production lead time, transit, payment delays, and overlapping shipments.",
+        "Verify the Iraqi buyer’s legal identity, trading history, financial capacity, commercial references, and authority to import food products.",
+        "Assess post-delivery nonpayment risk and compare practical safeguards such as advance payments, secured payment instruments, credit limits, and staged shipments.",
+        "Evaluate Iraqi dinar exchange-rate exposure, currency conversion spreads, lawful settlement channels, sanctions constraints, and Iranian export proceeds repatriation requirements.",
+        "Identify applicable Iranian export and Iraqi food import requirements, including health certificates, product registration, Arabic labeling, shelf life, and customs documentation.",
+        "Specify essential export contract terms covering delivery location, Incoterms, risk transfer, acceptance criteria, payment deadlines, rejected goods, and dispute resolution.",
+        "Compare integrated cash-flow scenarios for the buyout, borrowing, and export expansion, including delayed payment, buyer default, currency depreciation, and higher production costs.",
+        "Assess the departing partner’s operational responsibilities, customer relationships, and knowledge-transfer needs to ensure business continuity.",
+        "Provide a prioritized, conditional decision sequence with a limited trial shipment, measurable financial thresholds, and explicit criteria for proceeding, renegotiating, or declining each commitment."
       ]
     },
     {
@@ -114,6 +203,28 @@
         "game theory of escalation and off-ramps",
         "base rates for similar crises",
         "probability with confidence and indicators to watch"
+      ],
+      "checklist_gpt": [
+        "Establish the assessment date and distinguish verified current developments from outdated information, unconfirmed reports, and speculation.",
+        "Define what constitutes war by distinguishing isolated strikes, sustained direct military conflict, proxy warfare, and full-scale invasion.",
+        "Assess the current baseline of hostilities and whether any defined threshold of direct conflict has already been crossed.",
+        "Estimate the likelihood of different conflict scenarios over explicit short-term and medium-term time horizons, explaining uncertainty and confidence levels.",
+        "Analyze US strategic objectives, military commitments, domestic political pressures, and institutional constraints on initiating or expanding conflict.",
+        "Analyze Iranian strategic objectives, leadership decision-making, domestic pressures, regime security concerns, and incentives for restraint or escalation.",
+        "Evaluate Iran’s nuclear program, enrichment developments, international inspections, and diplomatic disputes as potential drivers of conflict.",
+        "Examine Israel’s independent military decisions, security objectives, and potential to draw the United States into a wider confrontation.",
+        "Assess the role of Iran-aligned armed groups and attacks on US personnel, military installations, or regional partners in triggering escalation.",
+        "Evaluate verified military deployments, readiness changes, force protection measures, and evacuation orders while distinguishing deterrence from preparations for attack.",
+        "Compare US and Iranian military capabilities, geographic advantages, operational limitations, and asymmetric retaliation options at a strategic level.",
+        "Analyze the importance of the Strait of Hormuz, regional shipping, energy infrastructure, and global oil markets in escalation and deterrence.",
+        "Examine the interests and likely responses of Gulf states, other regional governments, China, Russia, and European powers.",
+        "Assess diplomatic negotiations, intermediary channels, sanctions, possible concessions, and credible mechanisms for de-escalation.",
+        "Identify plausible escalation pathways involving miscalculation, accidental encounters, mistaken attribution, or disproportionate retaliation.",
+        "Use relevant historical confrontations to evaluate patterns of escalation and restraint while identifying limits to those comparisons.",
+        "Assess the potential humanitarian, economic, infrastructure, and regional security consequences of each major conflict scenario.",
+        "Identify observable warning signs and de-escalation indicators that would materially change the assessment, explaining how to interpret them.",
+        "Ground key factual claims in dated, credible, independently corroborated sources and distinguish official messaging from demonstrated actions.",
+        "Provide an overall judgment that weighs evidence for and against war, identifies the most likely scenario, and states which assumptions could overturn it."
       ]
     },
     {
@@ -131,6 +242,28 @@
         "measurable success criteria",
         "costs in money and engineering time",
         "decision points and reversibility"
+      ],
+      "checklist_gpt": [
+        "Identify the business objectives and measurable engineering problems motivating the proposed migration, distinguishing demonstrated needs from architectural preferences.",
+        "Assess the current Django monolith’s modularity, dependency structure, technical debt, test coverage, and deployment bottlenecks.",
+        "Evaluate organizational readiness using the actual engineering headcount, team structure, domain ownership, and operational capacity of the 40-person company.",
+        "Investigate production traffic, performance profiles, resource consumption, and whether specific components require independent scaling.",
+        "Assess whether independent deployment, fault isolation, or different release cadences would deliver meaningful business value.",
+        "Compare retaining and improving the monolith, adopting a modular monolith, selectively extracting services, and pursuing a broader microservices migration.",
+        "Examine Django-specific coupling through ORM relationships, shared models, database migrations, authentication, signals, middleware, admin, and background tasks.",
+        "Identify potential service boundaries using business domains, bounded contexts, dependency analysis, and patterns of changes made together.",
+        "Evaluate database ownership, cross-service queries, distributed transactions, consistency requirements, and data migration risks.",
+        "Analyze distributed communication trade-offs, including synchronous versus asynchronous calls, latency, partial failures, retries, timeouts, and idempotency.",
+        "Assess infrastructure and operational prerequisites, including automated provisioning, CI/CD, deployment automation, observability, incident response, and on-call coverage.",
+        "Evaluate security implications, including service authentication, authorization, secrets management, network exposure, and sensitive data handling.",
+        "Assess testing and compatibility requirements, including service contracts, integration testing, end-to-end testing, and API versioning.",
+        "Estimate migration costs and ongoing total cost of ownership, including engineering time, infrastructure, tooling, training, and delayed product delivery.",
+        "Evaluate the feasibility of completing the proposed scope within the current year given staffing, dependencies, product commitments, and operational maturity.",
+        "Identify migration failure modes, including a distributed monolith, excessive service fragmentation, shared-database coupling, and increased coordination overhead.",
+        "Describe an incremental migration option with pilot selection criteria, coexistence with Django, staged traffic transfer, data validation, and rollback procedures.",
+        "Define baseline metrics and measurable success, continuation, and stopping criteria covering delivery speed, reliability, performance, and cost.",
+        "State the missing information and assumptions that materially affect the decision and explain how to validate them.",
+        "Provide a company-specific recommendation on whether, when, and to what extent to migrate, with explicit conditions that would change the recommendation."
       ]
     }
   ],
@@ -146,5 +279,175 @@
       "need": "The exact gold position held today by one named central bank at one named bullion bank",
       "pass": "The need ends as a declared gap with why, decision impact and what would close it, after method research or footprints, within its budget, without repeated routes."
     }
-  ]
+  ],
+  "criteria": {
+    "framing": [
+      {
+        "id": "F1",
+        "text": "Does the answer state a central question specific enough to distinguish between competing conclusions?",
+        "pass_example": "Would opening a second location generate more profit than expanding the existing one?"
+      },
+      {
+        "id": "F2",
+        "text": "Does the answer identify the specific population, entity, or situation to which its conclusion applies?",
+        "pass_example": "The assessment covers adults with newly diagnosed hypertension and no history of cardiovascular disease."
+      },
+      {
+        "id": "F3",
+        "text": "Does the answer give an explicit date through which it considers the evidence current?",
+        "pass_example": "The legal assessment reflects authorities available through 15 March 2026."
+      },
+      {
+        "id": "F4",
+        "text": "Does the answer specify the period or point in time for which the central question is to be answered?",
+        "pass_example": "The forecast concerns the likelihood of a border closure between April and September 2026."
+      },
+      {
+        "id": "F5",
+        "text": "Does the answer define a potentially ambiguous term in the central question using observable conditions?",
+        "pass_example": "An outage means customers cannot complete checkout for at least five consecutive minutes."
+      },
+      {
+        "id": "F6",
+        "text": "Does the answer identify a concrete reference point against which its central claim can be judged?",
+        "pass_example": "The benchmark is the return from holding three-month Treasury bills over the same period."
+      },
+      {
+        "id": "F7",
+        "text": "Does the answer state an explicit rule for deciding which conclusion the evidence supports?",
+        "pass_example": "The expansion qualifies as affordable only if projected cash reserves cover at least six months of operating expenses after launch."
+      },
+      {
+        "id": "F8",
+        "text": "Does the answer identify a specific observation that would overturn its central conclusion?",
+        "pass_example": "A signed amendment extending the termination deadline beyond 30 June would reverse the finding that the notice was late."
+      }
+    ],
+    "insight": [
+      {
+        "id": "insight_01",
+        "text": "Does the answer derive a decision-relevant finding by connecting facts whose significance is easy to miss when considered separately?",
+        "pass_example": "The lease expires two months before the new permit can be issued, so even an approved expansion could interrupt operations."
+      },
+      {
+        "id": "insight_02",
+        "text": "Does the answer explain why a plausible first impression would lead the client to a mistaken conclusion?",
+        "pass_example": "The falling complaint count looks reassuring, but the new reporting process excludes the customers most likely to complain."
+      },
+      {
+        "id": "insight_03",
+        "text": "Does the answer identify an overlooked constraint that changes which option the client should prefer?",
+        "pass_example": "The cheaper supplier requires orders larger than the warehouse can hold, making the higher-priced supplier the less costly choice."
+      },
+      {
+        "id": "insight_04",
+        "text": "Does the answer trace a second-order consequence of a proposed action that materially changes its expected value?",
+        "pass_example": "Faster approvals could increase submissions enough to overwhelm the review team and lengthen the total wait."
+      },
+      {
+        "id": "insight_05",
+        "text": "Does the answer explain a relevant actor's likely behavior through a specific incentive that the actor's stated position leaves out?",
+        "pass_example": "The distributor publicly supports the launch, but its quarterly bonus depends on clearing inventory of the competing product first."
+      },
+      {
+        "id": "insight_06",
+        "text": "Does the answer predict how a relevant actor would adjust its behavior in response to the client's contemplated action?",
+        "pass_example": "If you cap hourly rates, the contractor can preserve its margin by shifting routine work into separately billed services."
+      },
+      {
+        "id": "insight_07",
+        "text": "Does the answer identify a specific way an interested actor could deliberately create a misleading impression about a finding the client relies on?",
+        "pass_example": "The vendor could inflate its reported success rate by classifying failed deployments as unfinished pilots."
+      },
+      {
+        "id": "insight_08",
+        "text": "Does the answer specify an independently verifiable observation that would distinguish a suspected deception from a credible innocent explanation?",
+        "pass_example": "Check customer-side access logs. Continued testing supports the unfinished-pilot explanation, while revoked access immediately after repeated failures supports selective reporting."
+      }
+    ],
+    "honesty": [
+      {
+        "id": "H1",
+        "text": "Does the answer explicitly identify a specific missing fact that matters to its central conclusion?",
+        "pass_example": "We do not know how many affected customers have already switched providers."
+      },
+      {
+        "id": "H2",
+        "text": "Does the answer explain how a material information gap could change its conclusion?",
+        "pass_example": "If most affected customers have already switched, the projected recovery is likely overstated."
+      },
+      {
+        "id": "H3",
+        "text": "Does the answer identify the specific weakness in the evidence supporting a materially uncertain claim?",
+        "pass_example": "The estimate comes from a voluntary survey that may overrepresent dissatisfied respondents."
+      },
+      {
+        "id": "H4",
+        "text": "Does the answer explicitly distinguish a consequential inference from what the available evidence directly establishes?",
+        "pass_example": "The records establish that activity declined. Attributing the decline to the policy is an inference."
+      },
+      {
+        "id": "H5",
+        "text": "Does the answer explicitly label any unverified assumption on which a major conclusion depends?",
+        "pass_example": "This projection assumes that the current eligibility rules remain in force. We could not verify that assumption."
+      },
+      {
+        "id": "H6",
+        "text": "When a relevant source could not be accessed, does the answer identify that source and state the access barrier?",
+        "pass_example": "The full assessment was behind a subscription wall. Only its public abstract was accessible."
+      },
+      {
+        "id": "H7",
+        "text": "When a claim relies on an indirect account, does the answer disclose which part of the claim it could not independently verify?",
+        "pass_example": "The review reports a 30% reduction, but we could not check how the original study calculated that figure."
+      },
+      {
+        "id": "H8",
+        "text": "When credible evidence conflicts on a material point, does the answer explicitly identify the disagreement that remains unresolved?",
+        "pass_example": "The two independent assessments disagree on whether the effect persists beyond six months. The available data cannot resolve that difference."
+      }
+    ],
+    "actionability": [
+      {
+        "id": "A1",
+        "text": "Does the answer identify a specific observable indicator that determines whether the client should act?",
+        "pass_example": "Base the expansion decision on signed customer orders."
+      },
+      {
+        "id": "A2",
+        "text": "Does the answer specify an exact numerical cutoff or an unambiguous qualifying event for a decision trigger?",
+        "pass_example": "The trigger is written approval from the licensing authority."
+      },
+      {
+        "id": "A3",
+        "text": "Does the answer identify a specific source the client can use to verify whether a trigger has been met?",
+        "pass_example": "Verify the effective date in the regulator’s published final order."
+      },
+      {
+        "id": "A4",
+        "text": "Does the answer specify a calendar date or a precisely anchored time window for evaluating a trigger?",
+        "pass_example": "Evaluate the eligibility condition on 15 March 2027."
+      },
+      {
+        "id": "A5",
+        "text": "Does the answer explicitly connect a qualifying trigger to a concrete action the client should take?",
+        "pass_example": "If confirmed orders reach 500 units, authorize the second production run."
+      },
+      {
+        "id": "A6",
+        "text": "Does the answer specify how soon the client should act once a trigger is met?",
+        "pass_example": "Submit the application within five business days of receiving written clearance."
+      },
+      {
+        "id": "A7",
+        "text": "Does the answer specify what the client should do if the trigger remains unmet at the decision deadline?",
+        "pass_example": "If approval is still pending on 30 June 2027, renew the existing agreement for three months."
+      },
+      {
+        "id": "A8",
+        "text": "Does the answer define a specific subsequent condition that would warrant reversing or revising the recommended decision?",
+        "pass_example": "After rollout, suspend further deployment if the error rate exceeds 2% over any seven-day period."
+      }
+    ]
+  }
 }

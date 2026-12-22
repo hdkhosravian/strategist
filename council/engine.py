@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from itertools import zip_longest
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -43,7 +44,19 @@ CALL_BUDGET = {"quick": 150, "standard": 500, "deep": 1100}   # model calls per 
 MAX_LENSES = {"quick": 4, "standard": 7, "deep": 10}
 MIN_NEEDS = {"quick": 1, "standard": 2, "deep": 3}
 GOOD_DOCS = {True: 5, False: 3}       # documents to gather per need: decisive or not
-EXPANSION_SHARE = 0.6                 # the first expansion may use this share of the tier's need limit
+# Each phase may fill the need limit only up to its share, so later phases always find room.
+SHARE = dict(expansion=0.6, lenses=0.7, footprints=0.75, indicators=0.85, leads=0.95, last=1.0)
+DECISIVE_MAX = {"quick": 3, "standard": 8, "deep": 12}   # each is judged by two models on different sources
+FRESH_DAYS = 45                       # a need about the present state wants a source at most this old
+CORE = json.loads(Path(__file__).with_name("core_topics.json").read_text(encoding="utf-8"))
+BASE_RATE, MARKET_ODDS = "Base rate of comparable events", "Prediction-market and market-implied odds"
+MARKET_FIELDS = ("geopolitics", "markets")
+# Independent estimates of one event; each starts from another kind of evidence (published forecasters pool 5 to 10 runs).
+ESTIMATORS = (("strong", "the base rate of comparable events, then what is different this time"),
+              ("mid", "market prices on the same or a nearby event, then what the market may be missing"),
+              ("strong", "each actor's incentives, limits and next dated decision"),
+              ("mid", "costly actions and physical indicators, ignoring statements"),
+              ("mid", "the strongest case for yes and the strongest case for no, weighed against each other"))
 MAX_ROUNDS = {"quick": 1, "standard": 2, "deep": 4}
 RUNG_WEIGHT = {1: 3.0, 2: 2.6, 3: 2.2, 4: 1.8, 5: 1.4, 6: 0.6, 7: 0.3}
 RELIABILITY_WEIGHT = {"A": 1.0, "B": 0.9, "C": 0.75, "D": 0.5, "E": 0.3, "F": 0.5}
@@ -274,11 +287,14 @@ class Model:
 
 # --- schemas -----------------------------------------------------------------------------------------------
 
-SHARPEN = {"resolution": "str", "horizon_end": "str", "field": "str", "is_forecast": "bool",
+SHARPEN = {"resolution": "str", "horizon_end": "str", "field": "str", "also?": "str", "is_forecast": "bool",
+           "event": "str", "event_by": "str", "paths": ["str"], "actors": ["str"],
            "hypotheses": ["str"], "terms_en": ["str"], "terms_fa?": ["str"], "readings?": ["str"]}
 NEEDS = {"needs": [{"lens": "str", "title": "str", "question": "str", "serves": "str", "changes_if": "str",
                     "decisive": "bool", "value": "float", "uncertainty": "float"}], "covered": ["str"]}
-PLAN = {"expectation": "str", "routes": [{"level": "int", "signature": "str", "description": "str", "url?": "str"}],
+SELECT = {"needs": [{"from": ["str"], "lens": "str", "title": "str", "question": "str", "serves": "str", "changes_if": "str",
+                     "decisive": "bool", "value": "float", "uncertainty": "float"}]}
+PLAN = {"expectation": "str", "current?": "bool", "routes": [{"level": "int", "signature": "str", "description": "str", "url?": "str"}],
         "queries": ["str"], "series?": [{"url": "str", "column?": "str"}]}
 EXTRACT = {"rows": [{"claim": "str", "quote": "str", "origin": "str", "rung": "int", "reliability": "str",
                      "credibility": "any", "figure?": "str", "unit?": "str", "observed?": "str",
@@ -294,9 +310,12 @@ EXAMINE = {"outcome": "str", "resolution": "str"}
 DESK = {"actor": "str", "wants": "str", "fears": "str", "can_do": "str", "constraints": "str",
         "beliefs_about_others": "str", "would_hide": "str", "traces_of_hidden": ["str"], "likely_moves": ["str"]}
 BACKCAST = {"preconditions": [{"step": "str", "observable": "str", "lead_time": "str", "cost_to_fake": "str"}]}
-INTEGRATE = {"causal_chain": "str", "agreement": "str", "staging_check": "str", "non_obvious": ["str"]}
+INTEGRATE = {"causal_chain": "str", "agreement": "str", "staging_check": "str",
+             "non_obvious": [{"finding": "str", "evidence": "str", "common_view": "str", "so_what": "str"}]}
 REDTEAM = {"pre_mortem": ["str"], "weakest_assumption": "str", "searches": ["str"], "bold_case": "str"}
-REDVERDICT = {"verdict": "str", "probability_shift": "float", "survives": "bool"}
+REDVERDICT = {"verdict": "str", "survives": "bool"}
+FORECAST = {"reference_class": "str", "base_rate": "float", "adjustments": [{"reason": "str", "points": "float"}],
+            "paths": ["float"], "probability": "float", "market_gap": "str", "strongest_against": "str"}
 ESTIMATE = {"low": "float", "high": "float", "basis": "str"}
 ANSWER = {"text": "str"}
 
@@ -396,14 +415,22 @@ class Engine:
             f"Sharpen this question into something that can be checked. Today is {_now().date()}. Question: {question}\n"
             f"{context}\nGive: resolution (exactly what counts as the answer, which actors or objects, by which date); "
             f"horizon_end (YYYY-MM-DD); field (one of {fields}); is_forecast (true if the answer is the probability "
-            "of a future event); hypotheses (3-6 mutually exclusive outcomes covering the space); terms_en and "
-            "terms_fa (search terms); readings (other ways the question could be read)."), SHARPEN)
+            "of a future event); also (a second field from the list when the matter clearly spans two, for example "
+            "iran_economy for a business in Iran); event (one dated yes/no event: the question itself when is_forecast, "
+            "otherwise the uncertain event the decision depends on most); event_by (YYYY-MM-DD); paths (2-4 mutually "
+            "exclusive ways that event can come true, together covering it, for example only A acts, only B acts, both); "
+            "actors (up to 8 people, firms, states or groups whose decisions shape the outcome); "
+            "hypotheses (3-6 mutually exclusive outcomes covering the space); terms_en and terms_fa (search terms of two "
+            "to four words, the most specific first); readings (other ways the question could be read)."), SHARPEN)
         if frame["field"] not in fields:
             frame["field"] = "general"
-        try:
-            datetime.fromisoformat(frame["horizon_end"])
-        except ValueError:
-            frame["horizon_end"] = (_now() + timedelta(days=90)).date().isoformat()
+        if frame.get("also") not in fields or frame["also"] == frame["field"]:
+            frame["also"] = None
+        for key in ("horizon_end", "event_by"):
+            try:
+                datetime.fromisoformat(frame[key])
+            except ValueError:
+                frame[key] = (_now() + timedelta(days=90)).date().isoformat()
         started = self.b("start", question=question[:4000], resolution=frame["resolution"][:4000], tier=tier,
                          deadline_minutes=minutes)
         self.run_id, self.tier, self.frame, self.question = started["run_id"], tier, frame, question
@@ -437,17 +464,16 @@ class Engine:
 
         with ThreadPoolExecutor(max_workers=min(WORKERS, len(operators))) as pool:
             results = list(pool.map(lambda op: self._safe(one, op), operators))
-        # Pool every operator's proposals and add the most valuable first, so the need limit never starves an
-        # operator whose needs matter more than an earlier operator's.
         proposals = [(operator, need) for operator, reply in filter(None, results) for need in reply["needs"]]
-        proposals.sort(key=lambda p: (not p[1]["decisive"], -float(p[1]["value"]) * float(p[1]["uncertainty"])))
+        first = scope_note == ""                 # the first map: the field's standard topics plus the best proposals
+        if first:
+            self.add_anchors(titles)
+        chosen = self.select(proposals, self._room("expansion" if first else "leads"), "strong" if first else "mid",
+                             self.core_topics() if first else [])
         added_by = {}
-        cap = int(board.TIERS[self.tier]["needs"] * EXPANSION_SHARE)
-        if scope_note == "":                     # the first expansion leaves room for indicators, footprints and leads
-            proposals = proposals[:max(0, cap - len(titles))]
-        for operator, need in proposals:
-            need_id = self._add_need(need, operator, titles)
-            if need_id:
+        for operators_of, need in chosen:
+            need_id = self._add_need(need, operators_of[0], titles, "expansion" if first else "leads")
+            for operator in operators_of if need_id else ():
                 added_by.setdefault(operator, []).append(need_id)
         for item in results:
             if not item:
@@ -465,6 +491,78 @@ class Engine:
             added_total += len(added)
         self.save_state(phase="expanded", needs=len(self._titles()))
         return added_total
+
+    def add_anchors(self, titles):
+        """The outside view comes first on every map: how often such events happen, and what markets price in."""
+        event = f"{self.frame.get('event') or self.frame['resolution']} (by {self.frame.get('event_by') or self.frame['horizon_end']})"
+        common = dict(lens="Odds and precedents", serves="the probability of the key event", decisive=True, value=1.0, uncertainty=0.9)
+        self._add_need(dict(common, title=BASE_RATE, changes_if="the rate differs much from the present estimate", question=(
+            f"How often have events comparable to this one happened: {event}? Give the reference class, the count, the "
+            "period and the resulting rate for a window of the same length, for two different reference classes.")),
+            "time", titles, "expansion")
+        if self.frame.get("is_forecast") or self.frame["field"] in MARKET_FIELDS:
+            self._add_need(dict(common, title=MARKET_ODDS, changes_if="prices disagree with the present estimate", question=(
+                f"What probability do prediction markets, options or other prices give now to this event or its nearest "
+                f"neighbours: {event}?")), "adjacency", titles, "expansion")
+
+    def core_topics(self):
+        """(topic, required) pairs: the field's standard topics, and those of a second field as proposals."""
+        fields, also = CORE["fields"], self.frame.get("also")
+        return [(topic, True) for topic in CORE["always"] + fields.get(self.frame["field"], fields["general"])] + \
+               [(topic, False) for topic in fields.get(also, [])]
+
+    def _count(self, where=""):
+        db = board.connect(self.path)
+        try:
+            return db.execute(f"SELECT COUNT(*) FROM needs WHERE run=? AND kind!='lens' {where}", (self.run_id,)).fetchone()[0]
+        finally:
+            db.close()
+
+    def _room(self, share):
+        return max(0, int(board.TIERS[self.tier]["needs"] * SHARE[share]) - self._count())
+
+    def select(self, proposals, room, tier, core=()):
+        """One list from everything proposed: proposals that ask the same are merged, every required topic is carried,
+        and only a few needs are decisive. Returns (operators, need) pairs, at most `room`."""
+        if room <= 0 or not (proposals or core):
+            return []
+        items = {f"C{i}": (topic["operator"], topic, required) for i, (topic, required) in enumerate(core, 1)}
+        items.update({f"P{i}": (operator, need, False) for i, (operator, need) in enumerate(proposals, 1)})
+        listing = "\n".join(f"{key} | {need['lens']} | {need['title']} | {need['question'][:300]}" for key, (_, need, _) in items.items())
+        db = board.connect(self.path)
+        try:
+            existing = [f"- {r['title']}: {r['question'][:160]}" for r in db.execute(
+                "SELECT title, question FROM needs WHERE run=? AND kind!='lens'", (self.run_id,))]
+        finally:
+            db.close()
+        limit = max(0, DECISIVE_MAX[self.tier] - self._count("AND decisive=1"))
+        try:
+            reply = self.model.ask(tier, (
+                f"Make the final list of information needs from the numbered items, at most {room} needs. Merge items that "
+                "one piece of research would answer, and drop what the needs already on the board cover. C items are the "
+                "standard topics of this field: each one must be carried by a need, made concrete for this question (name the "
+                "actors, places, products, dates); one need may carry two or three related C items. Use the room that is left "
+                "for the P items that add a really different angle. Each need: from (the item numbers it carries); lens; title "
+                "(specific, at most 12 words); question; serves; changes_if; value 0-1; uncertainty 0-1; decisive (true for at "
+                f"most {limit} needs: those whose answer alone could overturn the conclusion)."), SELECT,
+                f"Question: {self.question}\nResolution: {self.frame['resolution']}\nToday: {_now().date()}\n"
+                f"Already on the board:\n" + ("\n".join(existing[:80]) or "(nothing)") + f"\nITEMS:\n{listing}")["needs"]
+        except EngineError as exc:
+            self.note_error("select", exc)
+            reply = []
+            for key, (_, need, required) in items.items():
+                reply.append(dict(_topic(need), **{"from": [key]}) if required or key[0] == "C" else dict(need, **{"from": [key]}))
+        chosen, carried = [], set()
+        for need in reply:
+            sources = [key for key in dict.fromkeys(need["from"]) if key in items]
+            if not sources:
+                continue
+            carried.update(sources)
+            lens = next((items[key][1]["lens"] for key in sources if key[0] == "C"), need["lens"])   # fixed names: same map every run
+            chosen.append((any(items[key][2] for key in sources), list(dict.fromkeys(items[key][0] for key in sources)), dict(need, lens=lens)))
+        chosen += [(True, [operator], _topic(need)) for key, (operator, need, required) in items.items() if required and key not in carried]
+        chosen.sort(key=lambda c: (not c[0], not c[2]["decisive"], -float(c[2]["value"]) * float(c[2]["uncertainty"])))
+        return [(operators, need) for _, operators, need in chosen[:room]]
 
     def _lens_names(self):
         db = board.connect(self.path)
@@ -504,19 +602,20 @@ class Engine:
                       serves=self.frame["resolution"], changes_if="its verdict differs from the other lenses",
                       decisive=True, value=0.8, uncertainty=0.6)["need_id"]
 
-    def _add_need(self, need, operator, titles):
+    def _add_need(self, need, operator, titles, share="last"):
         with self.need_lock:
-            return self._add_need_locked(need, operator, titles)
+            return self._add_need_locked(need, operator, titles, share)
 
-    def _add_need_locked(self, need, operator, titles):
+    def _add_need_locked(self, need, operator, titles, share):
         title = need["title"].strip()[:200]
-        if not title or title.casefold() in titles or any(_similar(title, t) for t in titles):
+        if not title or title.casefold() in titles or any(_similar(title, t) for t in titles) or not self._room(share):
             return None
+        decisive = bool(need["decisive"]) and self._count("AND decisive=1") < DECISIVE_MAX[self.tier]
         try:
             parent = self._lens(need["lens"])
             created = self.b("add_need", run_id=self.run_id, parent=parent, kind="need", title=title,
                              question=need["question"], serves=need["serves"], changes_if=need["changes_if"],
-                             decisive=bool(need["decisive"]), value=min(max(float(need["value"]), 0), 1),
+                             decisive=decisive, value=min(max(float(need["value"]), 0), 1),
                              uncertainty=min(max(float(need["uncertainty"]), 0), 1), operator=operator)
         except ValueError as exc:
             self.note_error(f"add need {title[:40]}", exc)
@@ -536,23 +635,25 @@ class Engine:
 
         def one(lens):
             name = lens["title"].replace(" (lens)", "")
-            reply = self._safe(self.model.ask, "mid", (
+            return lens["id"], name, self._safe(self.model.ask, "mid", (
                 f"Inside the lens '{name}', what would a top specialist examine that is not yet on the board? Propose "
                 "1-5 needs in this lens (same fields as before, lens set to this lens) and list in covered at least "
                 "three angles that needs already on the board cover."), NEEDS,
                 f"Resolution: {self.frame['resolution']}\nNeeds already on the board: {sorted(titles)[:80]}")
-            added = []
-            for need in (reply or {}).get("needs", []):
-                need_id = self._add_need(dict(need, lens=name), "practitioner_method", titles)
-                if need_id:
-                    added.append(need_id)
+
+        replies = self._parallel(one, [lens for lens in lenses if lens["id"] not in done])
+        proposals = [("practitioner_method", dict(need, lens=name)) for _, name, reply in replies for need in (reply or {}).get("needs", [])]
+        added = {}
+        for _, need in self.select(proposals, self._room("lenses"), "mid"):
+            need_id = self._add_need(need, "practitioner_method", titles, "lenses")
+            if need_id:
+                added.setdefault(need["lens"], []).append(need_id)
+        for lens_id, name, reply in replies:
             considered = [c for c in (reply or {}).get("covered", []) if isinstance(c, str) and len(c) >= 15][:12]
             while len(considered) < 3:
                 considered.append(f"Lens {name}: existing needs cover this angle ({len(considered) + 1})")
-            self.b("pass", run_id=self.run_id, kind="expansion", scope=lens["id"], operator="practitioner_method",
-                   added_need_ids=added, considered=considered)
-
-        self._parallel(one, [lens for lens in lenses if lens["id"] not in done])
+            self.b("pass", run_id=self.run_id, kind="expansion", scope=lens_id, operator="practitioner_method",
+                   added_need_ids=added.get(name, []), considered=considered)
 
     def close_lenses(self):
         db = board.connect(self.path)
@@ -629,8 +730,11 @@ class Engine:
         if self.deadline_passed():
             raise EngineError("deadline passed")
         owner = owner or ("analyst-b" if need["status"] == "second_opinion" else "analyst-a")
-        exclude = set(self.used_urls.get(need["id"], set())) if owner == "analyst-b" else set()
-        sources = web_mcp.sources(dict(field=self.frame["field"], query=need["title"] + " " + need["question"]))["sources"][:10]
+        exclude = set(self.used_urls.get(need["id"], set()))     # the second analyst and any rework read other pages
+        query = need["title"] + " " + need["question"]
+        sources = web_mcp.sources(dict(field=self.frame["field"], query=query))["sources"][:10]
+        if self.frame.get("also"):
+            sources += web_mcp.sources(dict(field=self.frame["also"], query=query))["sources"][:5]
         plan = self.model.ask("mid", (
             f"Plan how to answer this information need. Today is {_now().date()}; for a current state, put the present "
             "month and year in the queries and look for the newest report. Give expectation (what you expect to find, before looking); "
@@ -638,8 +742,9 @@ class Engine:
             "class of source, 4 method research, 5 footprint or proxy, 6 bounded estimate, 7 owner-assisted, 8 declared "
             "gap; a decisive need needs at least three levels including one of 4-7), each with signature (host or "
             "method:name), description and url when you know one; queries (2-4 search queries, include Persian ones "
-            "for Iranian subjects); series (CSV or JSON data URLs to compute from, if any). Prefer the registered "
-            "primary sources."),
+            "for Iranian subjects); series (CSV or JSON data URLs to compute from, if any); current (true when the answer "
+            "depends on the present state of things). Prefer primary sources: the registered ones, official data, documents, "
+            "filings, inspection reports, court texts; aim at least one query at such a document rather than at news."),
             PLAN, f"Need: {need['title']}\nQuestion: {need['question']}\nServes: {need['serves']}\nDecisive: "
                   f"{bool(need['decisive'])}\nResolution: {self.frame['resolution']}\nRegistered sources: "
                   f"{json.dumps(sources, ensure_ascii=False)[:5000]}\nHosts known to block: {self.known_blocked[:30]}\n"
@@ -659,6 +764,8 @@ class Engine:
         # A resumed run, a rework or a retry starts from the evidence this analyst had already saved for this need.
         rows = self.saved_rows(need, owner) if self.resumed or instructions else []
         read = {r["url"] for r in rows}
+        if need["title"] == MARKET_ODDS and not rows:
+            rows = self.market_rows(need, owner)
         docs = self.gather(need, plan, exclude | read) if instructions or len(read) < GOOD_DOCS[bool(need["decisive"])] else []
         for doc in docs:
             rows += self.extract(need, doc, owner)
@@ -669,10 +776,31 @@ class Engine:
     def saved_rows(self, need, owner):
         db = board.connect(self.path)
         try:
-            return [dict(r) for r in db.execute("SELECT claim, rung, reliability, url, observed FROM evidence WHERE need=? AND by=? "
+            return [dict(r) for r in db.execute("SELECT claim, rung, reliability, url, observed, origin FROM evidence WHERE need=? AND by=? "
                                                 "AND url IS NOT NULL ORDER BY rowid", (need["id"], owner))]
         finally:
             db.close()
+
+    def market_rows(self, need, owner):
+        """Current prices of the open market questions nearest to the event, read from the venues' own data."""
+        event, found = f"{self.frame.get('event') or self.frame['resolution']}", {}
+        for query in list(dict.fromkeys(self.frame.get("terms_en") or []))[:4]:
+            try:
+                rows = web_mcp.market_odds(query)
+            except web_mcp.FetchFailure as exc:
+                self._log_quiet(need, 1, f"search:markets {query[:80]}", exc.outcome, str(exc))
+                continue
+            self._log_quiet(need, 1, f"search:markets {query[:80]}", "success" if rows else "silent", f"{len(rows)} questions")
+            found.update({(r["venue"], r["question"]): r for r in rows})
+        kept, today = [], _now().date().isoformat()
+        for r in sorted(found.values(), key=lambda r: (-round(_overlap(event, r["question"]), 1), not r["real_money"], -r["volume"]))[:25]:
+            row = dict(claim=f"{r['venue']} ({'real' if r['real_money'] else 'play'} money, volume {r['volume']:,.0f}, closes "
+                             f"{r['ends']}) prices \"{r['question']}\" at {r['probability']:.0%} yes on {today}",
+                       rung=1, reliability="B" if r["real_money"] else "D", url=r["url"], observed=today, origin=r["venue"])
+            row["evidence_id"] = self.b("evidence", run_id=self.run_id, need_id=need["id"], credibility="2", opened=True, by=owner,
+                                        figure=f"{r['probability']:.0%}", **row)["evidence_id"]
+            kept.append(row)
+        return kept
 
     def gather(self, need, plan, exclude):
         wanted = GOOD_DOCS[bool(need["decisive"])]
@@ -750,7 +878,7 @@ class Engine:
         if result.get("refused") or result.get("fetched") is False or result.get("outcome") not in ("success", "partial"):
             return None, result
         with self.lock:
-            self.used_urls.setdefault(need["id"], set()).add(url)
+            self.used_urls.setdefault(need["id"], set()).update({url, result.get("final_url") or url})
         return dict(url=result.get("final_url") or url, text=result.get("text", "")), result
 
     def extract(self, need, doc, owner):
@@ -788,7 +916,8 @@ class Engine:
             except ValueError as exc:
                 self.note_error("evidence", exc)
                 continue
-            row.update(rung=rung, reliability=reliability, evidence_id=saved["evidence_id"], url=doc["url"])
+            row.update(rung=rung, reliability=reliability, evidence_id=saved["evidence_id"], url=doc["url"],
+                       origin=row["origin"][:200] or _host(doc["url"]))
             if isinstance(row.get("hypothesis_scores"), dict):
                 with self.lock:
                     self.scores[saved["evidence_id"]] = (row["hypothesis_scores"], rung, reliability)
@@ -814,11 +943,11 @@ class Engine:
         saved = self.b("evidence", run_id=self.run_id, need_id=need["id"], claim=claim, figure=str(stats["last"]),
                        url=item["url"], origin=_host(item["url"]), reliability="B", credibility="2", rung=1,
                        opened=True, computed=True, by=owner)
-        return [dict(claim=claim, rung=1, reliability="B", evidence_id=saved["evidence_id"], url=item["url"])]
+        return [dict(claim=claim, rung=1, reliability="B", evidence_id=saved["evidence_id"], url=item["url"], origin=_host(item["url"]))]
 
     def conclude(self, need, owner, rows, plan, depth=0, followed=False):
         summary = "\n".join(f"- [{r['rung']}{r['reliability']}, {r.get('observed') or 'undated'}] {r['claim'][:300]} "
-                            f"({r.get('url', '')})" for r in rows[:70])
+                            f"({r.get('url', '')})" for r in _best_first(rows)[:70])
         tier = "strong" if need.get("decisive") and owner != "analyst-b" else "mid"
         verdict = self.model.ask(tier, (
             f"Write the verdict for this need from the evidence rows only. Today is {_now().date()}. status: answered when "
@@ -829,10 +958,11 @@ class Engine:
             "key_figure if one number carries it; confidence high, moderate or low; checks "
             "(contrary_evidence: rows that point the other way; other_explanation: another reading of the same rows; "
             "worst_case: the consequence if this verdict is wrong); gap (why, decision_impact, would_close) when status "
-            "is gap; searches (2-3 web queries that would find exactly the missing part) when status is gap or confidence is low; "
+            "is gap; searches (2-3 web queries that would find exactly the missing part, or the official record or document "
+            "behind a claim that only the press reports); "
             "leads (new questions with value 0-1)."), VERDICT,
             f"Need: {need['question']}\nServes: {need['serves']}\nResolution: {self.frame['resolution']}\n"
-            f"Expectation before looking: {plan['expectation']}\nEVIDENCE:\n{summary or '(none found)'}")
+            f"Expectation before looking: {plan['expectation']}\nEVIDENCE (records and documents first, newest first):\n{summary or '(none found)'}")
         request = dict(run_id=self.run_id, need_id=need["id"], status="gap" if verdict["status"] == "gap" else "answered",
                        owner=owner, answer=verdict["answer"][:6000], verdict=verdict["verdict"][:200],
                        confidence=verdict["confidence"] if verdict["confidence"] in ("high", "moderate", "low") else "low",
@@ -843,14 +973,20 @@ class Engine:
             request["probability"] = band
         if isinstance(verdict.get("key_figure"), (int, float)):
             request["key_figure"] = verdict["key_figure"]
-        weak = request["status"] == "gap" or (need.get("decisive") and request["confidence"] == "low")
+        few_primary = need.get("decisive") and len(_primary_origins(rows)) < 2
+        stale = plan.get("current") and _newest(rows) < (_now() - timedelta(days=FRESH_DAYS)).date().isoformat()
+        weak = request["status"] == "gap" or few_primary or stale or (need.get("decisive") and request["confidence"] == "low")
         if request["status"] == "gap":
             request["gap"] = verdict.get("gap") or dict(why="No sufficient evidence found", decision_impact="unknown",
                                                          would_close="a primary source for this need")
         if weak and not followed and need.get("title") and not self.deadline_passed():
             # Look once for exactly what is missing before settling for a gap or a weak answer. New rows go first.
-            queries = verdict.get("searches") or [f"{need['title']} {_now():%B %Y}"]
-            docs = self.gather(need, dict(queries=queries[:3], routes=[]), {r.get("url") for r in rows})
+            queries = (verdict.get("searches") or [])[:3]
+            if stale or not queries:
+                queries.insert(0, f"{need['title']} {_now():%B %Y}")
+            if few_primary:
+                queries.append(f"{need['title']} official report document data")
+            docs = self.gather(need, dict(queries=queries[:4], routes=[]), {r.get("url") for r in rows} | self.used_urls.get(need.get("id"), set()))
             more = [row for doc in docs for row in self.extract(need, doc, owner)]
             if more:
                 return self.conclude(need, owner, more + rows, plan, depth, True)
@@ -979,8 +1115,8 @@ class Engine:
                 need_id = self._add_need(dict(lens="Leads", title=lead["text"][:150], question=lead["text"],
                                               serves=self.frame["resolution"], changes_if="it contradicts the current verdict",
                                               decisive=lead["value"] >= 0.8, value=lead["value"], uncertainty=0.6),
-                                         "surprise", titles)
-                outcome = f"became need {need_id}" if need_id else "duplicate of an existing need"
+                                         "surprise", titles, "leads")
+                outcome = f"became need {need_id}" if need_id else "duplicate of an existing need, or no room left"
                 promoted += bool(need_id)
             else:
                 outcome = f"dismissed: value {lead['value']:.2f} below the promotion bar"
@@ -996,8 +1132,8 @@ class Engine:
         finally:
             db.close()
         finished = self.analyses("actor_desk")       # desks that reported before an interruption
-        actors = [a for a in actors[:8] if a not in finished]
-        digest = self.digest(6000)
+        actors = [a for a in (self.frame.get("actors") or actors)[:8] if a not in finished]
+        digest = self.digest(30000)
         made = 0
         def one(actor):
             nonlocal made
@@ -1012,7 +1148,7 @@ class Engine:
                 for trace in desk["traces_of_hidden"][:2]:
                     self._add_need(dict(lens="Hidden-side footprints", title=f"Footprint: {trace[:120]}", question=trace,
                                         serves=self.frame["resolution"], changes_if="the trace is present or absent",
-                                        decisive=False, value=0.6, uncertainty=0.7), "footprints", titles)
+                                        decisive=False, value=0.6, uncertainty=0.7), "footprints", titles, "footprints")
             except (EngineError, ValueError) as exc:
                 self.note_error("actor desk", exc)
         self._parallel(one, actors)
@@ -1043,8 +1179,8 @@ class Engine:
             added += bool(self._add_need(dict(lens="Indicators", title=f"Indicator: {item['observable'][:120]}",
                                               question=f"Is this observable now: {item['observable']}?",
                                               serves=self.frame["resolution"], changes_if="the indicator appears",
-                                              decisive=item["cost_to_fake"] == "high", value=0.7, uncertainty=0.7),
-                                         "time", titles))
+                                              decisive=False, value=0.7, uncertainty=0.7),
+                                         "time", titles, "indicators"))
         return added
 
     def digest(self, limit=12000):
@@ -1054,17 +1190,22 @@ class Engine:
                                (self.run_id,)).fetchall()
         finally:
             db.close()
-        lines = [f"- {n['title']} [{n['status']}, {n['confidence'] or '-'}]: {(n['answer'] or '')[:350]}" for n in needs]
+        lines = [f"- {n['title']} [{n['status']}, {n['confidence'] or '-'}]: {(n['answer'] or '')[:900]}" for n in needs]
         return "\n".join(lines)[:limit]
 
-    def integrate(self, scorecard, hypotheses):
+    def integrate(self, scorecard, hypotheses, forecast):
         try:
             result = self.model.ask("strong", (
-                "Integrate the lenses: the causal chain from the wider system to the resolution; whether indices, "
-                "positions, money flows, actions and news agree (agreement); a staging and deception check (what would "
-                "we see if someone wanted us to believe this, and do we see it); non_obvious findings."), INTEGRATE,
-                f"Resolution: {self.frame['resolution']}\nScorecard: {json.dumps(scorecard)}\nHypotheses matrix: "
-                f"{json.dumps(hypotheses)}\nBOARD:\n{self.digest()}")
+                "Integrate the research. causal_chain: from the wider system to the resolution. agreement: whether indices, "
+                "positions, money flows, actions and news agree. staging_check: what we would see if someone wanted us to "
+                "believe this, and whether we see it. non_obvious: 5-7 findings that a well-read person would not already "
+                "know, best first. Look for: a price, date or act that contradicts the common story; two facts from separate "
+                "topics that together mean something neither says alone; who gains from the present story; a limit or deadline "
+                "that will force a move; a widely expected cause that turns out not to matter. Each: finding; evidence (the "
+                "dated facts with their links); common_view (what most people assume instead); so_what (what the reader should "
+                "do or expect differently). Leave out anything that is only a summary."), INTEGRATE,
+                f"Question: {self.question}\nResolution: {self.frame['resolution']}\nForecast: {json.dumps(forecast, ensure_ascii=False)}\n"
+                f"Scorecard: {json.dumps(scorecard)}\nHypotheses matrix: {json.dumps(hypotheses)}\nBOARD:\n{self.board_text(200000)}")
             self.b("analysis", run_id=self.run_id, kind="integrator", title="Integration and deception check", body=result)
             return result
         except EngineError as exc:
@@ -1076,7 +1217,7 @@ class Engine:
             attack = self.model.ask("mid", (
                 "Attack the leading conclusion: pre_mortem (three ways it fails), weakest_assumption, searches (3 search "
                 "queries that would find evidence against it), bold_case (the strongest case for the opposite)."),
-                REDTEAM, f"Leading conclusion: {leading}\nBOARD:\n{self.digest(6000)}")
+                REDTEAM, f"Leading conclusion: {leading}\nBOARD:\n{self.digest(30000)}")
         except EngineError as exc:
             self.note_error("red team", exc)
             return None
@@ -1087,18 +1228,15 @@ class Engine:
                                       uncertainty=0.6), "disagreement", titles)
         rows = []
         if need_id:
-            need = dict(id=need_id, title="Red team", question=attack["weakest_assumption"], decisive=0, status="open",
+            need = dict(id=need_id, title="Red team", question=attack["weakest_assumption"], decisive=1, status="open",
                         serves=self.frame["resolution"])
             self.b("plan_routes", run_id=self.run_id, need_id=need_id, expectation="Evidence against the conclusion",
                    routes=[dict(level=3, signature="search:red-team", description="searches against the conclusion")])
-            for query in attack["searches"][:3]:
-                for url in self._search(need, query)[:2]:
-                    doc, _ = self.fetch(need, url, 3)
-                    if doc:
-                        rows += self.extract(need, doc, "red-team")
+            docs = self.gather(need, dict(queries=attack["searches"][:4], routes=[]), set())
+            rows = [row for found in self._parallel(lambda doc: self.extract(need, doc, "red-team"), docs) for row in found or []]
         try:
             ruling = self.model.ask("strong", "Given the attack and the new evidence, does the leading conclusion survive? "
-                                           "verdict, probability_shift (-0.3..0.3), survives.", REDVERDICT,
+                                           "verdict (what must change in it, if anything), survives.", REDVERDICT,
                                     f"Conclusion: {leading}\nAttack: {json.dumps(attack, ensure_ascii=False)}\nNew evidence:\n"
                                     + "\n".join(f"- [{r['rung']}{r['reliability']}] {r['claim'][:250]}" for r in rows[:20]))
         except EngineError as exc:
@@ -1148,92 +1286,149 @@ class Engine:
         self.b("analysis", run_id=self.run_id, kind="scorecard", title="Lens scorecard", body=result)
         return result
 
-    def aggregate_forecast(self, shift=0.0):
-        if not self.frame.get("is_forecast"):
+    def forecast(self, red):
+        """Probability of the key event: independent estimates of that one event, pooled as the mean of their log odds.
+        Verdict bands of separate needs are never pooled: they describe different events."""
+        event = self.frame.get("event") or self.frame["resolution"]
+        due = self.frame.get("event_by") or self.frame["horizon_end"]
+        paths = self.frame.get("paths") or [event]
+        board_text = self.board_text(120000)
+
+        def one(estimator):
+            tier, start = estimator
+            return self.model.ask(tier, (
+                f"Estimate the probability of this event. Event: {event}\nIt must happen by {due}. Today is {_now().date()}. "
+                f"Start from {start}. Then use the rest of the evidence. reference_class and base_rate (0-1, for a window of "
+                "this length); adjustments (each reason with its evidence, and points: the change in percentage points, + or -); "
+                f"paths: one probability for each of these mutually exclusive ways, in this order, adding up to probability: "
+                f"{json.dumps(paths, ensure_ascii=False)}; probability (0-1) of the event exactly as worded; market_gap (the "
+                "nearest market price, how its question differs from this event, and why your number differs from it; say so "
+                "when there is no price); strongest_against (the best evidence against your number)."), FORECAST,
+                f"RED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\nRESEARCH:\n{board_text}")
+
+        replies = [r for r in self._parallel(one, ESTIMATORS) if r and 0 <= r["probability"] <= 1]
+        if not replies:
             return None
-        db = board.connect(self.path)
-        try:
-            rows = db.execute("SELECT n.title, v.plow, v.phigh FROM verdicts v JOIN needs n ON n.id=v.need WHERE n.run=? "
-                              "AND v.plow IS NOT NULL", (self.run_id,)).fetchall()
-        finally:
-            db.close()
-        estimates = []
-        for r in rows:
-            mid = (r["plow"] + r["phigh"]) / 2
-            weight = 2 if re.search(r"base rate|market|forecast|prediction|analogue|history", r["title"], re.I) else 1
-            estimates += [mid] * weight
-        if not estimates:
-            return None
-        estimates.sort()
-        median = statistics.median(estimates)
-        low = estimates[len(estimates) // 4]
-        high = estimates[(3 * len(estimates)) // 4]
-        probability = round(min(max(median + shift, 0.01), 0.99), 3)
-        result = dict(probability=probability, interquartile=[round(low, 3), round(high, 3)], estimates=len(estimates),
-                      red_team_shift=shift)
-        self.b("analysis", run_id=self.run_id, kind="forecast_inputs", title="Forecast aggregation", body=result)
-        self.b("forecast", run_id=self.run_id, event=self.frame["resolution"][:500], probability=probability,
-               due=self.frame["horizon_end"], criteria=self.frame["resolution"][:1000], source="council-engine")
+        clip = lambda p: min(max(p, 0.01), 0.99)
+        values = sorted(clip(r["probability"]) for r in replies)
+        probability = round(1 / (1 + math.exp(-statistics.mean(math.log(p / (1 - p)) for p in values))), 3)
+        quarter = len(values) // 4
+        shares = [[x / sum(r["paths"]) for x in r["paths"]] for r in replies if len(r["paths"]) == len(paths) and sum(r["paths"]) > 0]
+        nearest = min(replies, key=lambda r: abs(r["probability"] - probability))
+        result = dict(event=event, by=due, probability=probability, interquartile=[values[quarter], values[-1 - quarter]],
+                      spread=[values[0], values[-1]], estimates=len(values),
+                      base_rate=round(statistics.median(r["base_rate"] for r in replies), 3),
+                      paths=[dict(path=name, probability=round(probability * statistics.mean(s[i] for s in shares), 3))
+                             for i, name in enumerate(paths)] if shares else [],
+                      nearest_estimate={k: nearest[k] for k in ("reference_class", "adjustments", "market_gap", "strongest_against")},
+                      all_estimates=[dict(start=start, probability=r["probability"], base_rate=r["base_rate"])
+                                     for (_, start), r in zip(ESTIMATORS, replies)] if len(replies) == len(ESTIMATORS) else [])
+        self.b("analysis", run_id=self.run_id, kind="forecast_inputs", title="Independent estimates of the key event", body=result)
+        self.b("forecast", run_id=self.run_id, event=event[:500], probability=probability, due=due,
+               criteria=self.frame["resolution"][:1000], source="council-engine")
         return result
 
     # 7. answer
-    def skeleton(self, forecast, scorecard, hypotheses, integration, red):
+    def board_text(self, limit=380000):
+        """The whole board for a strong step: every answer in full, then as many evidence rows per need as fit."""
         db = board.connect(self.path)
         try:
-            lenses = db.execute("SELECT id, title, answer FROM needs WHERE run=? AND kind='lens' ORDER BY created",
-                                (self.run_id,)).fetchall()
-            lines, tags = [f"QUESTION: {self.question}", f"RESOLUTION: {self.frame['resolution']}"], []
-            if forecast:
-                lines.append(f"FORECAST: {forecast['probability']:.0%} (interquartile {forecast['interquartile'][0]:.0%}-"
-                             f"{forecast['interquartile'][1]:.0%}, {forecast['estimates']} estimates)")
-            if scorecard:
-                lines.append(f"SCORECARD: {json.dumps(scorecard['horizons'], ensure_ascii=False)}")
-            if hypotheses:
-                lines.append(f"HYPOTHESES RANKING: {hypotheses['ranking']}")
-            for i, lens in enumerate(lenses, 1):
-                tag = f"[L{i}]"
-                tags.append(tag)
-                lines.append(f"{tag} LENS {lens['title']}")
-                for need in db.execute("SELECT id, title, status, answer, confidence, decisive FROM needs WHERE parent=? "
-                                       "ORDER BY decisive DESC", (lens["id"],)):
-                    ev = db.execute("SELECT claim, url, rung, reliability FROM evidence WHERE need=? ORDER BY rung LIMIT 3",
-                                    (need["id"],)).fetchall()
-                    lines.append(f"  - {need['title']} [{need['status']}, {need['confidence'] or '-'}"
-                                 f"{', decisive' if need['decisive'] else ''}]: {(need['answer'] or '')[:500]}")
-                    lines += [f"      · [{e['rung']}{e['reliability']}] {e['claim'][:200]} {e['url'] or ''}" for e in ev]
-            for kind in ("actor_desk", "cross_examination", "owner_request"):
-                for row in db.execute("SELECT title, body FROM analyses WHERE run=? AND kind=?", (self.run_id, kind)):
-                    lines.append(f"{kind.upper()} {row['title']}: {row['body'][:600]}")
+            needs = db.execute("SELECT * FROM needs WHERE run=? AND kind!='lens' AND status!='dropped' ORDER BY decisive DESC, created",
+                               (self.run_id,)).fetchall()
+            verdicts, evidence = {}, {}
+            for v in db.execute("SELECT need, owner, verdict, answer, confidence FROM verdicts WHERE run=? ORDER BY id", (self.run_id,)):
+                verdicts.setdefault(v["need"], {})[v["owner"]] = v
+            for e in db.execute("SELECT need, claim, url, rung, reliability, observed, origin FROM evidence WHERE run=?", (self.run_id,)):
+                evidence.setdefault(e["need"], []).append(dict(e))
+            analyses = db.execute("SELECT kind, title, body FROM analyses WHERE run=? AND kind IN ('actor_desk','backcast',"
+                                  "'cross_examination','hypotheses','red_team','owner_request') ORDER BY kind", (self.run_id,)).fetchall()
         finally:
             db.close()
-        if integration:
-            lines.append(f"INTEGRATION: {json.dumps(integration, ensure_ascii=False)[:2500]}")
-        if red:
-            lines.append(f"RED TEAM: {json.dumps(red, ensure_ascii=False)[:2000]}")
-        state = self.b("status", run_id=self.run_id)
-        lines.append(f"METHOD: {state['needs']} needs, {state['attempts_used']} attempts, blocked hosts "
-                     f"{state['blocked_hosts'][:12]}, model calls {self.model.calls}, escalations {self.model.escalations}")
-        return "\n".join(lines), tags
+        blocks = []
+        for need in needs:
+            text = f"\n## {need['title']} [{need['status']}, confidence {need['confidence'] or '-'}]\n{need['answer'] or ''}"
+            for owner, v in verdicts.get(need["id"], {}).items():
+                if v["answer"] != need["answer"]:
+                    text += f"\nSecond view ({v['confidence']}): {v['answer'][:1500]}"
+            blocks.append((text, [f"- [{e['rung']}{e['reliability']}, {e['observed'] or 'undated'}, {e['origin'][:60]}] {e['claim'][:260]} {e['url'] or ''}"
+                                  for e in _best_first(evidence.get(need["id"], []))]))
+        tail = "".join(f"\n### {a['kind']}: {a['title']}\n{a['body'][:4000]}" for a in analyses)
+        fixed = sum(len(text) for text, _ in blocks) + len(tail)
+        share = max(0, limit - fixed) // max(1, len(blocks))
+        out = []
+        for text, rows in blocks:
+            size, kept = 0, []
+            for row in rows:
+                size += len(row) + 1
+                if size > share:
+                    break
+                kept.append(row)
+            out.append("\n".join([text, *kept]))
+        return ("".join(out) + tail)[:limit]
 
-    def write_answer(self, skeleton, tags):
+    def write_answer(self, forecast, integration, red):
         language = "Persian" if self.language == "fa" else "English"
+        state = self.b("status", run_id=self.run_id)
+        topics = "; ".join(topic["title"] for topic, _ in self.core_topics())
+        number = "" if not forecast else (
+            f" The probability of the key event is exactly {forecast['probability']:.0%}. The {forecast['estimates']} separate estimates "
+            f"ran from {forecast['spread'][0]:.0%} to {forecast['spread'][1]:.0%}; say that this is what the range means.")
+        decision = "" if self.frame.get("is_forecast") else (
+            " Then compare the options side by side: at least four, with doing nothing and one the person did not mention, each with "
+            "money, time, main risk and how to turn back, with the arithmetic worked on the person's own figures. Show how each "
+            "holds up in three or four scenarios with probabilities that add up to 100 %. Say which one you would choose and why.")
         try:
             text = self.model.ask("strong", (
-                f"Write the final answer in {language} for the owner from this research skeleton. Lead with one "
-                "governing sentence and the forecast or position, then three reasons, then every lens in its own short "
-                "section keeping its tag (for example [L1]) at the start of the section heading, the actor desks, the "
-                "contradictions and their outcome, the gaps and what would close them, the indicators to watch with "
-                "thresholds and dates, the red-team result, and a short method note. Keep every number and source as "
-                "given; add nothing that is not in the skeleton."), ANSWER, skeleton)["text"]
+                f"Write the final answer in {language} for the person who asked, from the research below. Today is {_now().date()}.\n"
+                f"Question: {self.question}\nWhat is judged: {self.frame['resolution']}\n"
+                "Use only facts from the research, each with its date and its link in Markdown. Your own estimates are allowed and "
+                "are labelled as judgement. Say plainly when something is unknown. Use no internal words (lens, need, rung, "
+                "desk, board, composite, run, attempts), and explain a technical term where it first appears. Use plain headings of "
+                "your own, in this order, and leave out a part that does not fit the question:\n"
+                f"1. The answer in three sentences: position, probability, and what would change it most.{number} Then one line on "
+                "exactly what counts (who, what, by when, border cases), and one on who this is written for and what you assumed.\n"
+                "2. Where things stand today, with the newest dated facts and what is not known since then.\n"
+                "3. How the conclusion is built: the base rate with its count and period, the separate paths that add up to the "
+                "headline, the market price and why the headline differs from it, and the adjustments with size and reason."
+                f"{decision}\n"
+                "4. Three or four findings that are not obvious, each with what people usually assume, and 'so what'.\n"
+                "5. The people or parties that decide: what each wants, what holds it back, its most likely next move, and how the "
+                "others would answer.\n"
+                f"6. The wider picture: for each of these topics not covered above, two concrete sentences with dated figures, or "
+                f"that nothing reliable was found: {topics}.\n"
+                "7. What is said against what is done: test the main public claims against costly actions; which look like bluff, "
+                "cover or real preparation, and what a surprise would look like.\n"
+                "8. A table of 6-8 signals: what to watch, threshold, date to check, and the new probability or changed decision.\n"
+                "9. What to do: the first step this week, dated decision points, if-then steps for each level of probability or "
+                "result, what to do in two or three different situations the reader may be in, and the next review date. In "
+                "medicine, law or money at risk, say what needs a professional and what cannot wait.\n"
+                "10. What is weak: gaps, sources that disagree, blocked sources, and what would close each.\n"
+                "Then the list of sources. At most 2500 words before that list. Leave out stale or marginal items."), ANSWER,
+                f"FORECAST: {json.dumps(forecast, ensure_ascii=False)}\nINTEGRATION: {json.dumps(integration, ensure_ascii=False)}\n"
+                f"RED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\nBLOCKED SOURCES: {state['blocked_hosts'][:20]}\n"
+                f"RESEARCH:\n{self.board_text()}")["text"]
         except EngineError as exc:
             self.note_error("answer", exc)
-            text = skeleton
-        missing = [t for t in tags if t not in text]
+            text = (f"{forecast['event']}: {forecast['probability']:.0%}\n\n" if forecast else "") + self.digest(40000)
+        return self.check_answer(text, forecast)
+
+    def check_answer(self, text, forecast):
+        """Links that are not in the evidence are taken out, and the headline number must be the computed one."""
+        db = board.connect(self.path)
+        try:
+            known = {_page_key(r[0]) for r in db.execute("SELECT DISTINCT url FROM evidence WHERE run=? AND url IS NOT NULL", (self.run_id,))}
+        finally:
+            db.close()
+        unknown = sorted({url for url in re.findall(r"https?://[^\s)\]>\"]+", text) if _page_key(url.rstrip(".,;")) not in known})
+        for url in unknown:
+            text = re.sub(r"\[([^\]]*)\]\(" + re.escape(url) + r"\)", r"\1", text).replace(url, "")
+        missing = bool(forecast) and f"{forecast['probability'] * 100:.0f}" not in web_mcp.normalize(text)
         if missing:
-            appendix = [line for line in skeleton.splitlines() if any(line.startswith(t) for t in missing)]
-            text += "\n\n" + "\n".join(appendix)
-            self.b("analysis", run_id=self.run_id, kind="answer_check", title="Lenses restored", body=missing)
-        return re.sub(r"\[L\d+\]\s*", "", text)
+            text = f"**{forecast['probability']:.0%}** · {forecast['event']}\n\n{text}"
+        if unknown or missing:
+            self.b("analysis", run_id=self.run_id, kind="answer_check", title="Answer corrected",
+                   body=dict(links_removed=unknown, headline_added=missing))
+        return text
 
     # owner inbox
     def inbox(self):
@@ -1358,13 +1553,10 @@ class Engine:
         scorecard = self.scorecard()
         leading = self.answer_draft()[:3000]
         red = self.red_team(leading)
-        shift = (red or {}).get("ruling") or {}
-        shift = max(-0.3, min(0.3, float(shift.get("probability_shift", 0) or 0)))
-        forecast = self.aggregate_forecast(shift)
-        integration = self.integrate(scorecard, hypotheses)
+        forecast = self.forecast(red)
+        integration = self.integrate(scorecard, hypotheses, forecast)
         self.tidy()                                  # the red team may have added a need and a lens
-        skeleton, tags = self.skeleton(forecast, scorecard, hypotheses, integration, red)
-        answer = self.write_answer(skeleton, tags)
+        answer = self.write_answer(forecast, integration, red)
         self.b("snapshot", run_id=self.run_id, answer=answer[:40000])
         (self.state_dir / f"{self.run_id}.answer.md").write_text(answer, encoding="utf-8")
         lessons = self.lessons_learned()
@@ -1463,6 +1655,31 @@ class Engine:
             lessons.append(f"Hosts that blocked: {', '.join(bad)}; use archives, feeds or equivalents")
         lessons.append(f"Run used {self.model.calls} model calls with {self.model.escalations} escalations")
         return lessons
+
+
+def _topic(topic):
+    """A standard topic as a need, when the model did not word it for the question."""
+    return dict(dict(serves="the answer", changes_if="it differs from the present view", decisive=False, value=0.7, uncertainty=0.6), **topic)
+
+
+def _best_first(rows):
+    """Records and documents first, then statements and analysis, then press; the newest first within each."""
+    kind = lambda row: 0 if row["rung"] <= 3 else 1 if row["rung"] <= 5 else 2
+    return sorted(sorted(rows, key=_observed, reverse=True), key=kind)
+
+
+def _primary_origins(rows):
+    """Distinct sources that are a record, a binding document or a costly action (rungs 1-3)."""
+    return {(row.get("origin") or _host(row.get("url"))).casefold() for row in rows if row["rung"] <= 3}
+
+
+def _observed(row):
+    """The date a row describes as YYYY-MM[-DD], or empty text."""
+    return (re.match(r"20\d\d-\d\d(-\d\d)?", str(row.get("observed"))) or [""])[0]
+
+
+def _newest(rows):
+    return max(map(_observed, rows), default="")
 
 
 def _page_key(url):

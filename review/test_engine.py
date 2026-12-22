@@ -26,15 +26,22 @@ class FakeModel:
             self.calls += 1
             self.counter += 1
             n = self.counter
-        reply = self.reply(schema, task, n)
+        reply = self.select(context) if schema is engine.SELECT else self.reply(schema, task, n)
         problems = engine.check(schema, reply)
         assert not problems, (schema, problems)
         return reply
 
+    def select(self, context):
+        """Keep every proposal as its own need."""
+        items = [line.split(" | ") for line in context.split("ITEMS:\n")[1].splitlines()]
+        return dict(needs=[{"from": [key], "lens": lens, "title": title, "question": question, "serves": "s", "changes_if": "c",
+                            "decisive": key[0] == "P", "value": 0.8, "uncertainty": 0.6} for key, lens, title, question in items])
+
     def reply(self, schema, task, n):
         if schema is engine.SHARPEN:
             return dict(resolution="Acknowledged strike before 2027-03-31", horizon_end="2027-03-31", field="geopolitics",
-                        is_forecast=True, hypotheses=["war", "coercion", "deal"], terms_en=["iran strike"], terms_fa=["حمله"])
+                        is_forecast=True, event="Acknowledged strike", event_by="2027-03-31", paths=["US", "Israel"],
+                        actors=["US", "Iran"], hypotheses=["war", "coercion", "deal"], terms_en=["iran strike"], terms_fa=["حمله"])
         if schema is engine.NEEDS:
             operator = task.split("'")[1] if "'" in task else f"lens{n}"
             if "Inside the lens" in task:
@@ -75,16 +82,20 @@ class FakeModel:
             return dict(preconditions=[dict(step="s", observable=f"tanker surge {n}", lead_time="weeks",
                                             cost_to_fake="high")])
         if schema is engine.INTEGRATE:
-            return dict(causal_chain="c", agreement="lenses agree", staging_check="no staging seen", non_obvious=["n"])
+            return dict(causal_chain="c", agreement="lenses agree", staging_check="no staging seen",
+                        non_obvious=[dict(finding="f", evidence="e", common_view="v", so_what="s")])
         if schema is engine.REDTEAM:
             return dict(pre_mortem=["a", "b", "c"], weakest_assumption="posture stays", searches=["counter evidence"],
                         bold_case="sudden strike")
         if schema is engine.REDVERDICT:
-            return dict(verdict="survives", probability_shift=0.02, survives=True)
+            return dict(verdict="survives", survives=True)
+        if schema is engine.FORECAST:
+            return dict(reference_class="r", base_rate=0.2, adjustments=[dict(reason="a", points=5.0)], paths=[0.2, 0.1],
+                        probability=0.3, market_gap="none", strongest_against="s")
         if schema is engine.ESTIMATE:
             return dict(low=0.1, high=0.3, basis="base rate")
         if schema is engine.ANSWER:
-            return dict(text="Answer. " + " ".join(f"[L{i}] section" for i in range(1, 3)))
+            return dict(text="Answer: 30%. [Report](https://data.example.org/report) and [rumour](https://made-up.example.org/x).")
         raise AssertionError(f"unexpected schema {schema}")
 
 
@@ -99,6 +110,9 @@ class EngineCase(unittest.TestCase):
             mock.patch.object(web_mcp, "search_web", side_effect=lambda r: dict(
                 engine="fake", results=[dict(title="t", url=f"https://news{abs(hash(r['query'])) % 97}.example.org/a",
                                              snippet="s")])),
+            mock.patch.object(web_mcp, "market_odds", side_effect=lambda q: [dict(
+                question="Strike by March 31?", probability=0.4, volume=9000.0, ends="2027-03-31", venue="Polymarket",
+                real_money=True, url="https://polymarket.com/event/x")]),
             mock.patch.object(web_mcp, "chrome", return_value=None),
             mock.patch.object(web_mcp, "wayback_url", return_value=None),
         ]
@@ -135,21 +149,100 @@ class EngineRunTests(EngineCase):
                      "forecast_inputs"):
             self.assertIn(kind, kinds)
         self.assertEqual(len(forecasts), 1)
-        self.assertAlmostEqual(forecasts[0][0], 0.27, places=2)    # median 0.25 plus the red-team shift
-        self.assertNotIn("[L1]", answer)
+        self.assertAlmostEqual(forecasts[0][0], 0.3, places=2)     # five equal estimates; the 0.2-0.3 verdict bands are not used
+        self.assertIn("(https://data.example.org/report)", answer)
+        self.assertNotIn("made-up.example.org", answer)            # a link that is not in the evidence is taken out
         progress = json.loads((Path(self.tmp.name) / "runs" / "job-test000001.engine.json").read_text())
         self.assertEqual(progress["phase"], "done")
         self.assertEqual(progress["run_id"], eng.run_id)
         self.assertTrue(board.handle("lens_library", {"field": "geopolitics"})["lenses"])
 
-    def test_missing_lens_sections_are_restored(self):
-        model = FakeModel()
-        eng = engine.Engine(model=model, state_dir=Path(self.tmp.name) / "runs")
-        eng.run_id = "x"
-        eng.language = "en"
-        with mock.patch.object(eng, "b", return_value={"saved": True}):
-            text = eng.write_answer("[L1] LENS A\n[L2] LENS B\n[L3] LENS C", ["[L1]", "[L2]", "[L3]"])
-        self.assertIn("LENS C", text)
+
+class MapTests(EngineCase):
+    def engine(self, tier="standard"):
+        eng = engine.Engine(model=FakeModel(), state_dir=Path(self.tmp.name) / "runs")
+        eng.run_id = board.handle("start", dict(question="q", resolution="r", tier=tier))["run_id"]
+        eng.tier, eng.question, eng.known_blocked = tier, "q", []
+        eng.frame = dict(resolution="strike", field="geopolitics", is_forecast=True, event="strike on Iran", event_by="2027-03-31",
+                         terms_en=["iran strike"], horizon_end="2027-03-31", hypotheses=["a", "b"], paths=["US", "Israel"])
+        return eng
+
+    def need(self, title, value=0.5, **more):
+        return dict(dict(lens="Actors", title=title, question=f"{title}?", serves="s", changes_if="c", decisive=True, value=value,
+                         uncertainty=0.5), **more)
+
+    def test_required_topics_are_always_carried_and_merged_proposals_credit_every_operator(self):
+        eng = self.engine()
+        core = eng.core_topics()
+        reply = dict(needs=[{**self.need("US Congress limits"), "from": ["C1", "P1", "P2", "Z9"]}, {**self.need("No source"), "from": []}])
+        with mock.patch.object(eng.model, "ask", return_value=reply):
+            chosen = eng.select([("actors", self.need("one")), ("strategy", self.need("two"))], 18, "strong", core)
+        self.assertEqual(len(chosen), len(core))                   # one merged need, and every other required topic as written
+        merged = next(c for c in chosen if c[1]["title"] == "US Congress limits")
+        self.assertEqual(merged[0], [core[0][0]["operator"], "actors", "strategy"])
+        self.assertEqual(merged[1]["lens"], core[0][0]["lens"])    # the fixed lens name, so two runs share a map
+
+    def test_the_map_keeps_room_and_few_needs_are_decisive(self):
+        eng = self.engine()
+        titles = set()
+        for i in range(60):
+            eng._add_need(self.need(f"topic number {i} alpha{i}"), "actors", titles, "expansion")
+        self.assertEqual(eng._count(), 18)
+        self.assertEqual(eng._count("AND decisive=1"), engine.DECISIVE_MAX["standard"])
+        self.assertIsNone(eng._add_need(self.need("late lens need"), "actors", titles, "expansion"))
+        self.assertIsNotNone(eng._add_need(self.need("red team evidence"), "disagreement", titles))
+
+    def test_every_field_has_topics_with_known_operators(self):
+        fields = json.loads(web_mcp.SOURCES_FILE.read_text(encoding="utf-8"))["fields"]
+        self.assertEqual(set(engine.CORE["fields"]), set(fields))
+        for name, topics in engine.CORE["fields"].items():
+            self.assertLessEqual(len({t["lens"] for t in topics + engine.CORE["always"]}), engine.MAX_LENSES["standard"], name)
+            for topic in topics + engine.CORE["always"]:
+                self.assertIn(topic["operator"], board.OPERATORS)
+
+    def test_market_prices_become_records_and_sort_first(self):
+        eng = self.engine()
+        need = dict(id=eng._add_need(self.need(engine.MARKET_ODDS), "adjacency", set()), title=engine.MARKET_ODDS)
+        rows = eng.market_rows(need, "analyst-a")
+        self.assertIn("40% yes", rows[0]["claim"])
+        self.assertEqual(engine._primary_origins(rows), {"polymarket"})
+        press = dict(rung=6, observed="2026-12-21", origin="Paper", claim="c")
+        old, new = dict(rung=2, observed="2025-01-01", claim="old"), dict(rung=2, observed="2026-12-01", claim="new")
+        self.assertEqual(engine._best_first([press, old, new]), [new, old, press])
+        self.assertEqual(engine._newest([press, old, dict(rung=6, observed="last week")]), "2026-12-21")
+
+    def test_estimates_of_one_event_are_pooled_in_log_odds(self):
+        eng = self.engine()
+        answers = iter([0.1, 0.2, 0.3, 0.4, 0.9])
+        with mock.patch.object(eng.model, "ask", side_effect=lambda *a: dict(
+                reference_class="r", base_rate=0.2, adjustments=[], paths=[0.3, 0.1], probability=next(answers), market_gap="m",
+                strongest_against="s")):
+            result = eng.forecast(None)
+        self.assertAlmostEqual(result["probability"], 0.371, places=2)
+        self.assertEqual((result["interquartile"], result["spread"]), ([0.2, 0.4], [0.1, 0.9]))
+        self.assertAlmostEqual(sum(p["probability"] for p in result["paths"]), result["probability"], places=2)
+
+    def test_the_writer_sees_full_answers_and_the_best_rows_that_fit(self):
+        eng = self.engine()
+        need = eng._add_need(self.need("one"), "actors", set())
+        for i in range(40):
+            board.handle("evidence", dict(run_id=eng.run_id, need_id=need, claim=f"claim {i} " + "x" * 200, origin="o", reliability="B",
+                                          credibility="2", rung=6 if i else 1, opened=True, url=f"https://e.example.org/{i}"))
+        db = board.connect()
+        db.execute("UPDATE needs SET answer=?, status='answered' WHERE id=?", ("long answer " * 200, need))
+        db.commit()
+        db.close()
+        text = eng.board_text(6000)
+        self.assertLessEqual(len(text), 6000)
+        self.assertIn("long answer " * 200, text)
+        self.assertIn("claim 0 ", text)
+        self.assertIn("claim 39 ", eng.board_text())
+
+    def test_a_headline_without_the_computed_number_is_corrected(self):
+        eng = self.engine()
+        forecast = dict(probability=0.354, event="strike")
+        self.assertTrue(eng.check_answer("No number here", forecast).startswith("**35%**"))
+        self.assertEqual(eng.check_answer("احتمال ۳۵٪ است", forecast), "احتمال ۳۵٪ است")
 
 
 class ModelTests(unittest.TestCase):
@@ -204,9 +297,38 @@ class ScoreTests(unittest.TestCase):
             board.handle("evidence", dict(run_id=run, need_id=need, claim="m", origin="m", reliability="C",
                                           credibility="3", rung=6, opened=False, url="https://m.example.org"))
             parts = score.board_criteria(run)
-            self.assertEqual(parts["access"], 50.0)
+            self.assertEqual((parts["access"], parts["access_rows"]), (0.0, 50.0))      # one primary origin is not two
+            board.handle("evidence", dict(run_id=run, need_id=need, claim="c2", origin="other", reliability="A", credibility="1",
+                                          rung=2, opened=True, url="https://y.example.org"))
+            self.assertEqual(score.board_criteria(run)["access"], 100.0)
             self.assertEqual(parts["discipline"], 50.0)
             self.assertIsNone(parts["reproducibility"])
+
+
+    def test_the_headline_comes_from_the_other_model_family(self):
+        import contextlib, importlib.util, io
+        spec = importlib.util.spec_from_file_location("score", Path(__file__).resolve().parents[1] / "tools/eval/score.py")
+        score = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(score)
+
+        def ask(family, prompt):
+            mark = 60 if family == "gpt" else 90
+            if "CHECKLIST" in prompt:
+                return dict(covered=[1], mentioned_only=[1, 2], missing=[])
+            if "CRITERIA:" in prompt:
+                return dict(verdicts={"1": "yes", "2": "unknown"}, failed="rest")
+            return dict(framing=mark, insight=mark, honesty=mark, actionability=mark, reasons="r")
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"COUNCIL_BOARD_DB": tmp + "/b.sqlite3"}), \
+                mock.patch.object(score.judges, "ask", ask), contextlib.redirect_stdout(io.StringIO()) as out:
+            run = board.handle("start", dict(question="q", resolution="r", tier="quick"))["run_id"]
+            answer = Path(tmp) / "a.md"
+            answer.write_text("answer")
+            score.main([run, "--case", "war", "--answer", str(answer)])
+        result = json.loads(out.getvalue())
+        self.assertEqual((result["parts"]["insight"], result["claude_minus_gpt"]["insight"]), (60.0, 30.0))
+        self.assertLess(result["score"], result["score_claude_judge"])
+        self.assertLess(result["parts"]["depth"], result["parts"]["breadth"])   # item 1 counts once, item 2 is a mention
+        self.assertEqual(result["gpt"]["yes_no"]["insight"], 12.5)
 
 
 class RobustnessTests(unittest.TestCase):
@@ -380,7 +502,7 @@ class GapFollowUpTests(EngineCase):
                 mock.patch.object(eng, "b", return_value=dict(closed=True)) as board_call:
             eng.conclude(dict(id="n", title="t", question="q", serves="s", decisive=1), "analyst-a",
                          [dict(rung=2, reliability="A", claim="old fact", url="u1")], dict(expectation="e"))
-        self.assertEqual(gather.call_args.args[1]["queries"], ["newest status"])
+        self.assertEqual(gather.call_args.args[1]["queries"], ["newest status", "t official report document data"])
         gather.assert_called_once()
         self.assertLess(prompts[1].index("new fact"), prompts[1].index("old fact"))
         self.assertEqual([c.args[0] for c in board_call.call_args_list], ["close"])

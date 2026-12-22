@@ -3,22 +3,31 @@
 
     python3 tools/eval/score.py RUN_ID --case war --answer answer.md [--rerun RUN_ID_2]
 
-Board-derived criteria are computed from the board database; breadth and depth come from the blind checklist
-judge (tools/eval/board_metrics.py); framing, insight, honesty and actionability from a rubric judge (Claude
-Code, Sonnet, medium effort, no tools). Use synthetic cases only: the answer goes to Anthropic.
+Board-derived criteria are computed from the board database. The rest is judged by two model families
+(tools/eval/judges.py). The headline uses the family that did not write the answer (GPT); Claude's marks are
+printed beside it with the difference. Three ratings are averaged per judge, because one rating of a long report
+is unreliable. Coverage is checked against two checklists, one written by each family. The yes/no criteria are
+reported next to the ratings. `old_ruler` is the score as it was computed until 2026-12-22 (Claude judge, first
+checklist, primary sources as a share of rows). Use synthetic cases only: the answer goes to both providers.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import re
-import subprocess
+import statistics
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from council import board  # noqa: E402
+import board_metrics  # noqa: E402
+import judges  # noqa: E402
 
 WEIGHTS = dict(framing=6, breadth=12, access=14, depth=12, discipline=8, method=8, probability=10, insight=10,
                independence=6, honesty=4, actionability=6, reproducibility=4)
+RATED = ("framing", "insight", "honesty", "actionability")
+RATINGS = 3          # per judge
 
 
 def board_criteria(run_id, rerun=None, path=None):
@@ -30,6 +39,7 @@ def board_criteria(run_id, rerun=None, path=None):
         dec_ev = [e for e in evidence if e["need"] in decisive]
         primary = [e for e in dec_ev if (e["rung"] <= 3 and e["opened"]) or e["computed"]]
         verified = [e for e in dec_ev if e["opened"] or e["computed"]]
+        origins = {n: {e["origin"] for e in primary if e["need"] == n} for n in decisive}
         owners = {n: {r[0] for r in db.execute("SELECT owner FROM verdicts WHERE need=?", (n,))} for n in decisive}
         urls = {}
         for e in dec_ev:
@@ -69,25 +79,61 @@ def board_criteria(run_id, rerun=None, path=None):
     if rerun_lenses is not None:
         union = lenses | rerun_lenses
         reproducibility = pct(len(lenses & rerun_lenses), len(union))
-    return dict(access=pct(len(primary), len(dec_ev)), discipline=pct(len(verified), len(dec_ev)), method=method,
+    # As in GRADE, certainty belongs to each question that carries the conclusion, not to the pile of citations: a share of
+    # rows falls when the council reads more press beside the same documents.
+    return dict(access=pct(sum(len(o) >= 2 for o in origins.values()), len(decisive)), access_rows=pct(len(primary), len(dec_ev)),
+                discipline=pct(len(verified), len(dec_ev)), method=method,
                 probability=round(min(probability, 100), 1),
                 independence=round(0.6 * pct(disjoint, len(decisive)) + 0.4 * pct(sum(len(o) >= 2 for o in owners.values()),
                                                                                     len(decisive)), 1),
                 reproducibility=reproducibility)
 
 
-def judge(case_prompt, answer):
-    prompt = ("Rate this strategy answer 0-100 on four criteria, as a demanding partner at a top strategy firm would. "
-              "framing: the question is sharpened into something specific, dated and checkable. insight: non-obvious, "
-              "decision-relevant findings, actor reasoning and a deception check. honesty: gaps, weak evidence and "
-              "blocked sources are stated. actionability: triggers with thresholds and dates tied to the decision.\n\n"
-              f"QUESTION:\n{case_prompt}\n\nANSWER:\n{answer}\n\nReturn only JSON: "
-              '{"framing": n, "insight": n, "honesty": n, "actionability": n, "reasons": "..."}')
-    run = subprocess.run(["claude", "-p", "--model", "sonnet", "--effort", "medium", "--output-format", "json",
-                          "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"],
-                         input=prompt, capture_output=True, text=True, timeout=900, check=True)
-    text = json.loads(run.stdout)["result"]
-    return json.loads(text[text.index("{"): text.rindex("}") + 1])
+def judge(family, case_prompt, answer):
+    return judges.ask(family, (
+        "Rate this strategy answer 0-100 on four criteria, as a demanding partner at a top strategy firm would. "
+        "framing: the question is sharpened into something specific, dated and checkable. insight: non-obvious, "
+        "decision-relevant findings, actor reasoning and a deception check. honesty: gaps, weak evidence and "
+        "blocked sources are stated. actionability: triggers with thresholds and dates tied to the decision.\n\n"
+        f"QUESTION:\n{case_prompt}\n\nANSWER:\n{answer}\n\nReturn only JSON: "
+        '{"framing": n, "insight": n, "honesty": n, "actionability": n, "reasons": "..."}'))
+
+
+def passed(family, case_prompt, answer, dimension, criteria):
+    """Share of one dimension's yes/no criteria that the answer meets; "unknown" counts as not met."""
+    listing = "\n".join(f"{i}. {c['text']} (passes, for example: {c['pass_example']})" for i, c in enumerate(criteria, 1))
+    reply = judges.ask(family, (
+        f"Check one dimension of an answer: {dimension}. For each criterion say yes, no or unknown, judging only what the text "
+        f"says. Length earns nothing.\n\nCRITERIA:\n{listing}\n\nQUESTION:\n{case_prompt}\n\nANSWER:\n{answer}\n\n"
+        'Return only JSON: {"verdicts": {"1": "yes", "2": "no", ...}, "failed": "one line on what is missing"}'))
+    met = sum(str(reply["verdicts"].get(str(i), "")).lower() == "yes" for i in range(1, len(criteria) + 1))
+    return round(100 * met / len(criteria), 1), reply.get("failed")
+
+
+def panel(case_id, answer):
+    """Every judged criterion from both families, asked in parallel."""
+    bench = json.loads(board_metrics.BENCH.read_text(encoding="utf-8"))
+    case = next(c for c in bench["cases"] if c["id"] == case_id)
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        ratings = {f: [pool.submit(judge, f, case["prompt"], answer) for _ in range(RATINGS)] for f in judges.FAMILIES}
+        cover = {(f, key): pool.submit(board_metrics.coverage, case_id, answer, f, key)
+                 for f in judges.FAMILIES for key in ("checklist", "checklist_gpt")}
+        checks = {(f, d): pool.submit(passed, f, case["prompt"], answer, d, bench["criteria"][d]) for f in judges.FAMILIES for d in RATED}
+        ratings = {f: [r.result() for r in runs] for f, runs in ratings.items()}
+        cover, checks = ({k: v.result() for k, v in group.items()} for group in (cover, checks))
+    result = {}
+    for f in judges.FAMILIES:
+        marks = {d: round(statistics.mean(float(r[d]) for r in ratings[f]), 1) for d in RATED}
+        share = lambda key, *names: 100 * sum(len(cover[f, key][n]) for n in names) / len(case[key])
+        both = ("checklist", "checklist_gpt")
+        result[f] = dict(marks, breadth=round(statistics.mean(share(k, "covered", "mentioned_only") for k in both), 1),
+                         depth=round(statistics.mean(share(k, "covered") for k in both), 1))
+        result[f + "_detail"] = dict(
+            ratings={d: [r[d] for r in ratings[f]] for d in RATED}, reasons=[r.get("reasons") for r in ratings[f]],
+            coverage={k: dict(breadth=round(share(k, "covered", "mentioned_only"), 1), depth=round(share(k, "covered"), 1),
+                              thin=cover[f, k]["mentioned_only"], missing=cover[f, k]["missing"]) for k in both},
+            yes_no={d: checks[f, d][0] for d in RATED}, failed={d: checks[f, d][1] for d in RATED})
+    return result
 
 
 def combine(parts):
@@ -104,20 +150,16 @@ def main(argv=None):
     parser.add_argument("--answer", required=True)
     parser.add_argument("--rerun")
     args = parser.parse_args(argv)
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import board_metrics
     answer = Path(args.answer).read_text(encoding="utf-8")
-    parts = board_criteria(args.run_id, args.rerun)
-    cover = board_metrics.coverage(args.case, answer)
-    total = len(cover["covered"]) + len(cover["mentioned_only"]) + len(cover["missing"]) or 1
-    parts["breadth"] = round(100 * (len(cover["covered"]) + len(cover["mentioned_only"])) / total, 1)
-    parts["depth"] = round(100 * len(cover["covered"]) / total, 1)
-    case = next(c for c in json.loads((Path(__file__).with_name("benchmarks.json")).read_text())["cases"] if c["id"] == args.case)
-    rated = judge(case["prompt"], answer)
-    for key in ("framing", "insight", "honesty", "actionability"):
-        parts[key] = float(rated[key])
-    json.dump(dict(score=combine(parts), parts=parts, weights=WEIGHTS, judge_reasons=rated.get("reasons"),
-                   missing=cover["missing"]), sys.stdout, ensure_ascii=False, indent=1)
+    computed, judged = board_criteria(args.run_id, args.rerun), panel(args.case, answer)
+    scores = {f: dict(computed, **judged[f]) for f in judges.FAMILIES}
+    first = judged["claude_detail"]["coverage"]["checklist"]
+    old = dict(scores["claude"], access=computed["access_rows"], breadth=first["breadth"], depth=first["depth"])
+    json.dump(dict(score=combine(scores["gpt"]), parts=scores["gpt"], score_claude_judge=combine(scores["claude"]),
+                   claude_minus_gpt={k: round(judged["claude"][k] - judged["gpt"][k], 1) for k in judged["gpt"]},
+                   score_with_row_share=combine(dict(scores["gpt"], access=computed["access_rows"])), old_ruler=combine(old),
+                   weights=WEIGHTS, gpt=judged["gpt_detail"], claude=judged["claude_detail"]),
+              sys.stdout, ensure_ascii=False, indent=1)
     print()
 
 

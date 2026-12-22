@@ -1,0 +1,89 @@
+{
+  "note": "Standard topics a professional of the field always examines. The engine puts them on every map, made concrete for the question, so that two runs start from the same map and no obvious angle is missed. lens = the group the topic belongs to; operator = the expansion operator it counts for. Base rates and market odds are added by the engine itself.",
+  "always": [
+    {"lens": "Where things stand", "operator": "time", "title": "Newest confirmed state of affairs", "question": "What is the newest dated, confirmed state of this matter, and what has changed in the last 30 days?"},
+    {"lens": "Odds and precedents", "operator": "disagreement", "title": "Where serious experts disagree", "question": "On which point do serious experts disagree, and what does each side rest on?"}
+  ],
+  "fields": {
+    "general": [
+      {"lens": "Problem and goal", "operator": "practitioner_method", "title": "Real problem behind the question", "question": "Which underlying problem or goal does the question serve, and how would success be measured?"},
+      {"lens": "Options", "operator": "strategy", "title": "Options, including ones not mentioned", "question": "Which genuinely different options exist, including doing nothing and options the person did not name?"},
+      {"lens": "Costs and limits", "operator": "mechanism", "title": "Full cost in money, time and effort", "question": "What does each option cost in money, time, skills and running effort, with figures from comparable cases?"},
+      {"lens": "Odds and precedents", "operator": "adjacency", "title": "What comparable cases show", "question": "What happened in documented comparable cases, successes and failures, and why?"},
+      {"lens": "People and incentives", "operator": "actors", "title": "Who is affected and what they want", "question": "Who decides, gains, loses or must cooperate, and what will each of them do?"},
+      {"lens": "Costs and limits", "operator": "rules_constraints", "title": "Rules and hard limits", "question": "Which laws, contracts, technical or physical limits bind the choice?"},
+      {"lens": "Risks", "operator": "footprints", "title": "Risks, early signs and reversibility", "question": "How does each option fail, which early signs show it, and what does it cost to turn back?"}
+    ],
+    "geopolitics": [
+      {"lens": "Actors and decisions", "operator": "actors", "title": "First party: who decides, aims and limits", "question": "Who decides on the first side, what do they want, what holds them back at home, and what red lines have they stated?"},
+      {"lens": "Actors and decisions", "operator": "actors", "title": "Second party: who decides, aims and limits", "question": "Who decides on the second side, which factions compete, what is their economic room, and what red lines have they stated?"},
+      {"lens": "Actors and decisions", "operator": "strategy", "title": "Allies and spoilers who can act alone", "question": "Which ally or spoiler could start or stop events without the main parties, and what are its incentives?"},
+      {"lens": "Actors and decisions", "operator": "adjacency", "title": "Neighbouring states", "question": "What do the neighbouring states want, allow or refuse (bases, airspace, mediation)?"},
+      {"lens": "Actors and decisions", "operator": "adjacency", "title": "Outside great powers", "question": "What do the outside great powers gain or lose, and what have they done recently?"},
+      {"lens": "Force and logistics", "operator": "footprints", "title": "Force posture and readiness", "question": "Which forces, munitions and defences are in place or moving, compared with the period before earlier strikes?"},
+      {"lens": "Force and logistics", "operator": "footprints", "title": "Evacuations, airspace and civil preparation", "question": "What do embassy notices, airspace bulletins, airline schedules and civil-defence steps show now?"},
+      {"lens": "Markets and costs", "operator": "footprints", "title": "Shipping traffic and war-risk insurance", "question": "What do ship traffic, incident reports, listed areas and war-risk premiums show now?"},
+      {"lens": "Markets and costs", "operator": "adjacency", "title": "Energy, gold and volatility prices", "question": "What risk do oil, gold and their volatility price in now, compared with earlier crises?"},
+      {"lens": "Diplomacy and pressure", "operator": "strategy", "title": "Talks, mediators and offers", "question": "Which talks or channels are open, who mediates, what is offered, and which dates are set?"},
+      {"lens": "Diplomacy and pressure", "operator": "mechanism", "title": "Sanctions and economic pressure", "question": "Which sanctions or economic measures are in force or coming, and what do they change in the parties' behaviour?"},
+      {"lens": "Diplomacy and pressure", "operator": "rules_constraints", "title": "Legal and political limits on force", "question": "Which laws, votes, elections or mandates limit or permit the use of force before the date?"},
+      {"lens": "Where things stand", "operator": "mechanism", "title": "Status of the contested programme or territory", "question": "What do inspections, official reports and independent measurements say about the core dispute, and how old are they?"},
+      {"lens": "Information and deception", "operator": "information_environment", "title": "Statements compared with costly actions", "question": "Where do public statements and costly actions disagree, and who gains from the present story?"}
+    ],
+    "markets": [
+      {"lens": "Price and trend", "operator": "practitioner_method", "title": "Trend, momentum and volatility on several timeframes", "question": "What do trend, momentum, volatility and key levels, computed from the price history, show on short, medium and long horizons?"},
+      {"lens": "Positioning and flows", "operator": "actors", "title": "Positioning by trader group and open interest", "question": "How are the trader groups positioned, how has it changed, and what followed similar extremes?"},
+      {"lens": "Positioning and flows", "operator": "adjacency", "title": "Options market and implied volatility", "question": "What do option open interest, skew and implied volatility show about hedging and expected moves?"},
+      {"lens": "Positioning and flows", "operator": "footprints", "title": "Funds, central banks and other large buyers", "question": "Who is buying or selling in size (funds, central banks, institutions), with dated amounts?"},
+      {"lens": "Fundamentals", "operator": "mechanism", "title": "Physical or fundamental supply and demand", "question": "What do supply, demand, regional premiums and the futures curve show?"},
+      {"lens": "Fundamentals", "operator": "mechanism", "title": "Real yields, currency and central-bank path", "question": "Where are real yields, the dollar and rate expectations, and how do they drive this market now?"},
+      {"lens": "Calendar and news", "operator": "time", "title": "Coming releases and events with consensus", "question": "Which dated releases and events fall inside the horizon, what is expected, and how did the market react to the last ones?"},
+      {"lens": "Calendar and news", "operator": "information_environment", "title": "News story compared with the data", "question": "Which story dominates the news, does the data agree with it, and who is crowded into it?"},
+      {"lens": "Price and trend", "operator": "adjacency", "title": "Confirmation from related markets", "question": "Do related markets (metals, equities, bonds, currencies, crypto) confirm or contradict the move?"},
+      {"lens": "Execution and risk", "operator": "rules_constraints", "title": "Trading costs, liquidity, leverage and size", "question": "Which spreads, swaps, holiday liquidity and margin rules apply, and what position size and loss limit fit the stated account?"}
+    ],
+    "medicine": [
+      {"lens": "Diagnosis", "operator": "practitioner_method", "title": "Severity and stage by the right tests", "question": "Which tests and calculations establish severity and stage, and how are they read?"},
+      {"lens": "Diagnosis", "operator": "disagreement", "title": "Other and reversible causes", "question": "Which other or reversible causes must be excluded first, and how?"},
+      {"lens": "Safety", "operator": "footprints", "title": "Warning signs that need urgent care", "question": "Which symptoms or results need same-day care?"},
+      {"lens": "Treatment", "operator": "mechanism", "title": "Current guideline treatment and its evidence", "question": "What do the newest guidelines recommend, with dates, strength of evidence and size of benefit?"},
+      {"lens": "Safety", "operator": "rules_constraints", "title": "Medicines to stop, avoid or adjust", "question": "Which medicines, doses or procedures become unsafe and need a change?"},
+      {"lens": "Treatment", "operator": "time", "title": "Targets, monitoring and expected course", "question": "Which targets and check intervals apply, and what is the usual course with and without treatment?"},
+      {"lens": "Linked risks", "operator": "adjacency", "title": "Linked organs, complications and other risks", "question": "Which linked risks and complications need checks or treatment at the same time?"},
+      {"lens": "Care path", "operator": "actors", "title": "Referral and questions for the clinician", "question": "When is a specialist needed, and which questions and records should be taken to the visit?"},
+      {"lens": "Care path", "operator": "rules_constraints", "title": "Local availability, cost and insurance", "question": "Which of the recommended tests and medicines are available locally, at what cost and cover?"},
+      {"lens": "Treatment", "operator": "strategy", "title": "Diet and daily habits with evidence", "question": "Which changes in diet and habits have evidence for this condition, with amounts?"}
+    ],
+    "law": [
+      {"lens": "Governing law", "operator": "rules_constraints", "title": "Which law and jurisdiction apply", "question": "Which country's law and which act apply, given the dates and type of contract?"},
+      {"lens": "Governing law", "operator": "practitioner_method", "title": "Text of the governing provisions", "question": "What do the governing articles say, from an official text, and are they still in force?"},
+      {"lens": "Contract and facts", "operator": "mechanism", "title": "Contract terms that change the default rule", "question": "Which clauses in such contracts change the default rule, and which facts decide the case?"},
+      {"lens": "Procedure", "operator": "time", "title": "Procedure, authority, time and cost", "question": "Which authority decides, by which steps, how long does it take and what does it cost?"},
+      {"lens": "Procedure", "operator": "footprints", "title": "Unlawful pressure and quick remedies", "question": "What may the other side not do on its own, and which quick remedies exist against it?"},
+      {"lens": "Money", "operator": "adjacency", "title": "Rights with money value", "question": "Which deposits, premiums, business rights or damages have a money value here, and how are they valued?"},
+      {"lens": "People and incentives", "operator": "actors", "title": "What each side wants and its alternatives", "question": "What does each party want, how urgent is it for them, and what is their best alternative to a deal?"},
+      {"lens": "Money", "operator": "strategy", "title": "Negotiation range and components", "question": "What settlement range is reasonable, from which components, and in which order should they be asked for?"},
+      {"lens": "Contract and facts", "operator": "footprints", "title": "Evidence to collect and deadlines", "question": "Which documents and proofs should be collected now, and which deadlines run?"},
+      {"lens": "Governing law", "operator": "disagreement", "title": "How courts and advisers read it", "question": "How have courts or official legal opinions decided similar cases, and where do they differ?"}
+    ],
+    "iran_economy": [
+      {"lens": "Money and prices", "operator": "time", "title": "Inflation and exchange rate now", "question": "What are the newest official and free-market figures for inflation and the exchange rate, and their direction?"},
+      {"lens": "Money and prices", "operator": "mechanism", "title": "Real cost of credit and return on savings", "question": "What are lending and deposit rates after inflation, and who can actually borrow?"},
+      {"lens": "Rules and supply", "operator": "rules_constraints", "title": "Price controls, subsidies and energy supply", "question": "Which price controls, subsidy changes, power or gas cuts affect this matter now?"},
+      {"lens": "Rules and supply", "operator": "adjacency", "title": "Trade, payment and currency rules", "question": "Which import, export, payment and currency-return rules and sanctions apply?"},
+      {"lens": "Money and prices", "operator": "strategy", "title": "Budget and policy outlook", "question": "What do the budget, money growth and announced policies imply for the horizon?"}
+    ],
+    "business": [
+      {"lens": "Problem and goal", "operator": "practitioner_method", "title": "Real decision, objective and what must not be lost", "question": "What is the real decision, what does the owner need to protect, and which decisions depend on each other?"},
+      {"lens": "Money", "operator": "mechanism", "title": "Margins, cash path and break-even", "question": "What do margins, working capital and the month-by-month cash path look like under each option?"},
+      {"lens": "Money", "operator": "adjacency", "title": "Independent value of the business or stake", "question": "What is the business or stake worth by at least two methods, with comparable multiples?"},
+      {"lens": "Money", "operator": "rules_constraints", "title": "Financing choices and their real cost", "question": "What do the financing choices cost after inflation, fees and collateral?"},
+      {"lens": "Market", "operator": "adjacency", "title": "Customers, demand and competitors", "question": "How large and reliable is demand, who competes, and what do buyers pay?"},
+      {"lens": "Counterparties", "operator": "actors", "title": "Other parties' motives, leverage and reliability", "question": "What does each counterparty want, what leverage does it have, and how reliable is it?"},
+      {"lens": "Counterparties", "operator": "footprints", "title": "Payment, currency and delivery risk", "question": "How are payment, currency and delivery secured in this trade, and how often do such deals fail?"},
+      {"lens": "Rules and operations", "operator": "rules_constraints", "title": "Legal form, contracts and exit rules", "question": "Which legal form, contract and exit rules bind the parties?"},
+      {"lens": "Rules and operations", "operator": "mechanism", "title": "Inputs, capacity and operating limits", "question": "Which inputs, energy, labour or capacity limits would each option meet?"},
+      {"lens": "Problem and goal", "operator": "strategy", "title": "Options beyond those named", "question": "Which staged, combined or different deals would beat the options the owner named?"}
+    ]
+  }
+}

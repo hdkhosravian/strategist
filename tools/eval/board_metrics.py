@@ -5,19 +5,20 @@
 
 Board metrics come straight from the board database: needs, operators run, attempts by outcome and ladder
 level, rule violations, reworks, second opinions, contradictions, gaps, evidence rungs and the share of
-decisive evidence that is primary or computed. With --case and --answer, a headless Claude Code call
-(Sonnet, medium effort, no tools) marks which checklist items of tools/eval/benchmarks.json the answer
-covers with substance. Use synthetic cases only: the answer goes to Anthropic.
+decisive evidence that is primary or computed. With --case and --answer, a judge (tools/eval/judges.py) marks
+which checklist items of tools/eval/benchmarks.json the answer covers with substance. Use synthetic cases only:
+the answer goes to the judge's provider.
 """
 import argparse
 from collections import Counter
 import json
 from pathlib import Path
-import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from council import board  # noqa: E402
+import judges  # noqa: E402
 
 BENCH = Path(__file__).with_name("benchmarks.json")
 
@@ -59,23 +60,20 @@ def metrics(run_id, path=None):
     return out
 
 
-def coverage(case_id, answer):
+def coverage(case_id, answer, family="gpt", key="checklist"):
     case = next(c for c in json.loads(BENCH.read_text(encoding="utf-8"))["cases"] if c["id"] == case_id)
-    items = "\n".join(f"{i + 1}. {item}" for i, item in enumerate(case["checklist"]))
-    prompt = (f"You audit a strategy answer against an expert checklist. For each item, decide whether the answer "
-              f"covers it with substance (specific facts, figures or reasoning), not just a mention.\n\nQUESTION:\n"
-              f"{case['prompt']}\n\nCHECKLIST:\n{items}\n\nANSWER:\n{answer}\n\nReturn only JSON: "
-              f'{{"covered": [item numbers], "mentioned_only": [item numbers], "missing": [item numbers]}}')
-    run = subprocess.run(["claude", "-p", "--model", "sonnet", "--effort", "medium", "--output-format", "json",
-                          "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"],
-                         input=prompt, capture_output=True, text=True, timeout=900, check=True)
-    text = json.loads(run.stdout)["result"]
-    verdict = json.loads(text[text.index("{"): text.rindex("}") + 1])
-    total = len(case["checklist"])
-    name = lambda nums: [case["checklist"][n - 1] for n in nums if 1 <= n <= total]
-    return dict(case=case_id, coverage=round(len(verdict.get("covered", [])) / total, 3),
-                covered=name(verdict.get("covered", [])), mentioned_only=name(verdict.get("mentioned_only", [])),
-                missing=name(verdict.get("missing", [])))
+    items = "\n".join(f"{i + 1}. {item}" for i, item in enumerate(case[key]))
+    verdict = judges.ask(family, (
+        f"You audit a strategy answer against an expert checklist. For each item, decide whether the answer "
+        f"covers it with substance (specific facts, figures or reasoning), not just a mention.\n\nQUESTION:\n"
+        f"{case['prompt']}\n\nCHECKLIST:\n{items}\n\nANSWER:\n{answer}\n\nReturn only JSON: "
+        f'{{"covered": [item numbers], "mentioned_only": [item numbers], "missing": [item numbers]}}'))
+    total = len(case[key])
+    covered = {n for n in verdict.get("covered", []) if 1 <= n <= total}
+    mentioned = {n for n in verdict.get("mentioned_only", []) if 1 <= n <= total} - covered
+    name = lambda numbers: [case[key][n - 1] for n in sorted(numbers)]
+    return dict(case=case_id, judge=family, checklist=key, coverage=round(len(covered) / total, 3), covered=name(covered),
+                mentioned_only=name(mentioned), missing=name(set(range(1, total + 1)) - covered - mentioned))
 
 
 def main(argv=None):
