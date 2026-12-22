@@ -753,16 +753,22 @@ def rss_results(xml):
     return items
 
 
+MARKET_VOLUME = 5000          # dollars traded; a thinner price is one person's opinion
+
+
 def market_odds(query):
     """Open yes/no questions on prediction markets that match a query, with their current price: Polymarket (real
-    money) and Manifold (play money). Metaculus and Kalshi are left out: one hides its numbers, one returns old contracts."""
+    money, at least MARKET_VOLUME traded) and Manifold (play money). Anyone may word a question, so the text is one short
+    line without control characters. Metaculus and Kalshi are left out: one hides its numbers, one returns old contracts."""
+    clean = lambda text: re.sub(r"[\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]+", " ", str(text)).strip()[:200]
+
     def polymarket():
         found = json.loads(fetch_raw("https://gamma-api.polymarket.com/public-search?limit_per_type=20&events_status=active&q=" + quote(query[:80]))[3])
         for event in found.get("events") or []:
             for m in event.get("markets") or []:
                 names, prices = json.loads(m.get("outcomes") or "[]"), json.loads(m.get("outcomePrices") or "[]")
-                if not m.get("closed") and names[:1] == ["Yes"] and prices:
-                    yield dict(question=m["question"], probability=float(prices[0]), volume=float(m.get("volume") or 0),
+                if not m.get("closed") and names[:1] == ["Yes"] and prices and float(m.get("volume") or 0) >= MARKET_VOLUME:
+                    yield dict(question=clean(m["question"]), probability=float(prices[0]), volume=float(m.get("volume") or 0),
                                ends=(m.get("endDate") or "")[:10], venue="Polymarket", real_money=True,
                                url="https://polymarket.com/event/" + quote(str(event.get("slug"))))
 
@@ -770,7 +776,7 @@ def market_odds(query):
         for m in json.loads(fetch_raw("https://api.manifold.markets/v0/search-markets?limit=15&filter=open&sort=liquidity&term=" + quote(query[:80]))[3]):
             if isinstance(m.get("probability"), (int, float)):
                 ends = datetime.fromtimestamp(min(m.get("closeTime") or 0, 4102444800000) / 1000, timezone.utc).date().isoformat()
-                yield dict(question=m["question"], probability=float(m["probability"]), volume=float(m.get("volume") or 0),
+                yield dict(question=clean(m["question"]), probability=float(m["probability"]), volume=float(m.get("volume") or 0),
                            ends=ends, venue="Manifold", real_money=False, url=m["url"])
     rows, missed = [], []
     for name, venue in (("Polymarket", polymarket), ("Manifold", manifold)):

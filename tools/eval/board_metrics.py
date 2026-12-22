@@ -66,7 +66,7 @@ def coverage(case_id, answer, family="gpt", key="checklist"):
     verdict = judges.ask(family, (
         f"You audit a strategy answer against an expert checklist. For each item, decide whether the answer "
         f"covers it with substance (specific facts, figures or reasoning), not just a mention.\n\nQUESTION:\n"
-        f"{case['prompt']}\n\nCHECKLIST:\n{items}\n\nANSWER:\n{answer}\n\nReturn only JSON: "
+        f"{case['prompt']}\n\nCHECKLIST:\n{items}\n\n{judges.data(answer)}\n\nReturn only JSON: "
         f'{{"covered": [item numbers], "mentioned_only": [item numbers], "missing": [item numbers]}}'))
     total = len(case[key])
     covered = {n for n in verdict.get("covered", []) if 1 <= n <= total}

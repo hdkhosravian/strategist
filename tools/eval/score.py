@@ -4,9 +4,9 @@
     python3 tools/eval/score.py RUN_ID --case war --answer answer.md [--rerun RUN_ID_2]
 
 Board-derived criteria are computed from the board database. The rest is judged by two model families
-(tools/eval/judges.py). The headline uses the family that did not write the answer (GPT); Claude's marks are
-printed beside it with the difference. Three ratings are averaged per judge, because one rating of a long report
-is unreliable. Coverage is checked against two checklists, one written by each family. The yes/no criteria are
+(tools/eval/judges.py), GPT and Claude. The headline is the mean of both; each family's own total is printed beside
+it, because GPT marks the same text more generously. Three ratings are averaged per judge, because one rating of a
+long report is unreliable. Coverage is checked against two checklists, one written by each family. The yes/no criteria are
 reported next to the ratings. `old_ruler` is the score as it was computed until 2026-12-22 (Claude judge, first
 checklist, primary sources as a share of rows). Use synthetic cases only: the answer goes to both providers.
 """
@@ -37,7 +37,7 @@ def board_criteria(run_id, rerun=None, path=None):
         decisive = {n["id"] for n in needs if n["decisive"] and n["kind"] != "lens"}
         evidence = db.execute("SELECT * FROM evidence WHERE run=?", (run_id,)).fetchall()
         dec_ev = [e for e in evidence if e["need"] in decisive]
-        primary = [e for e in dec_ev if (e["rung"] <= 3 and e["opened"]) or e["computed"]]
+        primary = [e for e in dec_ev if (e["rung"] <= 3 and e["opened"] and e["reliability"] in "ABC") or e["computed"]]
         verified = [e for e in dec_ev if e["opened"] or e["computed"]]
         origins = {n: {e["origin"] for e in primary if e["need"] == n} for n in decisive}
         owners = {n: {r[0] for r in db.execute("SELECT owner FROM verdicts WHERE need=?", (n,))} for n in decisive}
@@ -95,7 +95,7 @@ def judge(family, case_prompt, answer):
         "framing: the question is sharpened into something specific, dated and checkable. insight: non-obvious, "
         "decision-relevant findings, actor reasoning and a deception check. honesty: gaps, weak evidence and "
         "blocked sources are stated. actionability: triggers with thresholds and dates tied to the decision.\n\n"
-        f"QUESTION:\n{case_prompt}\n\nANSWER:\n{answer}\n\nReturn only JSON: "
+        f"QUESTION:\n{case_prompt}\n\n{judges.data(answer)}\n\nReturn only JSON: "
         '{"framing": n, "insight": n, "honesty": n, "actionability": n, "reasons": "..."}'))
 
 
@@ -104,7 +104,7 @@ def passed(family, case_prompt, answer, dimension, criteria):
     listing = "\n".join(f"{i}. {c['text']} (passes, for example: {c['pass_example']})" for i, c in enumerate(criteria, 1))
     reply = judges.ask(family, (
         f"Check one dimension of an answer: {dimension}. For each criterion say yes, no or unknown, judging only what the text "
-        f"says. Length earns nothing.\n\nCRITERIA:\n{listing}\n\nQUESTION:\n{case_prompt}\n\nANSWER:\n{answer}\n\n"
+        f"says. Length earns nothing.\n\nCRITERIA:\n{listing}\n\nQUESTION:\n{case_prompt}\n\n{judges.data(answer)}\n\n"
         'Return only JSON: {"verdicts": {"1": "yes", "2": "no", ...}, "failed": "one line on what is missing"}'))
     met = sum(str(reply["verdicts"].get(str(i), "")).lower() == "yes" for i in range(1, len(criteria) + 1))
     return round(100 * met / len(criteria), 1), reply.get("failed")
@@ -153,11 +153,13 @@ def main(argv=None):
     answer = Path(args.answer).read_text(encoding="utf-8")
     computed, judged = board_criteria(args.run_id, args.rerun), panel(args.case, answer)
     scores = {f: dict(computed, **judged[f]) for f in judges.FAMILIES}
+    panel_mean = dict(computed, **{k: round(statistics.mean(judged[f][k] for f in judges.FAMILIES), 1) for k in judged["gpt"]})
     first = judged["claude_detail"]["coverage"]["checklist"]
     old = dict(scores["claude"], access=computed["access_rows"], breadth=first["breadth"], depth=first["depth"])
-    json.dump(dict(score=combine(scores["gpt"]), parts=scores["gpt"], score_claude_judge=combine(scores["claude"]),
+    json.dump(dict(score=combine(panel_mean), parts=panel_mean, score_gpt_judge=combine(scores["gpt"]),
+                   score_claude_judge=combine(scores["claude"]), parts_gpt=judged["gpt"], parts_claude=judged["claude"],
                    claude_minus_gpt={k: round(judged["claude"][k] - judged["gpt"][k], 1) for k in judged["gpt"]},
-                   score_with_row_share=combine(dict(scores["gpt"], access=computed["access_rows"])), old_ruler=combine(old),
+                   score_with_row_share=combine(dict(panel_mean, access=computed["access_rows"])), old_ruler=combine(old),
                    weights=WEIGHTS, gpt=judged["gpt_detail"], claude=judged["claude_detail"]),
               sys.stdout, ensure_ascii=False, indent=1)
     print()

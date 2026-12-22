@@ -154,3 +154,47 @@ Owner decisions: forecasts are logged automatically (board forecast log with Bri
 | Scoring | `tools/eval/score.py` computes the twelve criteria | score test |
 
 Not yet done: the live runs of steps 11 and 12 (weak-model run and full benchmark scoring). They wait for the owner's go-ahead.
+
+## Second round (2026-12-22): what three live runs taught, and what changed
+
+Three mixed-model runs on the war question scored 48, 46 and 47 out of 100 on the old ruler. Rewriting the third run's answer offline from the same evidence raised it to about 60, so most of the loss was in the last steps, not in the search. The causes and fixes:
+
+| Cause found | Fix |
+|---|---|
+| The writer saw about a quarter of the board | `board_text` gives the writer and the integrator every answer, both analysts' views and the best evidence rows that fit; one new brief for every field |
+| The map changed with every run and repeated itself; late phases found the question limit full | `council/core_topics.json` holds fixed topics per field; `select` merges proposals; each phase has a share of the limit |
+| No base rate and no market price on the board | two anchors are added by code to the map; `web_mcp.market_odds` reads Polymarket and Manifold directly |
+| The forecast was the median of verdict bands that described different events | five independent estimates of one dated event, each with another starting point, pooled as the mean of their log odds, split over separate paths |
+| Almost every question was "decisive", so the second analyst was spread thin | at most 3, 8 or 12 decisive questions by tier, each judged by two models on different pages |
+| A second analyst's gap overwrote the first analyst's good answer | the first answer stays; the second can lower the confidence or fill a gap |
+| Searches used up the page reads | searches have their own limit |
+| FRED, Yahoo and TGJU time out from this network; Metaculus hides its numbers | replaced by working feeds; the dead ones are marked `unreliable` |
+| The scorer judged Persian answers against an English question | every run is scored against the exact prompt it was given |
+
+### Decisions taken without the owner, as asked
+
+- **Primary sources are counted per decisive question, and the old way is still reported.** `access` is now the share of decisive questions backed by at least two primary origins; `access_rows` is the old share of rows. The old measure falls when the council reads more press beside the same documents. GRADE also rates certainty for each critical outcome, not for each citation. `score_with_row_share` shows the total under the old measure.
+- **Two judge families.** GPT (through the Codex CLI and the owner's ChatGPT login, no paid key) and Claude rate every answer three times each. The headline is their mean and both totals are printed.
+- **A second checklist per case**, written by GPT from the prompts alone before the core topics existed and not read by their author. A gap between the two checklists would show that the topics were tuned to the first.
+- **`architecture` is held out**: no topic list was written for it, so it shows how the council does in a field it was not prepared for.
+
+### The control for "Claude is judging Claude"
+
+Both families wrote an answer from the same evidence and brief; both rated both answers, three times each (means of framing, insight, honesty and actionability):
+
+| | Claude's answer | GPT's answer | Own minus rival |
+|---|---|---|---|
+| Claude judge | 73.3 | 72.2 | +1.2 |
+| GPT judge | 86.9 | 86.4 | -0.5 |
+
+Neither judge favoured its own family in this one pair. They differ in strictness instead: GPT gives about 14 points more to the same text. One question and one pair of answers cannot exclude a bias; no human has calibrated either judge.
+
+### Published practice used
+
+- Panels of judges from different families agree better with people than one large judge: [Verga et al.](https://arxiv.org/abs/2404.18796). Judges favour their own family and hiding names hardly helps: [2611.18616](https://arxiv.org/abs/2611.18616). Much of the measured self-preference is judge error, so a control is needed: [2601.22548](https://arxiv.org/html/2601.22548v2).
+- Yes/no criteria agree better with experts than graded scales: [2511.07685](https://arxiv.org/html/2511.07685v1), [HealthBench](https://openai.com/index/healthbench/). One judge call per dimension with an "unknown" exit: [Anthropic on evaluating agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents).
+- At least three raters for a rating: [reliability of single and averaged ratings](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6330287/).
+- Pooled independent forecasts with the market price as an input: [AIA Forecaster](https://arxiv.org/html/2511.07678v1), [2604.18576](https://arxiv.org/html/2604.18576v2).
+- Certainty per critical outcome: [CDC GRADE handbook](https://www.cdc.gov/acip-grade-handbook/hcp/chapter-10-overall-certainty-of-evidence/index.html). Few key drivers without overlap or gaps: [issue trees](https://umbrex.com/resources/frameworks/strategy-frameworks/issue-tree/). Primary over secondary sources, wide first and then narrow: [Anthropic's multi-agent research system](https://www.anthropic.com/engineering/multi-agent-research-system).
+
+Some figures in these sources were read through page summaries, not in full.

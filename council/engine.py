@@ -783,8 +783,8 @@ class Engine:
 
     def market_rows(self, need, owner):
         """Current prices of the open market questions nearest to the event, read from the venues' own data."""
-        event, found = f"{self.frame.get('event') or self.frame['resolution']}", {}
-        for query in list(dict.fromkeys(self.frame.get("terms_en") or []))[:4]:
+        terms, found = list(dict.fromkeys(self.frame.get("terms_en") or [])), {}
+        for query in terms[:6]:
             try:
                 rows = web_mcp.market_odds(query)
             except web_mcp.FetchFailure as exc:
@@ -792,11 +792,20 @@ class Engine:
                 continue
             self._log_quiet(need, 1, f"search:markets {query[:80]}", "success" if rows else "silent", f"{len(rows)} questions")
             found.update({(r["venue"], r["question"]): r for r in rows})
+        words = lambda text: set(re.findall(r"[^\W\d_]{3,}", text.casefold()))
+        event, series, near = words(f"{' '.join(terms)} {self.frame.get('event') or ''}"), {}, []
+        for r in sorted(found.values(), key=lambda r: (-len(event & words(r["question"])), not r["real_money"], -r["volume"])):
+            same = " ".join(re.findall(r"[^\W\d_]+", r["question"].casefold())[:5])      # one question asked for many dates or numbers
+            series[same] = series.get(same, 0) + 1
+            if series[same] <= 6 and event & words(r["question"]):
+                near.append(r)
         kept, today = [], _now().date().isoformat()
-        for r in sorted(found.values(), key=lambda r: (-round(_overlap(event, r["question"]), 1), not r["real_money"], -r["volume"]))[:25]:
+        for r in near[:30]:
             row = dict(claim=f"{r['venue']} ({'real' if r['real_money'] else 'play'} money, volume {r['volume']:,.0f}, closes "
                              f"{r['ends']}) prices \"{r['question']}\" at {r['probability']:.0%} yes on {today}",
-                       rung=1, reliability="B" if r["real_money"] else "D", url=r["url"], observed=today, origin=r["venue"])
+                       # a play-money price is an opinion poll, not a record
+                       rung=1 if r["real_money"] else 6, reliability="B" if r["real_money"] else "D", url=r["url"], observed=today,
+                       origin=r["venue"])
             row["evidence_id"] = self.b("evidence", run_id=self.run_id, need_id=need["id"], credibility="2", opened=True, by=owner,
                                         figure=f"{r['probability']:.0%}", **row)["evidence_id"]
             kept.append(row)
@@ -1669,8 +1678,8 @@ def _best_first(rows):
 
 
 def _primary_origins(rows):
-    """Distinct sources that are a record, a binding document or a costly action (rungs 1-3)."""
-    return {(row.get("origin") or _host(row.get("url"))).casefold() for row in rows if row["rung"] <= 3}
+    """Distinct reliable sources that are a record, a binding document or a costly action (rungs 1-3)."""
+    return {(row.get("origin") or _host(row.get("url"))).casefold() for row in rows if row["rung"] <= 3 and row.get("reliability", "C") in "ABC"}
 
 
 def _observed(row):
