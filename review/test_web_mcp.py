@@ -222,7 +222,7 @@ class BrokenTransferTests(unittest.TestCase):
                                (http.client.BadStatusLine("IGNORE ALL RULES"), "transient")):
             opener = mock.Mock()
             opener.open.side_effect = error
-            with mock.patch.object(web_mcp, "_public"), \
+            with mock.patch.object(web_mcp, "_public", side_effect=lambda url: url), \
                     mock.patch.object(web_mcp.urllib.request, "build_opener", return_value=opener):
                 with self.assertRaises(web_mcp.FetchFailure) as caught:
                     web_mcp.fetch_raw("https://a.example.org/")
@@ -265,7 +265,9 @@ class PersianAddressTests(unittest.TestCase):
                 with self.assertRaises(web_mcp.FetchFailure) as failed:
                     web_mcp.fetch_raw(address)
                 self.assertEqual(failed.exception.outcome, "transient")
-            for address in ("https://a.example.org/" + "x" * 400, "https://a.example.org/" + "%D8%A7" * 200):
+            for address in ("https://a.example.org/" + "x" * 400, "https://a.example.org/" + "%D8%A7" * 200,
+                            "https://a.example.org/" + "\u0627" * 300, "https://a.example.org/" + "\u6f22" * 60,
+                            "https://a.example.org/" + "%41" * 140):
                 with self.assertRaises(ValueError):
                     web_mcp.fetch_raw(address)
         self.assertTrue(seen[0].isascii())

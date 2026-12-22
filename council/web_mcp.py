@@ -86,9 +86,11 @@ MAX_URL = 400  # long query strings are the cheapest way to smuggle data out thr
 
 
 def _public(url):
+    """Check an address and return it as it is sent, with letters outside ASCII encoded."""
+    url = re.sub(r"[^\x00-\x7f]+", lambda letters: quote(letters[0]), url)
     parts = urlsplit(url)
-    # A Persian letter takes six characters once encoded, so the limit counts letters; three per letter caps the raw length.
-    if len(unquote(url)) > MAX_URL or len(url) > 3 * MAX_URL:
+    # Measured as sent. Only a Persian or Arabic letter (or the joiner between them) counts as one character instead of six.
+    if len(re.sub(r"%D[89AB]%[89AB][0-9A-F]|%E2%80%8C", "x", url, flags=re.I)) > MAX_URL or len(url) > 3 * MAX_URL:
         raise ValueError(f"url longer than {MAX_URL} characters is refused")
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError("url must be an http or https address")
@@ -97,6 +99,7 @@ def _public(url):
         address = ipaddress.ip_address(info[4][0])
         if not address.is_global:
             raise PrivateAddress(address, parts.hostname)
+    return url
 
 
 # Iran's national DNS filter answers blocked public sites with addresses in this range. Only a public
@@ -171,7 +174,7 @@ def fetch_raw(url):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _HTTP, _HTTPS, _NoRedirect)
     for _ in range(4):
         try:
-            _public(url)
+            url = _public(url)
         except PrivateAddress as exc:
             # A public name that the national filter points at its block range is a filtered public site
             # (archive lookups are fine); any other private answer is treated as private and never leaves.
@@ -180,7 +183,6 @@ def fetch_raw(url):
                                "blocked", private=not exc.filtered) from None
         except socket.gaierror as exc:
             raise FetchFailure(f"The host name could not be resolved: {exc}", "transient") from None
-        url = re.sub(r"[^\x00-\x7f]+", lambda letters: quote(letters[0]), url)      # Persian addresses often arrive unencoded
         request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; council-check)",
                                                        "Accept-Language": "fa,en;q=0.8"})
         try:
@@ -326,7 +328,7 @@ def render_html(url):
     if not binary:
         raise ValueError("No system browser (Chrome, Chromium, Edge or Brave) is installed")
     try:
-        _public(url)
+        url = _public(url)
     except PrivateAddress as exc:
         raise FetchFailure(str(exc), "blocked", private=not exc.filtered) from None
     proxy = _GuardedProxy(("127.0.0.1", 0), _ProxyHandler)
