@@ -192,7 +192,7 @@ Propose the calculations that turn these rows into the number this need asks for
 
 calculations: up to 4; an empty list when the rows allow no useful calculation. Useful kinds are a rate, a chance within the window, a cost over the whole period, a break-even, a dose or stage limit, a change against what is normal, a comparison of two options, and a check whether two sources agree. Leave out what a row already states.
 - title: what is computed.
-- formula: an expression that uses only the input names and {help}. Write a percentage as a fraction.
+- formula: an expression that uses only the input names and {help}. Write a percentage as a fraction. A figure of the case never stands in the formula as a bare number: it is an input with its source, and code refuses the formula otherwise. Only numbers of counting and of units, such as 2, 12, 100 or 365, are written out.
 - inputs: each with name, value and from: 'row 3' for a number that stands in that row, 'question' for a number in the question, or 'assumption' with low, high and why.
 - unit: the unit of the result.
 - meaning: what the result changes in the answer."""
@@ -211,7 +211,7 @@ Every sentence of the answer states something about this case: a figure with its
 - confidence: high, moderate or low.
 - checks: contrary_evidence (the rows that point the other way), other_explanation (another reading of the same rows), worst_case (the consequence if this verdict is wrong).
 - gap: when status is gap: why, decision_impact and would_close.
-- searches: 2 or 3 web queries that would find exactly the missing part, or the official record or document behind a claim that only the press reports.
+- searches: 2 or 3 web queries that would find exactly the missing part, or the official record or document behind a claim that only the press reports. Queries go to public search engines and name the subject only.
 - leads: new questions that the evidence raises, each with text and a value from 0 to 1."""
 
 ESTIMATE = """\
@@ -261,7 +261,7 @@ Attack the leading conclusion. The council will search for the evidence you ask 
 
 - pre_mortem: the three most likely ways in which it fails, each tied to a fact or a gap in the material.
 - weakest_assumption: the one assumption on which the conclusion rests and which the evidence supports least, stated so that it can be checked.
-- searches: 3 search queries that would find evidence against the conclusion: the document, data series or ruling that would contradict it.
+- searches: 3 search queries that would find evidence against the conclusion: the document, data series or ruling that would contradict it. Queries go to public search engines: they name the subject only and carry no detail of the person who asks.
 - bold_case: the strongest case for the opposite conclusion, argued as its best advocate would argue it."""
 
 RED_RULING = """\
@@ -374,7 +374,7 @@ In a decision meeting the seat {name} (method: {method}) has now read the papers
 - objection: the claim and what is wrong with it: a figure, a date, a step that does not follow, a double count, or a cause that is only a coincidence.
 - evidence: the fact from this seat's material that shows it, with its date and link.
 - would_settle: the observation that would decide between the two views.
-- searches: 2 search queries that would find that observation: the data series, document or ruling itself, not commentary on it."""
+- searches: 2 search queries that would find that observation: the data series, document or ruling itself, not commentary on it. Queries go to public search engines: they name the subject only and carry nothing that is known only from the owner's own files."""
 
 FINAL = """\
 The seat {name} answers the objections to its paper. Where the material holds NEW EVIDENCE, the council searched for it after the objections were raised, in order to settle them. An objection that brings better evidence changes the figure; one without evidence does not, however many seats repeat it. Changing a figure for a good reason is what the meeting is for, and holding it against better evidence is the failure.

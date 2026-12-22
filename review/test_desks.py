@@ -26,8 +26,8 @@ class CalcTests(unittest.TestCase):
         return calc.compute(dict(formula=formula, inputs=[dict(name=n, value=v, **{"from": s}, **more) for n, v, s, more in inputs]), self.ROWS, question)
 
     def test_values_are_found_where_they_are_said_to_stand(self):
-        self.assertEqual(self.run_it("rent * 6", ("rent", 45e6, "row 1", {}))["value"], 270e6)
-        self.assertEqual(self.run_it("rent * 6", ("rent", 45e6, "row 3", {}))["value"], 270e6)
+        self.assertEqual(self.run_it("rent * 12", ("rent", 45e6, "row 1", {}))["value"], 540e6)
+        self.assertEqual(self.run_it("rent * 12", ("rent", 45e6, "row 3", {}))["value"], 540e6)
         self.assertAlmostEqual(self.run_it("1 + p", ("p", 0.42, "row 2", {}))["value"], 1.42)
         self.assertAlmostEqual(self.run_it("egfr(cr, age, 1)", ("cr", 1.6, "question", {}), ("age", 62, "question", {}))["value"], 36.24, places=1)
 
@@ -43,6 +43,13 @@ class CalcTests(unittest.TestCase):
                                 ("__import__('os').getcwd() + rent", [rent]), ("rent.real", [rent]), ("[rent]", [rent])):
             with self.assertRaises(ValueError, msg=formula):
                 self.run_it(formula, *inputs)
+
+    def test_a_figure_written_into_the_formula_is_refused(self):
+        rent = ("rent", 45e6, "row 1", {})
+        for formula in ("rent * 6", "rent * 1.37", "rent + 50000000", "min(rent, 9)"):
+            with self.assertRaisesRegex(ValueError, "without a source"):
+                self.run_it(formula, rent)
+        self.assertEqual(self.run_it("rent * 12 / 100", rent)["value"], 5.4e6)
 
     def test_rates_and_shares(self):
         self.assertAlmostEqual(calc.FUNCTIONS["chance_in_window"](5, 500, 100), 1 - math.exp(-1))

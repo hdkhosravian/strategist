@@ -278,3 +278,9 @@ What changed:
 
 Checked without a model: every instruction fills its names, every reply field is named in its instruction, lint and import pass. Not checked: the unit tests of rounds three to five were written and not run, and no live run has used any of this, both at the owner's request. Rewritten instructions can change scores in either direction; the first live run should be compared with the earlier gold run (83.5) before anything else is built on them.
 
+Security review of this round, fixed the same day (tests written, not run):
+
+- **The owner's own files never reach a search engine.** A need that holds such a file has a neutral title ("Owner material 1"), is judged from its own rows also when a reviewer sends it back, produces no leads, and is refused by `_search` and `gather`. Steps that write web queries or new needs (the red team's attack, the actor desks) read the board without these files, and the meeting searches for no dispute when the seats have read one.
+- **A figure cannot be written into a formula.** The calculator now refuses any bare number other than numbers of counting and of units (12, 100, 365 and the like); a figure of the case has to be an input with its source.
+- **The present state is quoted line by line** instead of fenced with a marker that its own text could repeat.
+

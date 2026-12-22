@@ -43,6 +43,8 @@ HELP = ("+ - * / ** and brackets; sqrt, exp, log, abs, min, max; normal(z); chan
         "steady rate of events; share_low(k, n) and share_high(k, n), the 95 % range of k out of n; present_value(amount, "
         "rate_per_period, periods); payment(amount, rate_per_period, periods); bayes(prior, sensitivity, specificity); egfr(creatinine_mg_dl, "
         "age, female 1 or 0)")
+# Numbers of counting and of units. Every other number says something about the case and has to be an input with its source.
+PLAIN = frozenset({0, 1, 2, 3, 4, 7, 10, 12, 24, 30, 52, 60, 100, 365, 1000})
 OPERATORS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Pow: operator.pow}
 
 
@@ -112,6 +114,9 @@ def compute(request, rows, question):
         raise ValueError("the formula is too long")
     try:
         tree = ast.parse(formula, mode="eval").body
+        loose = sorted({n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and type(n.value) in (int, float) and n.value not in PLAIN})
+        if loose:               # a figure written into the formula would pass as computed evidence without any source
+            raise ValueError(f"the number {loose[0]:g} stands in the formula without a source: name it as an input")
         missing = set(values) - {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
         if missing:
             raise ValueError(f"the formula does not use {', '.join(sorted(missing))}")

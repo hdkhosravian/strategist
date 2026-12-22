@@ -117,6 +117,8 @@ def settle(eng, against, stances):
     count = DISPUTES.get(eng.tier, 0)
     if not count or not against or eng.deadline_passed() or eng._room("last") < 2:      # the last free need belongs to the red team
         return {}
+    if eng.owner_material():            # the seats have read the owner's own files, so their queries stay off the web
+        return {}
     apart = lambda seat, o: abs(stances.get(seat, 0) - stances.get(o["sender"], 0))
     chosen = sorted(((seat, max(objections, key=lambda o: apart(seat, o))) for seat, objections in against.items()),
                     key=lambda pair: -apart(*pair))[:count]

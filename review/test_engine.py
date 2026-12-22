@@ -821,6 +821,26 @@ class CaseDepthTests(EngineCase):
         with mock.patch.object(eng, "_search", return_value=[]) as search:
             eng.read_inbox()
         self.assertFalse(any("private-lease" in str(call) for call in search.call_args_list))
+        self.assertIn("owner material 1", eng._titles())
+        self.assertFalse(any("private-lease" in title for title in eng._titles()))
+
+    def test_a_file_of_the_owner_causes_no_web_query_on_any_later_path(self):
+        eng = self.start(field="geopolitics")
+        (eng.inbox() / "private-lease.txt").write_text(PAGE, encoding="utf-8")
+        with mock.patch.object(web_mcp, "search_web") as search, mock.patch.object(web_mcp, "fetch") as fetch:
+            eng.read_inbox()
+            db = board.connect(str(self.db))
+            need = dict(db.execute("SELECT * FROM needs WHERE title='Owner material 1'").fetchone())
+            leads = db.execute("SELECT COUNT(*) FROM leads WHERE run=?", (eng.run_id,)).fetchone()[0]
+            db.close()
+            eng.work_need(dict(need, status="open"), None, "Fix these review findings: no primary source")     # a reviewer sends it back
+            self.assertEqual(eng.deeper(need, "analyst-a", []), [])
+            self.assertEqual(eng.gather(need, dict(queries=["private lease"], routes=[dict(level=1, url="https://x.example.org/a")]), set()), [])
+            # The seats have read the file, so the meeting searches for nothing; the red team sees the board without it.
+            self.assertEqual(engine.committee.settle(eng, dict(A=[dict(sender="B", would_settle="w", searches=["q"])]), {}), {})
+            self.assertNotIn("Owner material", eng.digest(public=True))
+            self.assertIn("Owner material", eng.digest())
+        self.assertEqual((search.call_count, fetch.call_count, leads), (0, 0, 0))
 
     def test_only_events_with_an_exact_day_are_measured(self):
         eng = self.start(field="geopolitics")
