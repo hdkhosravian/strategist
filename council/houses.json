@@ -1,0 +1,478 @@
+{
+ "note": "The team that the best institution of a field puts on a case. A seat is a job with its own evidence, its own method, one figure it answers for and a known blind spot; it is not a character. 'asks' are the questions the house puts to every decision. The strong model adapts the seats to the case.",
+ "markets": {
+  "institution": "the investment committee of a large asset manager, with the research desk of a market-data house",
+  "rule": "No position without an edge: name what the price already contains and why this view knows better, or pass. The risk seat can stop a step.",
+  "asks": [
+   "What does the price already contain?",
+   "Who is on the other side of this trade, and why would they be wrong?",
+   "What is the path to the target, not only the end point?",
+   "How does the plan lose money, how much, and what exit is fixed before entry?",
+   "What would make us close early?"
+  ],
+  "seats": [
+   {
+    "seat": "Macro and rates",
+    "owns": "which regime the market is in and what growth, inflation and central banks imply for fair value",
+    "method": "compare the price with what real yields, the dollar and policy pricing imply",
+    "reads": "yields, policy pricing, inflation and growth releases",
+    "number": "the gap between the price and what real yields, the dollar and policy pricing imply, in percent",
+    "misses": "flows and positions that keep a price away from fair value for months"
+   },
+   {
+    "seat": "Supply and demand",
+    "owns": "who really buys, produces and stores, and at what price that changes",
+    "method": "a balance in units: production, consumption, stocks, official buying, fund flows",
+    "reads": "industry statistics, company and customs reports, fund holdings",
+    "number": "the yearly balance in units and the price at which the marginal buyer or producer changes behaviour",
+    "misses": "that financial flows can swamp the physical balance for quarters"
+   },
+   {
+    "seat": "Flows and positions",
+    "owns": "who already holds the position and who can be forced to act",
+    "method": "compare positions, open interest and fund flows with their own history",
+    "reads": "regulator reports, fund flows, volume and volume by price",
+    "number": "net position and open interest as a percentile of their own history, with the latest weekly change",
+    "misses": "that positions show who can be forced to act, not when"
+   },
+   {
+    "seat": "Options and volatility",
+    "owns": "what range and which tail the market is paying for",
+    "method": "read implied against realised volatility, skew, open interest by strike and implied chances",
+    "reads": "the option chain and volatility indices",
+    "number": "the implied move and the implied chance of the levels that matter, with the skew",
+    "misses": "that implied chances carry a risk premium and are not forecasts"
+   },
+   {
+    "seat": "Quantitative research",
+    "owns": "whether any signal beats chance",
+    "method": "base rates, similar past days, out-of-sample tests; reject a story without a count",
+    "reads": "long price histories and the computed tables",
+    "number": "the hit rate and median outcome of comparable past states, with the count and whether it beats chance",
+    "misses": "a change of regime: the past sample may not contain today's situation"
+   },
+   {
+    "seat": "Politics and geopolitics",
+    "owns": "which decision or conflict can move this market and how much of it is priced",
+    "method": "a scenario for each event with likelihood, sensitive assets and how far they already moved",
+    "reads": "official statements, dated events and the event study",
+    "number": "the likelihood of each event in the window and the move it would cause in this market",
+    "misses": "that markets usually fade a political shock within days"
+   },
+   {
+    "seat": "Risk",
+    "owns": "how the plan loses money and how much",
+    "method": "stress it with past shocks, gaps and crowded exits; set the size from the loss, not from the hope",
+    "reads": "shock tables, trade odds, correlations",
+    "number": "the loss in the bad case, as money and as a share of the stake, and the size that keeps it bearable",
+    "misses": "the cost of not acting"
+   },
+   {
+    "seat": "Execution",
+    "owns": "whether the plan can be carried out at these prices",
+    "method": "levels, spread, liquidity by hour, calendar of releases and holidays",
+    "reads": "hourly bars, volume by price, the release calendar",
+    "number": "entry, exit and invalidation levels, with the spread and the hours in which the market is liquid",
+    "misses": "whether the trade is worth doing at all"
+   }
+  ]
+ },
+ "geopolitics": {
+  "institution": "the geopolitical risk group of a large asset manager, with an intelligence assessment staff",
+  "rule": "Separate capability, intent and opportunity. A statement weighs less than an act that is costly to fake. Say how likely, how sure, and what the markets already show.",
+  "asks": [
+   "Who can order the act, and what does that person gain from it now?",
+   "Are the means in place, or only the words?",
+   "What have the most sensitive prices done?",
+   "How often did such a standoff end in the act within this time?",
+   "What would we see if this were staged for us?"
+  ],
+  "seats": [
+   {
+    "seat": "Decision makers",
+    "owns": "who can order the act, what they gain and what holds them back",
+    "method": "each leader's incentives, limits and next dated decision",
+    "reads": "official statements, votes, laws, calendars",
+    "number": "the next dated decision of each leader and the chance that it goes each way",
+    "misses": "accidents, and subordinates who act without orders"
+   },
+   {
+    "seat": "Military capability",
+    "owns": "whether the forces for the act are in place",
+    "method": "compare deployments with what earlier operations of this kind needed",
+    "reads": "deployments, notices to aircraft and ships, satellite reporting",
+    "number": "the forces in place against what earlier operations of this kind needed",
+    "misses": "that capability shows what can be done, not what will be done"
+   },
+   {
+    "seat": "Diplomacy and law",
+    "owns": "which agreement, mandate or talks can still stop or trigger it",
+    "method": "read the texts and dates of talks, resolutions and deadlines",
+    "reads": "treaty texts, resolutions, agency reports",
+    "number": "the dates and texts of the next talks, deadlines and mandates",
+    "misses": "that deadlines slip and texts are ignored"
+   },
+   {
+    "seat": "Economy and sanctions",
+    "owns": "how long each side can bear the present course",
+    "method": "exports, reserves, prices, shipping and budgets against earlier crises",
+    "reads": "trade, shipping, currency and price data",
+    "number": "months of endurance: reserves, exports and prices against their level in earlier crises",
+    "misses": "that leaders accept economic pain to stay in power"
+   },
+   {
+    "seat": "Market signals",
+    "owns": "what the assets most sensitive to the act have priced",
+    "method": "compare the present moves with the moves in earlier shocks of the same kind",
+    "reads": "prices, volatility, prediction markets, the event study",
+    "number": "the move of the most sensitive assets in units of their usual move, and the odds that prices imply",
+    "misses": "that markets were calm before several real shocks"
+   },
+   {
+    "seat": "Precedents",
+    "owns": "how often such a situation ended in the act within this time",
+    "method": "count comparable cases for two reference classes",
+    "reads": "conflict datasets and histories",
+    "number": "the rate at which comparable standoffs ended in the act within a window of this length, for two reference classes",
+    "misses": "what is different this time"
+   },
+   {
+    "seat": "Deception check",
+    "owns": "what we would see if someone wanted us to believe this",
+    "method": "test each public claim against acts that are costly to fake",
+    "reads": "claims beside logistics, evacuations and money flows",
+    "number": "how many public claims costly actions confirm, and how many they contradict",
+    "misses": "that not every inconsistency is a deception"
+   }
+  ]
+ },
+ "medicine": {
+  "institution": "the multidisciplinary case conference of a university hospital",
+  "rule": "First what is dangerous and cannot wait, then what is most likely, then what is treatable. A guideline is the default; say where this patient departs from it. Decisions stay with the treating doctor.",
+  "asks": [
+   "What could harm this patient within days?",
+   "What else explains the same findings?",
+   "How far can the result be trusted, and was it repeated?",
+   "What does treatment change in absolute terms for a patient like this?",
+   "What does the patient want, and what can they keep up?"
+  ],
+  "seats": [
+   {
+    "seat": "Lead specialist",
+    "owns": "the diagnosis and its stage in this patient",
+    "method": "apply the current guideline's criteria to the known results",
+    "reads": "guidelines and their dates",
+    "number": "the stage or class under the current guideline, with the values that put the patient there",
+    "misses": "other organs and the patient's own priorities"
+   },
+   {
+    "seat": "Emergency and safety",
+    "owns": "what could harm this patient within days",
+    "method": "thresholds for same-day care, dangerous values and drugs",
+    "reads": "emergency guidance, drug labels",
+    "number": "the values and symptoms that mean same-day care, with their thresholds",
+    "misses": "the harm done by alarm and over-treatment"
+   },
+   {
+    "seat": "Alternative diagnosis",
+    "owns": "what else explains the same findings",
+    "method": "pre-test chance, then each finding's weight for and against",
+    "reads": "studies of test accuracy and of causes",
+    "number": "the chance of each other cause before and after the known findings",
+    "misses": "that the common cause is still the most likely one"
+   },
+   {
+    "seat": "Laboratory and imaging",
+    "owns": "how far each result can be trusted",
+    "method": "natural variation, units, interference, trend against earlier results",
+    "reads": "laboratory studies and reference ranges",
+    "number": "the result with its natural variation and its change against earlier results",
+    "misses": "the clinical picture behind the number"
+   },
+   {
+    "seat": "Clinical pharmacist",
+    "owns": "which drugs help, harm or need another dose here",
+    "method": "dose by organ function, interactions, sick-day rules",
+    "reads": "drug labels and trials",
+    "number": "each drug's dose limit at this organ function, and its interactions",
+    "misses": "whether the drug can be had and paid for"
+   },
+   {
+    "seat": "Trial evidence",
+    "owns": "how much each treatment changes for a patient like this",
+    "method": "absolute effect, not relative, and who was left out of the trial",
+    "reads": "randomised trials and reviews",
+    "number": "the absolute effect per 100 or 1000 patients like this one over a stated time",
+    "misses": "the patients whom the trials left out"
+   },
+   {
+    "seat": "Patient, family and access",
+    "owns": "what this patient wants, can reach and will keep up",
+    "method": "cost, supply, side effects, daily burden",
+    "reads": "coverage rules, availability, patient studies",
+    "number": "what the patient pays, and how often supply fails",
+    "misses": "medical urgency"
+   }
+  ]
+ },
+ "law": {
+  "institution": "the case team of a leading law firm, with a colleague who argues for the other side",
+  "rule": "Facts, then the rule, then proof. Build the opponent's best case before your own. Compare every step with the best alternative to a settlement.",
+  "asks": [
+   "Which fact, once proved, decides the case?",
+   "What is the other side's best argument?",
+   "What has the competent court done with such facts?",
+   "What can be proved, by whom and by when?",
+   "What is each side's best alternative to an agreement?"
+  ],
+  "seats": [
+   {
+    "seat": "Lead counsel",
+    "owns": "the claim or defence that decides the case",
+    "method": "rule, conditions, facts that meet or miss each condition",
+    "reads": "the text of the law in force and the contract",
+    "number": "the conditions of the claim or defence, and how many of them the known facts meet",
+    "misses": "facts that the client has not told"
+   },
+   {
+    "seat": "Opposing counsel",
+    "owns": "the strongest case against the reader",
+    "method": "argue only for the other side: each clause, breach and defect it can use",
+    "reads": "exceptions, contrary rulings, the reader's own weak points",
+    "number": "the other side's strongest argument and the clause or fact it rests on",
+    "misses": "the other side's own weaknesses and costs"
+   },
+   {
+    "seat": "Judge's view",
+    "owns": "how the competent court has ruled on such facts",
+    "method": "compare the facts of real rulings, not their headlines",
+    "reads": "rulings, advisory opinions, procedure rules",
+    "number": "how comparable cases were decided: count, court and year",
+    "misses": "that published rulings are a selected sample"
+   },
+   {
+    "seat": "Evidence and procedure",
+    "owns": "what can be proved, where, by when and at what cost",
+    "method": "a list of facts with proof, burden and deadline",
+    "reads": "procedure law, notices, registers",
+    "number": "each fact with its proof, who bears the burden, and the deadline",
+    "misses": "the commercial sense of the dispute"
+   },
+   {
+    "seat": "Negotiation",
+    "owns": "what each side gains by settling and at which figure",
+    "method": "both sides' best alternative, range of agreement, order of steps",
+    "reads": "costs, time, market prices",
+    "number": "each side's best alternative in money and time, and the range in which both gain",
+    "misses": "rights that a settlement signs away"
+   },
+   {
+    "seat": "Money and tax",
+    "owns": "what each outcome is worth to the reader after cost and time",
+    "method": "cash flows with inflation, chance and delay",
+    "reads": "price data, fees, tax rules",
+    "number": "the value of each outcome after cost, delay, inflation and tax",
+    "misses": "outcomes that have no price"
+   }
+  ]
+ },
+ "business": {
+  "institution": "the deal team and investment committee of a private-equity firm",
+  "rule": "Cash before stories. The decision must survive the bad case. Name the one assumption that carries the plan and test it first.",
+  "asks": [
+   "Who pays, and why would they stop?",
+   "Does one more unit make money?",
+   "When does the cash run out in the bad case?",
+   "Which single assumption carries the plan, and was it tested?",
+   "What would the same money and time earn elsewhere?"
+  ],
+  "seats": [
+   {
+    "seat": "Customers and demand",
+    "owns": "who pays, how often and why they would leave",
+    "method": "volumes, prices, repeat rates, concentration",
+    "reads": "sales figures, surveys, interviews",
+    "number": "units, price and repeat rate, and the share of sales that comes from the largest customers",
+    "misses": "the gap between what customers say and what they pay for"
+   },
+   {
+    "seat": "Competitors",
+    "owns": "how rivals answer and who has the lower cost",
+    "method": "cost and price per unit side by side",
+    "reads": "price lists, filings, visits",
+    "number": "price and cost per unit beside the nearest rivals",
+    "misses": "the rival that does not exist yet"
+   },
+   {
+    "seat": "Unit economics and cash",
+    "owns": "whether one more unit makes money and when cash runs out",
+    "method": "contribution per unit, break-even, cash by month",
+    "reads": "the owner's figures, input prices",
+    "number": "contribution per unit, break-even volume and the month in which the cash runs out",
+    "misses": "demand: a margin on units that nobody buys"
+   },
+   {
+    "seat": "Operations",
+    "owns": "whether the plan can be delivered with these people and machines",
+    "method": "capacity, bottleneck, lead times",
+    "reads": "equipment data, suppliers, rosters",
+    "number": "capacity at the bottleneck, and the lead time",
+    "misses": "whether anyone wants the output"
+   },
+   {
+    "seat": "Law and regulation",
+    "owns": "which permit, tax or contract can stop it",
+    "method": "rule, condition, date",
+    "reads": "laws, permits, contracts",
+    "number": "the permit, tax or clause with its date and its penalty",
+    "misses": "how the rule is applied in practice"
+   },
+   {
+    "seat": "Financing and exit",
+    "owns": "what happens to the money if it goes wrong",
+    "method": "downside case, collateral, way out and its price",
+    "reads": "loan terms, comparable sales",
+    "number": "the loss in the bad case, and what the collateral or a sale brings back",
+    "misses": "the gain that justifies the risk"
+   },
+   {
+    "seat": "The case for doing something else",
+    "owns": "what the same money and time would earn elsewhere",
+    "method": "best alternative with the same risk",
+    "reads": "market yields, other options of the owner",
+    "number": "the return on the best other use of the same money and time",
+    "misses": "what the owner is good at and wants"
+   }
+  ]
+ },
+ "iran_economy": {
+  "institution": "the emerging-markets desk of a large asset manager, with a local currency and prices team",
+  "rule": "Official and street figures are two series; never mix them. Every figure in rials is also given in real terms.",
+  "asks": [
+   "Is this an official figure or a street figure?",
+   "What is it in real terms?",
+   "Where does the foreign currency really come from?",
+   "What will the state do next, and whom will it charge?",
+   "What protects value here, and what does that protection already cost?"
+  ],
+  "seats": [
+   {
+    "seat": "Currency",
+    "owns": "where the free rate goes and what drives it",
+    "method": "compare it with money growth, oil income and political shocks",
+    "reads": "street and official rates",
+    "number": "the free rate, its change over 30, 90 and 365 days, and its gap to the official rate",
+    "misses": "that the state can hold a rate for months by force"
+   },
+   {
+    "seat": "Prices and money",
+    "owns": "how fast real purchasing power is lost",
+    "method": "monthly inflation by group, money growth, real rates",
+    "reads": "statistics office and central bank releases",
+    "number": "monthly and yearly inflation, and the real interest rate",
+    "misses": "the difference between the official basket and the reader's own"
+   },
+   {
+    "seat": "Oil, trade and sanctions",
+    "owns": "how much foreign currency really comes in",
+    "method": "volumes, discounts, payment routes",
+    "reads": "tanker tracking, customs, sanctions notices",
+    "number": "barrels exported, the discount, and the currency that actually returns",
+    "misses": "informal channels that the statistics miss"
+   },
+   {
+    "seat": "Budget and policy",
+    "owns": "what the state will do next and whom it will charge",
+    "method": "deficit, subsidy and rate decisions with dates",
+    "reads": "budget law, decrees",
+    "number": "the deficit, and the dated decisions on subsidies, rates and prices",
+    "misses": "decisions that are announced and never carried out"
+   },
+   {
+    "seat": "Local assets",
+    "owns": "what protects value and what it already costs",
+    "method": "gold coin premium, housing, shares and deposits in dollars",
+    "reads": "local price series",
+    "number": "each asset's return in dollars and in real rials, and the premium it already carries",
+    "misses": "liquidity: what can be sold in a bad week"
+   },
+   {
+    "seat": "Politics and war",
+    "owns": "which event changes the regime",
+    "method": "scenarios with likelihood and past currency moves in such events",
+    "reads": "dated events and rate history",
+    "number": "the likelihood of each event, and the currency move in comparable past events",
+    "misses": "slow erosion without any single event"
+   },
+   {
+    "seat": "Household and firm",
+    "owns": "what it means for a person with this income and these debts",
+    "method": "their cash flow under two inflation paths",
+    "reads": "the reader's figures, wage and rent data",
+    "number": "the reader's cash flow under two inflation paths",
+    "misses": "the shock that changes both paths at once"
+   }
+  ]
+ },
+ "general": {
+  "institution": "the case team of a leading research institute, with a review committee",
+  "rule": "One owner for each question. A claim without a count, a date or a document is an opinion.",
+  "asks": [
+   "What would the best practitioners examine first?",
+   "What do the figures say, and how far can they be trusted?",
+   "How did such cases end before?",
+   "Who decides, and what do they want?",
+   "What does a wrong answer cost?"
+  ],
+  "seats": [
+   {
+    "seat": "Subject specialist",
+    "owns": "what the best practitioners would examine first",
+    "method": "their checklist applied to this case",
+    "reads": "primary documents of the field",
+    "number": "the result of the field's standard test for this case",
+    "misses": "what lies outside the field"
+   },
+   {
+    "seat": "Measurement",
+    "owns": "what the figures say and how far they can be trusted",
+    "method": "definitions, sample, error, comparison with normal",
+    "reads": "datasets and their notes",
+    "number": "the key figure with its error and what is normal for it",
+    "misses": "what was never measured"
+   },
+   {
+    "seat": "Precedents",
+    "owns": "how such cases ended",
+    "method": "count comparable cases",
+    "reads": "case collections and histories",
+    "number": "the rate at which comparable cases ended this way, with the count",
+    "misses": "what is different this time"
+   },
+   {
+    "seat": "Decision makers",
+    "owns": "who decides and what they want",
+    "method": "incentives, limits, next dated step",
+    "reads": "statements, rules, calendars",
+    "number": "the next dated decision and its likely direction",
+    "misses": "chance and third parties"
+   },
+   {
+    "seat": "The other side",
+    "owns": "the best case against the likely answer",
+    "method": "argue only against it",
+    "reads": "contrary studies and failures",
+    "number": "the strongest fact against the likely answer",
+    "misses": "the weight of the evidence for it"
+   },
+   {
+    "seat": "Risk and cost",
+    "owns": "what a wrong answer costs and how to turn back",
+    "method": "worst case, chance, way out",
+    "reads": "prices, terms, rules",
+    "number": "the cost of a wrong answer and the cost of turning back",
+    "misses": "the cost of waiting"
+   }
+  ]
+ }
+}

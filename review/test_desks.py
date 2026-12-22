@@ -1,0 +1,196 @@
+"""The calculator and the data desks, on made-up data: no network."""
+import json
+import math
+import random
+import unittest
+from datetime import date, datetime, timedelta, timezone
+from unittest import mock
+
+from council import calc, committee, desks, market_desk, web_mcp
+
+
+def bars(n=600, drift=0.0, seed=5, volume=1000.0):
+    rng, price, out, day = random.Random(seed), 100.0, [], date(2024, 1, 1)
+    while len(out) < n:
+        day += timedelta(days=1)
+        if day.weekday() < 5:
+            last, price = price, price * math.exp(rng.gauss(drift, 0.01))
+            out.append((day.isoformat(), last, max(last, price) * 1.002, min(last, price) * 0.998, price, volume))
+    return out
+
+
+class CalcTests(unittest.TestCase):
+    ROWS = [dict(claim="Rent is 45,000,000 toman a month"), dict(claim="Prices rose 42 percent in 2025"), dict(claim="اجاره ۴۵ میلیون تومان است")]
+
+    def run_it(self, formula, *inputs, question="زن ۶۲ ساله با کراتینین ۱٫۶"):
+        return calc.compute(dict(formula=formula, inputs=[dict(name=n, value=v, **{"from": s}, **more) for n, v, s, more in inputs]), self.ROWS, question)
+
+    def test_values_are_found_where_they_are_said_to_stand(self):
+        self.assertEqual(self.run_it("rent * 6", ("rent", 45e6, "row 1", {}))["value"], 270e6)
+        self.assertEqual(self.run_it("rent * 6", ("rent", 45e6, "row 3", {}))["value"], 270e6)
+        self.assertAlmostEqual(self.run_it("1 + p", ("p", 0.42, "row 2", {}))["value"], 1.42)
+        self.assertAlmostEqual(self.run_it("egfr(cr, age, 1)", ("cr", 1.6, "question", {}), ("age", 62, "question", {}))["value"], 36.24, places=1)
+
+    def test_an_assumption_gives_a_range(self):
+        out = self.run_it("rent * m", ("rent", 45e6, "row 1", {}), ("m", 3, "assumption", dict(low=2, high=5)))
+        self.assertEqual((out["low"], out["value"], out["high"]), (90e6, 135e6, 225e6))
+
+    def test_what_cannot_be_trusted_is_refused(self):
+        rent = ("rent", 45e6, "row 1", {})
+        for formula, inputs in (("rent * 2", [("rent", 50e6, "row 1", {})]), ("rent * 2", [("rent", 45e6, "row 9", {})]),
+                                ("rent * m", [rent, ("m", 3, "assumption", {})]), ("m * 2", [("m", 3, "assumption", dict(low=2, high=5))]),
+                                ("rent * 2", [rent, ("age", 62, "question", {})]), ("rent / 0", [rent]), ("rent ** 1e9", [rent]),
+                                ("__import__('os').getcwd() + rent", [rent]), ("rent.real", [rent]), ("[rent]", [rent])):
+            with self.assertRaises(ValueError, msg=formula):
+                self.run_it(formula, *inputs)
+
+    def test_rates_and_shares(self):
+        self.assertAlmostEqual(calc.FUNCTIONS["chance_in_window"](5, 500, 100), 1 - math.exp(-1))
+        low, high = calc.FUNCTIONS["share_low"](7, 9), calc.FUNCTIONS["share_high"](7, 9)
+        self.assertTrue(0.44 < low < 0.46 and 0.93 < high < 0.95)
+        self.assertAlmostEqual(calc.FUNCTIONS["payment"](1000, 0.01, 12), 88.85, places=2)
+
+
+class MarketDeskTests(unittest.TestCase):
+    def test_the_market_is_the_one_named_first(self):
+        self.assertEqual(market_desk.market_of("XAUUSD against bitcoin"), "gold")
+        self.assertEqual(market_desk.market_of("سیگنال طلا"), "gold")
+        self.assertIsNone(market_desk.market_of("Will the shop lease end?"))
+
+    def test_indicators_and_volume(self):
+        up = [(f"d{i}", 100 + i, 101.5 + i, 99.5 + i, 101 + i, 1000.0 + 10 * i) for i in range(80)]
+        strength, plus, minus = market_desk.adx(up)
+        self.assertTrue(strength > 90 and plus > minus)
+        facts = market_desk.volume_facts(up)
+        self.assertIsNone(facts["up_down"])
+        self.assertTrue(facts["balance_20"] > 0 and facts["last_vs_usual"] > 1)
+        profile = market_desk.volume_profile([("a", 10, 11, 10, 11, 1.0)] * 3 + [("b", 20, 21, 20, 21, 50.0)])
+        self.assertTrue(20 <= profile["busiest"] <= 21 and profile["value_low"] >= 19)
+
+    def test_an_indicator_state_on_random_prices_is_called_chance(self):
+        rows = market_desk.signal_history(bars(2000))
+        told = [r[h] for r in rows for h in (5, 20) if "rose" in r[h]]
+        self.assertTrue(told)
+        self.assertLessEqual(sum(t["beyond_chance"] for t in told), 3)
+
+    def test_drivers_find_the_planted_cause(self):
+        rng, dollar = random.Random(1), bars(300, seed=2)
+        gold, price = [], 100.0
+        for i, b in enumerate(dollar):
+            price *= math.exp(-1.5 * math.log(b[4] / dollar[i - 1][4]) + rng.gauss(0, 0.001)) if i else 1
+            gold.append((b[0], price, price, price, price, 1.0))
+        found = market_desk.drivers(dict(GLD=gold, UUP=dollar))
+        self.assertAlmostEqual(found["beta"]["UUP"], -1.5, delta=0.05)
+        self.assertGreater(found["r_squared"], 0.95)
+
+    def test_a_planted_shock_is_found_and_recognised_when_it_comes_back(self):
+        rng, shares, market, day = random.Random(4), [], [], date(2018, 1, 1)
+        for i in range(1500):
+            day += timedelta(days=1)
+            hit = any(start <= i < start + 10 for start in range(100, 1500, 150)) or i >= 1490
+            shares.append((day.isoformat(), rng.gauss(0, 0.005) - (0.03 if hit else 0)))
+            market.append((day.isoformat(), rng.gauss(0, 0.005) - (0.02 if hit else 0)))
+
+        def history(moves):
+            price, out = 100.0, []
+            for d, m in moves:
+                price *= math.exp(m)
+                out.append((d, price, price, price, price, 1.0))
+            return out
+        found = {s["shock"]: s for s in market_desk.shocks(dict(GLD=history(market), SPY=history(shares)))}
+        self.assertEqual(set(found), {"shares fall hard"})
+        row = found["shares fall hard"]
+        self.assertEqual((row["windows"], row["rose"]), (8, 0))
+        self.assertLess(row["median"], -0.1)
+        self.assertGreater(row["likeness"], 0.9)
+
+    def test_similar_days_on_random_prices_say_nothing(self):
+        found = market_desk.alike(dict(GLD=bars(1500), UUP=bars(1500, seed=8)))
+        self.assertEqual(found["cases"], 25)
+        self.assertFalse(found["after"][20]["beyond_chance"])
+        self.assertIsNone(market_desk.alike(dict(GLD=bars(600), UUP=bars(600, seed=8))))
+
+    def test_options_give_back_the_volatility_that_made_the_prices(self):
+        now, rate = datetime(2026, 12, 22, 21, tzinfo=timezone.utc), 0.045
+        years = 30 / 365.25
+        chain = [dict(expirygroup="January 21, 2027")]
+        for strike in range(80, 121, 2):
+            quote = {}
+            for side, call in (("c", True), ("p", False)):
+                value = market_desk._black(100.0, strike, years, 0.25, rate, call)[0]
+                quote.update({f"{side}_Bid": f"{value * 0.999:.4f}", f"{side}_Ask": f"{value * 1.001:.4f}", f"{side}_Openinterest": "10", f"{side}_Volume": "1"})
+            chain.append(dict(quote, expirygroup="", strike=f"{strike}.00"))
+        found = market_desk.options(chain, now, rate)[0]
+        self.assertAlmostEqual(found["at_the_money"], 0.25, delta=0.01)
+        self.assertAlmostEqual(found["skew"], 0, delta=0.01)
+        self.assertAlmostEqual(market_desk.chance_above(found, 100), 0.49, delta=0.02)
+
+    def test_positions_are_compared_with_a_report_at_least_five_days_older(self):
+        row = lambda day, long: dict(report_date_as_yyyy_mm_dd=f"{day}T00:00", m_money_positions_long_all=str(long), m_money_positions_short_all="10",
+                                     open_interest_all="1000")
+        start = date(2026, 6, 2)
+        rows = [row((start + timedelta(days=7 * i)).isoformat(), 100 + i) for i in range(20)]
+        last = start + timedelta(days=7 * 19)
+        rows.append(row((last + timedelta(days=2)).isoformat(), 500))
+        found = market_desk.positions(rows)
+        self.assertEqual((found["previous"], found["net_change"]), ((last - timedelta(days=7)).isoformat(), 382))
+
+    def test_a_weekend_event_is_measured_on_the_next_trading_day(self):
+        history = bars(100)
+        friday = next(i for i, b in enumerate(history) if i > 70 and date.fromisoformat(b[0]).weekday() == 4)
+        saturday = (date.fromisoformat(history[friday][0]) + timedelta(days=1)).isoformat()
+        found = market_desk.event_moves([dict(date=saturday, event="attack"), dict(date="2030-01-01", event="later")], history)
+        self.assertEqual([e["traded"] for e in found], [history[friday + 1][0]])
+
+
+class DeskTests(unittest.TestCase):
+    def test_a_field_without_a_desk_and_a_source_that_fails(self):
+        self.assertIsNone(desks.measure(dict(field="medicine"), "creatinine"))
+        with mock.patch.object(desks, "crisis_markets", side_effect=ValueError("down")), \
+                mock.patch.object(desks, "shipping", return_value=dict(topic="Ships", url="u", observed="2026-12-20", text="4 a day")):
+            found = desks.measure(dict(field="geopolitics", terms_en=["iran strike"]), "Will there be a strike?")
+        self.assertEqual((len(found["sections"]), found["missing"]), (1, ["crisis markets"]))
+        self.assertIn("Not available: crisis markets", desks.as_text(found))
+
+    def test_ship_traffic_is_compared_with_a_year_earlier(self):
+        start = date(2025, 11, 1)
+        rows = [dict(attributes=dict(date=(start + timedelta(days=i)).isoformat(), n_total=60 if i < 100 else 4, n_tanker=30 if i < 100 else 1))
+                for i in range(415)]
+        with mock.patch.object(desks, "_json", return_value=dict(features=rows)):
+            text = desks.shipping("Strait of Hormuz")["text"]
+        self.assertIn("last 7 days 4 a day", text)
+        self.assertIn("a year earlier: 60 a day, 30 tankers", text)
+
+
+class CommitteeRules(unittest.TestCase):
+    SEATS = [dict(seat=n) for n in ("A", "B", "C", "D")]
+
+    def test_every_field_has_a_team(self):
+        for field in json.loads(web_mcp.SOURCES_FILE.read_text(encoding="utf-8"))["fields"]:
+            self.assertIn(field, committee.HOUSES)
+            self.assertGreaterEqual(len(committee.staff([], field)), 5)
+
+    def test_every_finding_is_read_and_none_by_everyone(self):
+        shares = [dict(seat=n.lower(), items=["N1", "N1", "N2", "N9"]) for n in "ABCD"]
+        out = committee.assign(shares, self.SEATS, ["N1", "N2", "N3", "D1"])
+        read = [key for keys in out.values() for key in keys]
+        self.assertEqual(set(read), {"N1", "N2", "N3", "D1"})
+        self.assertEqual((read.count("N1"), read.count("N3")), (3, 1))
+
+    def test_a_withdrawn_stop_no_longer_counts(self):
+        paper = dict(stance=1, probability=0.4, stop="too risky")
+        self.assertEqual(committee.tally(dict(A=paper), {})["stops"], dict(A="too risky"))
+        self.assertEqual(committee.tally(dict(A=paper), dict(A=dict(stance=1, probability=None)))["stops"], {})
+
+    def test_code_limits_the_size(self):
+        vote = dict(split=False, stops={})
+        self.assertEqual(committee.limit(dict(size="large", has_edge=True), vote)["size"], "large")
+        for has_edge, change in ((False, {}), (True, dict(split=True)), (True, dict(stops=dict(A="x")))):
+            cut = committee.limit(dict(size="Large", has_edge=has_edge), dict(vote, **change))
+            self.assertEqual(cut["size"], "small")
+            self.assertTrue(cut["size_limited_by"])
+        self.assertEqual(committee.limit(dict(size="none", has_edge=False), vote)["size"], "none")
+
+
+if __name__ == "__main__":
+    unittest.main()

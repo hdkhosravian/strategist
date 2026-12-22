@@ -40,7 +40,10 @@
       {"lens": "Calendar and news", "operator": "time", "title": "Coming releases and events with consensus", "question": "Which dated releases and events fall inside the horizon, what is expected, and how did the market react to the last ones?"},
       {"lens": "Calendar and news", "operator": "information_environment", "title": "News story compared with the data", "question": "Which story dominates the news, does the data agree with it, and who is crowded into it?"},
       {"lens": "Price and trend", "operator": "adjacency", "title": "Confirmation from related markets", "question": "Do related markets (metals, equities, bonds, currencies, crypto) confirm or contradict the move?"},
-      {"lens": "Execution and risk", "operator": "rules_constraints", "title": "Trading costs, liquidity, leverage and size", "question": "Which spreads, swaps, holiday liquidity and margin rules apply, and what position size and loss limit fit the stated account?"}
+      {"lens": "Execution and risk", "operator": "rules_constraints", "title": "Trading costs, liquidity, leverage and size", "question": "Which spreads, swaps, holiday liquidity and margin rules apply, and what position size and loss limit fit the stated account?"},
+      {"lens": "Politics and policy", "operator": "strategy", "title": "Domestic politics that move this market", "question": "Which dated political decisions (central-bank independence, budget and debt, tariffs, elections, regulation) lie in the horizon, who decides, and how did this market move on the last ones?"},
+      {"lens": "Politics and policy", "operator": "actors", "title": "Wars, sanctions and energy shocks", "question": "Which conflicts, sanctions and energy events bear on this market now, which direction did the price take on their dates, and which next step would change it?"},
+      {"lens": "Positioning and flows", "operator": "mechanism", "title": "Volume and who is behind the move", "question": "Does traded volume confirm the move, at which prices did most trading take place, and were positions opened or closed?"}
     ],
     "medicine": [
       {"lens": "Diagnosis", "operator": "practitioner_method", "title": "Severity and stage by the right tests", "question": "Which tests and calculations establish severity and stage, and how are they read?"},

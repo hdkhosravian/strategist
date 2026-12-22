@@ -541,9 +541,10 @@ def read_page(request):
 def _number(cell):
     value = normalize(str(cell)).replace("%", "").replace("$", "").strip()
     try:
-        return float(value)
+        number = float(value)
     except ValueError:
         return None
+    return number if math.isfinite(number) else None
 
 
 def parse_series(body, content_type=""):
@@ -578,11 +579,17 @@ def _moments(rows):
             return datetime.strptime(text, form)
         except ValueError:
             return None
-    for i in range(len(rows[0])):
+    allowed = len(rows) // 10                     # notes under a table have no date
+    for i in range(min(len(rows[0]), 50)):        # the file is untrusted: a very wide first row must not cost hours
         for form in ("iso", "epoch", "%m/%d/%Y", "%d/%m/%Y", "%Y-%m", "%b %d, %Y", "%d %b %Y"):
             if read(rows[0][i], form):
-                found = [read(r[i], form) if i < len(r) else None for r in rows]
-                if sum(m is not None for m in found) >= 0.9 * len(rows):
+                found, missed = [], 0
+                for r in rows:
+                    found.append(read(r[i], form) if i < len(r) else None)
+                    missed += found[-1] is None
+                    if missed > allowed:
+                        break
+                else:
                     return found
     return None
 

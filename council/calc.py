@@ -1,0 +1,124 @@
+"""Case arithmetic for any field: the model proposes a formula and its inputs, this module checks and computes it.
+
+Every input names where it comes from. A number said to come from an evidence row or from the question must really stand
+there, otherwise the calculation is refused. An assumption needs a range, and the result is then a range as well.
+"""
+import ast
+from itertools import product
+import math
+import operator
+import re
+
+from . import web_mcp
+
+Z = 1.959964
+
+
+def _share(successes, trials, side):
+    """95 % interval of a share (Wilson)."""
+    if not 0 <= successes <= trials or trials <= 0:
+        raise ValueError("a share needs 0 <= successes <= trials")
+    p, extra = successes / trials, Z * Z / trials
+    middle = (p + extra / 2) / (1 + extra)
+    return middle + side * Z * math.sqrt(p * (1 - p) / trials + extra / (4 * trials)) / (1 + extra)
+
+
+def _egfr(creatinine, age, female):
+    """CKD-EPI 2021 creatinine equation (mL/min/1.73 m2); creatinine in mg/dL, female 1 or 0."""
+    k, a = (0.7, -0.241) if female else (0.9, -0.302)
+    return 142 * min(creatinine / k, 1) ** a * max(creatinine / k, 1) ** -1.2 * 0.9938 ** age * (1.012 if female else 1)
+
+
+FUNCTIONS = {
+    "sqrt": math.sqrt, "exp": math.exp, "log": math.log, "abs": abs, "min": min, "max": max,
+    "normal": lambda z: (1 + math.erf(z / math.sqrt(2))) / 2,
+    "chance_in_window": lambda events, observed, window: 1 - math.exp(-events / observed * window),
+    "share_low": lambda k, n: _share(k, n, -1), "share_high": lambda k, n: _share(k, n, 1),
+    "present_value": lambda amount, rate, periods: amount / (1 + rate) ** periods,
+    "payment": lambda amount, rate, periods: amount * rate / (1 - (1 + rate) ** -periods) if rate else amount / periods,
+    "bayes": lambda prior, sensitivity, specificity: prior * sensitivity / (prior * sensitivity + (1 - prior) * (1 - specificity)),
+    "egfr": _egfr,
+}
+HELP = ("+ - * / ** and brackets; sqrt, exp, log, abs, min, max; normal(z); chance_in_window(events, observed_days, window_days) for a "
+        "steady rate of events; share_low(k, n) and share_high(k, n), the 95 % range of k out of n; present_value(amount, "
+        "rate_per_period, periods); payment(amount, rate_per_period, periods); bayes(prior, sensitivity, specificity); egfr(creatinine_mg_dl, "
+        "age, female 1 or 0)")
+OPERATORS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Pow: operator.pow}
+
+
+def _run(node, values):
+    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+        return float(node.value)
+    if isinstance(node, ast.Name) and node.id in values:
+        return values[node.id]
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        value = _run(node.operand, values)
+        return -value if isinstance(node.op, ast.USub) else value
+    if isinstance(node, ast.BinOp) and type(node.op) in OPERATORS:
+        left, right = _run(node.left, values), _run(node.right, values)
+        if isinstance(node.op, ast.Pow) and abs(right) > 1000:
+            raise ValueError("the exponent is too large")
+        return OPERATORS[type(node.op)](left, right)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in FUNCTIONS and not node.keywords:
+        return FUNCTIONS[node.func.id](*(_run(a, values) for a in node.args))
+    raise ValueError("only arithmetic, the listed functions and the named inputs are allowed")
+
+
+def _stands_in(value, text):
+    """Whether this number is written in the text, also as a percentage or in thousands, millions or billions."""
+    for found, unit in re.findall(r"(\d+(?:\.\d+)?)\s*(%|percent|درصد|thousand|هزار|million|میلیون|billion|میلیارد)?", web_mcp.normalize(text)):
+        scale = {"%": (1, 0.01), "percent": (1, 0.01), "درصد": (1, 0.01), "thousand": (1, 1e3), "هزار": (1, 1e3), "million": (1, 1e6),
+                 "میلیون": (1, 1e6), "billion": (1, 1e9), "میلیارد": (1, 1e9)}.get(unit, (1,))
+        if any(math.isclose(abs(value), float(found) * s, rel_tol=1e-6) for s in scale):
+            return True
+    return False
+
+
+def compute(request, rows, question):
+    """Check the inputs, compute the formula, and return dict(value, low, high, used, assumed). ValueError names what is wrong."""
+    inputs = request["inputs"]
+    if not 1 <= len(inputs) <= 12:
+        raise ValueError("a calculation needs 1 to 12 inputs")
+    values, ranges, used, assumed = {}, {}, [], []
+    for item in inputs:
+        name, value = item["name"], float(item["value"])
+        if not re.fullmatch(r"[A-Za-z_]\w{0,40}", name) or name in FUNCTIONS or name in values:
+            raise ValueError(f"'{name[:40]}' is not a usable input name")
+        if not math.isfinite(value):
+            raise ValueError(f"{name} is not a number")
+        source = str(item["from"]).strip().casefold()
+        row = re.fullmatch(r"row\s*(\d+)", source)
+        if row:
+            index = int(row.group(1)) - 1
+            if not 0 <= index < len(rows) or not _stands_in(value, f"{rows[index]['claim']} {rows[index].get('quote', '')}"):
+                raise ValueError(f"{name} = {value:g} does not stand in the row it names")
+            used.append(index)
+        elif source == "question":
+            if not _stands_in(value, question):
+                raise ValueError(f"{name} = {value:g} does not stand in the question")
+        else:
+            low, high = item.get("low"), item.get("high")
+            if low is None or high is None or not low <= value <= high or low == high:
+                raise ValueError(f"the assumption {name} needs a range around its value")
+            ranges[name] = (float(low), float(high))
+            assumed.append(f"{name} {low:g} to {high:g}" + (f" ({item['why']})" if item.get("why") else ""))
+        values[name] = value
+    if len(ranges) > 6:
+        raise ValueError("more than six assumptions: the result would say nothing")
+    if not used and len(assumed) == len(inputs):
+        raise ValueError("every input is an assumption")
+    formula = request["formula"].strip()
+    if len(formula) > 400:
+        raise ValueError("the formula is too long")
+    try:
+        tree = ast.parse(formula, mode="eval").body
+        missing = set(values) - {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+        if missing:
+            raise ValueError(f"the formula does not use {', '.join(sorted(missing))}")
+        # An interval of a formula that rises or falls in each assumption lies at the ends of their ranges.
+        results = [_run(tree, {**values, **dict(zip(ranges, ends))}) for ends in product(*ranges.values())] + [_run(tree, values)]
+    except (SyntaxError, TypeError, ArithmeticError, RecursionError) as exc:
+        raise ValueError(f"the formula cannot be computed: {type(exc).__name__}") from None
+    if any(isinstance(r, complex) or not math.isfinite(r) for r in results):
+        raise ValueError("the result is not a finite number")
+    return dict(value=results[-1], low=min(results), high=max(results), used=sorted(set(used)), assumed=assumed)

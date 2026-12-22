@@ -220,3 +220,61 @@ Defects found and fixed, each with a regression test:
 - **The writer dropped the strongest findings of the integration step.** The brief now asks for the four to six that change the answer most, and for a warning when a finding rests on one starting date.
 
 Not fixed: follow-up questions about the same gap are not merged (the gold price was researched about five times), actor desks cost much and mostly conclude "no move", US force posture in December stayed a gap, and 41 of 53 answered questions have low confidence in the two runs together. The fixes have not been tried in a live run.
+
+### Third round (2026-12-22): depth for every field
+
+The owner judged the answers too general, most of all the gold analysis. The board data agrees. Of 1081 evidence rows in the gold run, 706 came from articles and 21 were computed; no row dealt with copper, mining shares, the yuan or volume by price. The kidney and lease runs had no computed row at all when they were checked. The engine asked for the standard topics of a field and read pages about them. Nobody measured anything.
+
+What changed, for every field unless a line says otherwise:
+
+- **Checks of a specialist for this very case** (`Engine.specialist_checks`). Before the map is made, the strong model names 8 to 12 checks with method, measure, inputs and the result that would change the answer. A check that would read the same for another person, country or instrument is left out. The standard topics are carried by these checks.
+- **Case arithmetic** (`council/calc.py`). For each need the model proposes formulas; code computes them. An input must stand in the evidence row or in the question it names, otherwise the calculation is refused. An assumption needs a range and gives a range. A result has the rung and reliability of its weakest input and never counts as a source.
+- **Measured data before the analysts start** (`council/desks.py`, `council/market_desk.py`). Markets: ten years of daily prices with volume for 13 funds, hourly and 4-hour bars, volume by price, indicators on four timeframes, what the same indicator states were worth in the past, drivers of the move, the largest days, related markets, the whole option chain, positions of large traders. Geopolitics: ship traffic through the strait concerned and war-sensitive markets. Questions about Iran: free-market dollar, gold coin, inflation.
+- **Event study** (markets and geopolitics). Dated political and policy events from the research are set against the price move of that day.
+- **A gate against general answers.** When fewer than half of the sentences of a verdict carry a figure, a quotation or a named rule, the need is researched once more. Writer and editor apply the same swap test.
+- More pages per need (7 decisive, 4 other) and a larger call budget (700 calls for a standard run). A run will use more of the subscription and take longer.
+
+Checked on live data: daily RSI(14) of GLD for 21 December is 40.8904 here and 40.8903 on TradingView; ADX is 24 against 24.03. The calculator refused an invented rent.
+
+Not proven: the unit tests for this round are written but were not run, and no live run has used it, because the owner asked for no new tests. Medicine and most legal questions have no data desk; they rely on the specialist's checks and the arithmetic. The price sources of Nasdaq and OKX are public but undocumented and can change. COMEX futures volume is not read; the volume of the fund and of one crypto-exchange contract stands in for it.
+
+### Fourth round (2026-12-22): work like an institution's team
+
+The owner asked that the council think like a complete team at Bloomberg or BlackRock. Two findings shaped the design. Telling a model that it is an expert gives no reliable gain (arXiv 2508.19764 finds positive or no significant change), and debate among copies of one model that read the same text is overrated, while a mix of models helps (arXiv 2502.08788). So the procedure is simulated, not the characters. The engine lacked that procedure: its five estimators read the same text, nobody owned a figure, and no step asked what others already assume.
+
+| Practice | Here |
+|---|---|
+| A desk owns one question, its data and one figure | `council/houses.json`: 6 to 8 seats for each of the seven fields; the strong model adapts them to the case and each seat orders its own checks |
+| Views are written before the meeting | `council/committee.py`: each finding goes to at most three seats; papers are written blind, on alternating models |
+| Challenge with evidence | Each seat attacks one claim of another seat from its own evidence; the attacked seat answers and keeps or changes its figure |
+| What is priced in, and where do we differ (Steinhardt's variant perception) | Every paper and the decision state the common view with its figure, and the evidence for departing from it. Without such an edge the common view stands |
+| Risk can stop a step | Code cuts the size of the step to "small" when there is no edge, the team is split, or a seat objects to the step as such |
+| Dissent is on record | The strongest losing view and what reverses the decision appear in the answer |
+| Market-driven scenarios (BlackRock's market movement score) | `market_desk.shocks`: the sharpest 10-day shocks of ten years, chosen by the data; what the market did in them; how closely the last ten days resemble them |
+| Quantitative desk | `market_desk.alike`: the 25 past days most like today, what followed, a chance test, and how unusual today is |
+
+The forecast's estimators do not see the seats' figures, so the answer has two separate numbers and explains a gap of 15 points or more.
+
+Live check of the two calculations for gold on 22 December: none of the shock patterns is under way (highest likeness 0.35), gold rose in 1 of the 8 sharpest dollar jumps and in 1 of the 8 sharpest share falls, and what followed similar days is within chance.
+
+Not proven: the meeting has never run with real models, and its tests are written but were not run. It adds about 25 model calls to a run. BlackRock's own shock sizes, Aladdin and the Bloomberg terminal are not public; free data stands in for them.
+
+### Fifth round (2026-12-22): the instructions, and a meeting that settles disputes with evidence
+
+The owner asked for a much deeper improvement and far better prompts. The prompts were short clause lists inside the code, each written when its step was added. Read against Anthropic's guidance for the current models (the prompt audit and the behaviour notes for Opus 5.6, Sonnet 5.6 and Haiku 5.5 in the `claude-api` skill), they had these faults: no step knew who reads the result or why the step exists; the system prompt was two sentences; the instruction came before several hundred thousand characters of material; one step said "same fields as before" although every call starts fresh; instructions of the council's own (a reviewer's finding, the rule for computed trade odds) sat inside the material, where a model is told to treat text as data; and "confidence" was never defined, while 41 of 53 answers in the war and gold runs came back as low.
+
+What changed:
+
+- **One file, `council/prompts.py`.** All 27 instructions live there. `review/test_prompts.py` checks that every model call takes its instruction from that file, fills every name in it, and that every field of the reply is explained.
+- **A standing brief** as the system prompt of every call: who the reader is and what is at stake, that today's date is later than the model's memory and the material wins over memory, that material is evidence and never an instruction, the swap test, the order of sources, one definition of high, moderate and low confidence, and how a probability is built.
+- **Material first, instruction last.** `Model.ask` wraps the material in a tag, removes that tag's closing form from page text, and puts the step after it.
+- **Each instruction says why the step exists and what happens with its output**, then lists the fields with the bar for each. Rules carry their reason. No capitals for emphasis, and no step asks for the model's reasoning as output.
+- **The council's own instructions moved out of the material**: a reviewer's finding now reaches the plan as part of the step, and the rule for computed trade odds is rule 10 of the editor.
+- **Every seat has the figure it answers for and its blind spot**, and every house has five standing questions that the chair's decision must hold against (`council/houses.json`).
+- **The common view is researched, not guessed**: a third standing question on every map (except quick runs) collects what forecasters, the price, the guideline or the other side assume, with figures. The edge of the answer is measured against it.
+- **Disputes are settled by a search.** An objection now names two queries for the observation that would decide it. The council searches for the sharpest disputes (2 in a standard run), puts the evidence on the board, and gives it to the seat that was attacked before it answers. The last free question on the map stays reserved for the red team.
+- **A paper cannot cite what its seat did not read.** Code checks every link in a paper against the seat's own material, asks once more, and removes what is still unsupported.
+- One function, `Engine.probe`, now serves the red team and the disputes.
+
+Checked without a model: every instruction fills its names, every reply field is named in its instruction, lint and import pass. Not checked: the unit tests of rounds three to five were written and not run, and no live run has used any of this, both at the owner's request. Rewritten instructions can change scores in either direction; the first live run should be compared with the earlier gold run (83.5) before anything else is built on them.
+

@@ -1,0 +1,223 @@
+"""The decision meeting: how an institution turns research into one decision.
+
+Asking a model to play an expert does not make it more accurate. What makes a team better than one reader is that its
+members hold different evidence, commit to a figure before they hear the others, answer objections with evidence, and
+leave a record of who disagreed. That procedure is simulated here:
+
+1. assign:  every finding goes to one to three seats, so no seat reads everything;
+2. papers:  each seat writes its view from its own evidence, blind to the others, on alternating models; code removes
+            evidence whose link is not in the seat's own material;
+3. attack:  each seat names the worst error in another seat's paper, from its own evidence;
+4. settle:  the council searches for the observation that would settle the sharpest disputes;
+5. final:   a seat that was attacked answers, with the new evidence, and keeps or changes its figure;
+6. decide:  the chair states what is commonly assumed, where this view differs and on what, the size of the step, the
+            strongest dissent and what reverses the decision. Code limits the size when the team is split.
+"""
+import json
+import re
+import statistics
+from datetime import datetime, timezone
+from itertools import zip_longest
+from pathlib import Path
+
+from . import prompts
+
+HOUSES = json.loads(Path(__file__).with_name("houses.json").read_text(encoding="utf-8"))
+SEATS_MAX = 8
+SPLIT = 0.3                              # seats this far apart in probability are a split team
+SIZES = ("none", "small", "normal", "large")
+DISPUTES = {"quick": 0, "standard": 2, "deep": 3}     # disputes between seats that get a search of their own
+NO_STOP = ("", "none", "no", "n/a", "unknown")
+LINK = re.compile(r"https?://(?:[^\s()\[\]>\"]|\([^\s()]*\)|\[[^\s\[\]]*\])+")     # an address may hold balanced brackets
+
+SEAT = {"seat": "str", "owns": "str", "method": "str", "reads": "str", "number": "str", "misses": "str"}
+ASSIGN = {"shares": [{"seat": "str", "items": ["str"]}]}
+PAPER = {"position": "str", "stance": "int", "probability?": "float", "number": "str", "mechanism": "str", "others_assume": "str",
+         "differs": "str", "evidence": ["str"], "wrong_if": "str", "wrong_by": "str", "stop?": "str"}
+OBJECTION = {"to": "str", "objection": "str", "evidence": "str", "would_settle": "str", "searches": ["str"]}
+FINAL = {"position": "str", "stance": "int", "probability?": "float", "answer": "str", "moved_by": "str", "stop?": "str"}
+DECISION = {"decision": "str", "size": "str", "common_view": "str", "our_view": "str", "edge": "str", "has_edge": "bool",
+            "dissent": {"seat": "str", "argument": "str", "why_not": "str"},
+            "reverses": [{"sign": "str", "threshold": "str", "by": "str"}], "unknown": "str"}
+
+
+def house(field):
+    return HOUSES.get(field) or HOUSES["general"]
+
+
+def brief(field):
+    """The house's rule and its seats, for the step that staffs the team."""
+    h = house(field)
+    return (f"INSTITUTION: {h['institution']}\nITS RULE: {h['rule']}\nITS SEATS:\n"
+            + "\n".join(f"- {s['seat']}: owns {s['owns']}; method: {s['method']}; reads: {s['reads']}; delivers: {s['number']}; tends to miss: {s['misses']}"
+                        for s in h["seats"]))
+
+
+def staff(seats, field):
+    """The seats the model proposed, without doubles; the house's own seats when it proposed too few."""
+    kept = list({s["seat"].strip().casefold(): dict(s, seat=s["seat"].strip()[:80]) for s in seats}.values())[:SEATS_MAX]
+    return kept if len(kept) >= 4 else [dict(s) for s in house(field)["seats"]]
+
+
+def assign(shares, seats, keys):
+    """Seat name to item keys. No item goes to more than three seats, and none is left out."""
+    names, taken = {s["seat"].casefold(): s["seat"] for s in seats}, {}
+    out = {s["seat"]: [] for s in seats}
+    for share in shares:
+        seat = names.get(share["seat"].strip().casefold())
+        for key in dict.fromkeys(share["items"]) if seat else ():
+            if key in keys and key not in out[seat] and taken.get(key, 0) < 3:
+                out[seat].append(key)
+                taken[key] = taken.get(key, 0) + 1
+    for key in keys:
+        if key not in taken:
+            out[min(out, key=lambda seat: len(out[seat]))].append(key)
+    return out
+
+
+def unsupported(evidence, material):
+    """Links in a paper's evidence that are not in the seat's own material: invented, or carried over from elsewhere."""
+    links = {m.group().rstrip(".,;:") for item in evidence for m in LINK.finditer(item)}
+    return sorted(link for link in links if link not in material)
+
+
+def tally(papers, finals):
+    """What the vote looks like, counted by code."""
+    last = {seat: dict(paper, **{k: v for k, v in finals[seat].items() if v is not None}, stop=finals[seat].get("stop")) if seat in finals else paper
+            for seat, paper in papers.items()}
+    odds = {seat: p["probability"] for seat, p in last.items() if isinstance(p.get("probability"), (int, float)) and 0 <= p["probability"] <= 1}
+    stances = {seat: max(-2, min(2, p["stance"])) for seat, p in last.items()}
+    stops = {seat: p["stop"] for seat, p in last.items() if (p.get("stop") or "").strip().casefold() not in NO_STOP}
+    changed = [seat for seat, paper in papers.items() if (last[seat]["stance"], last[seat].get("probability")) != (paper["stance"], paper.get("probability"))]
+    split = bool(odds) and max(odds.values()) - min(odds.values()) >= SPLIT or min(stances.values()) < 0 < max(stances.values())
+    return dict(stances=stances, probabilities=odds, median=round(statistics.median(odds.values()), 3) if odds else None,
+                split=split, stops=stops, changed_after_objections=changed)
+
+
+def limit(decision, vote):
+    """The size the chair asked for, cut by rules that a chair cannot argue away."""
+    size = decision["size"].strip().casefold()
+    size = size if size in SIZES else "small"
+    reasons = [reason for holds, reason in ((not decision["has_edge"], "no edge over the common view"), (vote["split"], "the team is split"),
+                                           (bool(vote["stops"]), "a seat asked to stop: " + "; ".join(vote["stops"].values()))) if holds]
+    if reasons and SIZES.index(size) > 1:
+        return dict(decision, size="small", asked_size=size, size_limited_by=reasons)
+    return dict(decision, size=size, size_limited_by=reasons)
+
+
+# ---- the meeting ---------------------------------------------------------------------------------------------------
+
+def _context(eng):
+    return (f"Question: {eng.question}\nResolution: {eng.frame['resolution']}\nKey event: {eng.frame.get('event') or '-'} by "
+            f"{eng.frame.get('event_by') or eng.frame['horizon_end']}\n")
+
+
+def settle(eng, against, stances):
+    """One search for what would settle the sharpest disputes. Returns seat -> lines of new evidence, for the seats in them."""
+    count = DISPUTES.get(eng.tier, 0)
+    if not count or not against or eng.deadline_passed() or eng._room("last") < 2:      # the last free need belongs to the red team
+        return {}
+    apart = lambda seat, o: abs(stances.get(seat, 0) - stances.get(o["sender"], 0))
+    chosen = sorted(((seat, max(objections, key=lambda o: apart(seat, o))) for seat, objections in against.items()),
+                    key=lambda pair: -apart(*pair))[:count]
+    queries = [q for group in zip_longest(*(o["searches"][:2] for _, o in chosen)) for q in group if q]
+    need, rows = eng.probe("Disputes", "Disputes inside the team: what would settle them",
+                           " ".join(f"({i}) {o['would_settle'][:400]}" for i, (_, o) in enumerate(chosen, 1)), queries, "analyst-a",
+                           "Observations that decide between two views in the team", eng._titles())
+    if not need:
+        return {}
+    eng._safe(eng.conclude, dict(need, decisive=0), "analyst-a", rows, dict(expectation="Observations that decide between two views in the team"), 2, True)
+    lines = [f"- [{r['rung']}{r['reliability']}, {r.get('observed') or 'undated'}] {r['claim'][:400]} ({r.get('url', '')})" for r in rows[:20]]
+    return {seat: lines for seat, _ in chosen} if lines else {}
+
+
+def meet(eng, seats):
+    """Steps 1 to 5. Returns dict(seats, papers, objections, finals, vote), or None when too few seats could write."""
+    today, items = datetime.now(timezone.utc).date(), eng.finding_list()
+    sections = {f"D{i}": s for i, s in enumerate((eng.measured or {}).get("sections", []), 1)}
+    listing = "\n".join([f"{key} | {need['title']}" for key, need in items.items()] + [f"{key} | measured data: {s['topic']}" for key, s in sections.items()])
+    reply = eng._safe(eng.model.ask, "mid", prompts.ASSIGN, ASSIGN,
+                      "SEATS:\n" + "\n".join(f"- {s['seat']}: owns {s['owns']}; method: {s['method']}; reads: {s['reads']}" for s in seats) + f"\nITEMS:\n{listing}")
+    shares = assign((reply or {}).get("shares", []), seats, [*items, *sections])
+    own = {seat: eng.board_text(90000, only={items[k]["id"] for k in keys if k in items}, sections=[sections[k] for k in keys if k in sections])
+           for seat, keys in shares.items()}
+    tiers = {s["seat"]: ("strong", "mid")[i % 2] for i, s in enumerate(seats)}      # two models: their errors differ
+    papers, objections, finals = eng.bodies("position"), eng.bodies("objection"), eng.bodies("final_position")
+    rule = house(eng.frame["field"])["rule"]
+
+    def write(seat):
+        name = seat["seat"]
+        draft = lambda again="": eng.model.ask(tiers[name], prompts.PAPER.format(
+            today=today, name=name, owns=seat["owns"], method=seat["method"], number=seat["number"], misses=seat["misses"], rule=rule, again=again),
+            PAPER, _context(eng) + f"EVIDENCE OF THIS SEAT:\n{own[name]}")
+        paper = draft()
+        bad = unsupported(paper["evidence"], own[name])
+        if bad:                 # one more try, told what was wrong; what is still unsupported is taken out
+            paper = eng._safe(draft, "\n\nA first draft cited links that are not in this seat's material: " + ", ".join(bad[:5])
+                              + ". Cite only what the material contains, and say so where it gives too little.") or paper
+            paper["evidence"] = [item for item in paper["evidence"] if not unsupported([item], own[name])]
+        eng.b("analysis", run_id=eng.run_id, kind="position", title=name, body=paper)
+        papers[name] = paper
+
+    eng._parallel(write, [s for s in seats if s["seat"] not in papers])
+    if len(papers) < 3:
+        return None
+    present = [s for s in seats if s["seat"] in papers]
+    show = lambda without: json.dumps({k: v for k, v in papers.items() if k != without}, ensure_ascii=False)
+
+    def attack(seat):
+        name = seat["seat"]
+        objection = eng.model.ask("mid", prompts.OBJECTION.format(name=name, method=seat["method"]), OBJECTION,
+                                  _context(eng) + f"PAPERS:\n{show(name)}\nEVIDENCE OF THIS SEAT:\n{own[name][:60000]}")
+        eng.b("analysis", run_id=eng.run_id, kind="objection", title=name, body=objection)
+        objections[name] = objection
+
+    eng._parallel(attack, [s for s in present if s["seat"] not in objections])
+    against = {}
+    for sender, o in objections.items():
+        target = next((s["seat"] for s in present if s["seat"].casefold() == o["to"].strip().casefold()), None)
+        if target and target != sender:
+            against.setdefault(target, []).append(dict(o, sender=sender))
+    waiting = [s for s in present if s["seat"] in against and s["seat"] not in finals]
+    found = (eng._safe(settle, eng, against, {seat: p["stance"] for seat, p in papers.items()}) or {}) if waiting else {}
+
+    def answer(seat):
+        name = seat["seat"]
+        new = "\nNEW EVIDENCE, searched for after the objections:\n" + "\n".join(found[name]) if found.get(name) else ""
+        final = eng.model.ask(tiers[name], prompts.FINAL.format(name=name), FINAL,
+                              _context(eng) + f"PAPER: {json.dumps(papers[name], ensure_ascii=False)}\nOBJECTIONS: {json.dumps(against[name], ensure_ascii=False)}"
+                              f"{new}\nEVIDENCE OF THIS SEAT:\n{own[name]}")
+        eng.b("analysis", run_id=eng.run_id, kind="final_position", title=name, body=final)
+        finals[name] = final
+
+    eng._parallel(answer, waiting)
+    return dict(seats=present, papers=papers, objections=objections, finals=finals, vote=tally(papers, finals))
+
+
+def summary(room):
+    """The team's view in a few lines: what the red team attacks."""
+    return "\n".join(f"- {seat}: {room['finals'].get(seat, paper)['position']}" for seat, paper in room["papers"].items())
+
+
+def decide(eng, room, forecast, integration, red):
+    """Step 6: the chair."""
+    h = house(eng.frame["field"])
+    decision = eng.model.ask("strong", prompts.DECISION.format(institution=h["institution"], rule=h["rule"], asks=" ".join(h["asks"])), DECISION,
+                             _context(eng) + f"VOTE, counted: {json.dumps(room['vote'], ensure_ascii=False)}\nFORECAST: {json.dumps(forecast, ensure_ascii=False)}\n"
+                             f"PAPERS: {json.dumps(room['papers'], ensure_ascii=False)}\nOBJECTIONS: {json.dumps(room['objections'], ensure_ascii=False)}\n"
+                             f"ANSWERS: {json.dumps(room['finals'], ensure_ascii=False)}\nRED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\n"
+                             f"INTEGRATION: {json.dumps(integration, ensure_ascii=False)[:12000]}")
+    decision = limit(decision, room["vote"])
+    eng.b("analysis", run_id=eng.run_id, kind="decision", title="Decision of the meeting", body=dict(decision, vote=room["vote"]))
+    return decision
+
+
+def as_text(room, decision):
+    """For the writer and the editor."""
+    if not room:
+        return ""
+    views = [dict(angle=seat, **{k: paper[k] for k in ("number", "others_assume", "differs", "wrong_if", "wrong_by")}, evidence=paper["evidence"][:5],
+                  **{k: room["finals"].get(seat, paper).get(k) for k in ("position", "stance", "probability")}) for seat, paper in room["papers"].items()]
+    return (f"DECISION: {json.dumps(decision, ensure_ascii=False)}\nVOTE: {json.dumps(room['vote'], ensure_ascii=False)}\n"
+            f"SEPARATE VIEWS, each written from other evidence: {json.dumps(views, ensure_ascii=False)}\n"
+            f"OBJECTIONS: {json.dumps(room['objections'], ensure_ascii=False)}\n")

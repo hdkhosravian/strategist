@@ -50,7 +50,7 @@ OPERATORS = (
 )
 TIERS = {   # needs, attempts per need (ceiling), attempts per run, reworks per need, deadline minutes
     "quick": dict(needs=10, need_attempts=5, run_attempts=50, reworks=1, minutes=20, root_needs=3),
-    "standard": dict(needs=30, need_attempts=16, run_attempts=480, reworks=2, minutes=60, root_needs=8),
+    "standard": dict(needs=30, need_attempts=20, run_attempts=700, reworks=2, minutes=60, root_needs=8),
     "deep": dict(needs=80, need_attempts=20, run_attempts=1250, reworks=2, minutes=180, root_needs=15),
 }
 BLOCK_MEMORY_DAYS = 14
@@ -464,7 +464,7 @@ def add_evidence(db, request):
 def _evidence_strength(rows):
     usable = [r for r in rows if r["opened"] or r["computed"]]
     strong = [r for r in usable if r["rung"] <= 4 and r["reliability"] in "ABC"]
-    origins = {r["origin"] for r in usable if r["rung"] <= 5}
+    origins = {r["origin"] for r in usable if r["rung"] <= 5 and not r["computed"]}      # own arithmetic is no second source
     return usable, strong, origins
 
 
@@ -789,7 +789,7 @@ def review(db, request):
                 issues.append("rests on media or social reports only")
             if any(r["figure"] and not r["computed"] and r["rung"] >= 5 for r in ev):
                 notes.append("uses a third party's derived figure; compute it from primary data if possible")
-            if len({r["origin"] for r in ev}) == 1 and need["decisive"]:
+            if len({r["origin"] for r in ev if not r["computed"]}) == 1 and need["decisive"]:
                 issues.append("single origin for a decisive need")
         if need["status"] in ("gap", "unreachable") and not set(tried) & {4, 5}:
             issues.append("gap declared without method research or footprints")
@@ -920,7 +920,8 @@ def finish(db, request):
 
 
 ANALYSIS_KINDS = ("scout", "actor_desk", "backcast", "integrator", "deception", "red_team", "cross_examination",
-                  "scorecard", "hypotheses", "forecast_inputs", "owner_request", "answer_check", "answer_edit")
+                  "scorecard", "hypotheses", "forecast_inputs", "owner_request", "answer_check", "answer_edit",
+                  "team", "position", "objection", "final_position", "decision")
 
 
 def add_analysis(db, request):

@@ -112,6 +112,8 @@ class DataToolTests(unittest.TestCase):
             self.assertEqual((out["rows"][-1][1], out["through"]), (last, through))
         with mock.patch.object(web_mcp, "fetch_raw", return_value=("u", 200, "text/csv", b"name,v\nx,1\ny,2\n", "utf-8")):
             self.assertIsNone(web_mcp.fetch_series(dict(url="https://data.example.org/a.csv"))["through"])
+        self.assertEqual([web_mcp._number(x) for x in ("nan", "inf", "1.5")], [None, None, 1.5])
+        self.assertIsNone(web_mcp._moments([["x"] * 60 + ["2026-01-01"]] * 3))                  # only the first 50 columns are searched
 
     def test_tables(self):
         parser = web_mcp._Tables()
