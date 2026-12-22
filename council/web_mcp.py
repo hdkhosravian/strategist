@@ -193,9 +193,12 @@ def fetch_raw(url):
                 continue
             outcome = "transient" if exc.code in (408, 425, 429) or exc.code >= 500 else "blocked"
             raise FetchFailure(f"The page answered HTTP {exc.code}", outcome) from None
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except http.client.InvalidURL:
+            raise FetchFailure("The address is malformed", "blocked") from None
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
             reason = str(getattr(exc, "reason", exc))
-            outcome = "transient" if "timed out" in reason.lower() or isinstance(exc, TimeoutError) else "blocked"
+            outcome = "transient" if "timed out" in reason.lower() or isinstance(
+                exc, (TimeoutError, http.client.HTTPException)) else "blocked"
             raise FetchFailure(f"The page could not be fetched: {reason}", outcome) from None
     raise FetchFailure("Too many redirects", "blocked")
 

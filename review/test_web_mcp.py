@@ -210,6 +210,19 @@ class NameLookupTests(unittest.TestCase):
         self.assertEqual(caught.exception.outcome, "transient")
 
 
+class BrokenTransferTests(unittest.TestCase):
+    def test_malformed_addresses_and_cut_transfers_are_fetch_failures(self):
+        import http.client
+        for error, outcome in ((http.client.IncompleteRead(b"x"), "transient"), (http.client.InvalidURL("space"), "blocked")):
+            opener = unittest.mock.Mock()
+            opener.open.side_effect = error
+            with unittest.mock.patch.object(web_mcp, "_public"), \
+                    unittest.mock.patch.object(web_mcp.urllib.request, "build_opener", return_value=opener):
+                with self.assertRaises(web_mcp.FetchFailure) as caught:
+                    web_mcp.fetch_raw("https://a.example.org/")
+            self.assertEqual(caught.exception.outcome, outcome)
+
+
 class ClaudeSearchTests(unittest.TestCase):
     def test_claude_search_is_first_and_its_failure_falls_through(self):
         import os

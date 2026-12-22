@@ -325,6 +325,17 @@ class PageKeyTests(unittest.TestCase):
         self.assertNotEqual(engine._page_key("https://a.org/p?id=1"), engine._page_key("https://a.org/p?id=2"))
 
 
+class RefusedAddressTests(EngineCase):
+    def test_a_refused_address_is_one_missed_page(self):
+        eng = engine.Engine(model=FakeModel(), state_dir=Path(self.tmp.name) / "runs")
+        eng.run_id = board.handle("start", dict(question="q", resolution="r", tier="quick"))["run_id"]
+        eng.tier, eng.frame = "quick", dict(resolution="r", field="general")
+        need = eng._add_need(dict(lens="L", title="t", question="q", serves="s", changes_if="c", decisive=True, value=1.0,
+                                  uncertainty=1.0), "actors", set())
+        with mock.patch.object(web_mcp, "fetch", side_effect=ValueError("url longer than 400 characters is refused")):
+            self.assertEqual(eng.fetch(dict(id=need), "https://a.example.org/x", 2), (None, {}))
+
+
 class GapFollowUpTests(EngineCase):
     def test_a_gap_is_searched_for_once_before_it_is_declared(self):
         eng = engine.Engine(model=FakeModel(), state_dir=Path(self.tmp.name) / "runs")

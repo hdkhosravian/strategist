@@ -741,8 +741,12 @@ class Engine:
 
     def fetch(self, need, url, level):
         name = "read_pdf" if url.lower().split("?")[0].endswith(".pdf") else "read_page"
-        result = web_mcp.TOOLS[name][0](dict(url=url, run_id=self.run_id, need_id=need["id"], level=level,
-                                            max_chars=10000))
+        try:
+            result = web_mcp.TOOLS[name][0](dict(url=url, run_id=self.run_id, need_id=need["id"], level=level,
+                                                max_chars=10000))
+        except ValueError as exc:            # an address the tool refuses (too long, malformed) is one missed page
+            self.note_error("fetch", exc)
+            return None, {}
         if result.get("refused") or result.get("fetched") is False or result.get("outcome") not in ("success", "partial"):
             return None, result
         with self.lock:
