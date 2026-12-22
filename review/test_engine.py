@@ -12,8 +12,7 @@ from council import board, engine, web_mcp
 
 QUOTE = "Official data show 107,000 contracts net long in December 2026."
 PAGE = ("Exchange report. " + QUOTE + " Analysts expect volatility to stay high. ") * 6
-TIMEOUT = dict(first_idea_accepted="no", what_does_not_fit="volume fell", alternatives="short covering",
-               worst_case="data stale")
+CHECKS = dict(contrary_evidence="volume fell", other_explanation="short covering", worst_case="data stale")
 
 
 class FakeModel:
@@ -39,17 +38,17 @@ class FakeModel:
         if schema is engine.NEEDS:
             operator = task.split("'")[1] if "'" in task else f"lens{n}"
             if "Inside the lens" in task:
-                return dict(needs=[], considered=["covered by posture need", "covered by diplomacy need",
+                return dict(needs=[], covered=["covered by posture need", "covered by diplomacy need",
                                                   "covered by market need"])
             if operator in ("surprise", "negative_space"):
-                return dict(needs=[], considered=["no surprise beyond the contradictions examined",
+                return dict(needs=[], covered=["no surprise beyond the contradictions examined",
                                                   "map covers actors, markets and indicators",
                                                   "hidden side covered by footprint needs"])
             lens = ["Actors", "Markets", "Military"][hash(operator) % 3]
             return dict(needs=[dict(lens=lens, title=f"{operator} need {i}", question=f"What about {operator} {i}?",
                                     serves="the forecast", changes_if="a reversal", decisive=i == 0, value=0.8,
                                     uncertainty=0.6) for i in range(3)],
-                        considered=["checked x thoroughly", "checked y thoroughly", "checked z thoroughly"])
+                        covered=["checked x thoroughly", "checked y thoroughly", "checked z thoroughly"])
         if schema is engine.PLAN:
             return dict(expectation="about 100k contracts", queries=["iran strike data"],
                         routes=[dict(level=1, signature="data.example.org", description="primary",
@@ -66,7 +65,7 @@ class FakeModel:
         if schema is engine.VERDICT:
             return dict(status="answered", answer="Positioning is long but stable.", verdict="stable long",
                         direction=1, confidence="moderate", probability=[0.2, 0.3], key_figure=107000.0,
-                        timeout=TIMEOUT, leads=[dict(text=f"follow-up lead {n}", value=0.3)])
+                        checks=CHECKS, leads=[dict(text=f"follow-up lead {n}", value=0.3)])
         if schema is engine.EXAMINE:
             return dict(outcome="resolved", resolution="same reading")
         if schema is engine.DESK:
@@ -154,6 +153,12 @@ class EngineRunTests(EngineCase):
 
 
 class ModelTests(unittest.TestCase):
+    def test_no_step_asks_the_model_for_its_own_thinking(self):
+        # Opus refused all 136 verdicts that asked for "first_idea_accepted" and none of 455 other steps.
+        for name, schema in vars(engine).items():
+            if name.isupper() and isinstance(schema, dict):
+                self.assertNotRegex(json.dumps(schema, default=str), r"first_idea|considered|thinking|reasoning", name)
+
     def test_invalid_replies_are_retried_then_escalated(self):
         model = engine.Model(url="http://127.0.0.1:1/none")
         replies = iter(['not json', '{"answer": 3}', '{"wrong": 1}', '{"answer": "ok"}'])

@@ -297,6 +297,7 @@ test("the shim queues Opus calls and sends nothing during a suspension", async (
   writeFileSync(log, "");
   writeFileSync(bin, `#!/bin/sh
 cat >/dev/null
+[ "$CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK" = 1 ] || exit 9
 echo start >> ${log}
 if [ -f ${flag} ]; then
   echo '{"is_error":true,"result":"Please run /login · API Error: 403 model: \\"claude-opus-5-6\\" is suspended for this organization until 2999-01-01T00:00:00Z."}'

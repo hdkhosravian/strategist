@@ -463,7 +463,9 @@ function runCli(model, system, prompt, names, override = null) {
   const args = cliArgs(model, names, file, override ? { ...process.env, SHIM_FORCE_MODEL: override } : process.env);
   return new Promise((resolve, reject) => {
     // Empty working directory: no CLAUDE.md or project files are discovered.
-    const child = spawn(bin, args, { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
+    // No silent switch to an older model: during a suspension the CLI answered with Opus 5 and hid the notice.
+    const env = { ...process.env, CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1" };
+    const child = spawn(bin, args, { cwd: dir, env, stdio: ["pipe", "pipe", "pipe"] });
     let out = "", err = "";
     const timer = setTimeout(() => child.kill("SIGTERM"), Number(process.env.SHIM_TIMEOUT_MS || 600000));
     child.stdout.on("data", (d) => (out += d));

@@ -58,6 +58,13 @@ OPERATOR_HELP = {
 }
 
 
+def board_timeout(verdict):
+    """The verdict's checks in the board's time-out fields."""
+    checks = verdict["checks"]
+    return dict(first_idea_accepted="not asked of the engine's model", what_does_not_fit=checks["contrary_evidence"] or "none found",
+                alternatives=checks["other_explanation"] or "none found", worst_case=checks["worst_case"] or "none stated")
+
+
 class EngineError(RuntimeError):
     pass
 
@@ -263,15 +270,17 @@ class Model:
 SHARPEN = {"resolution": "str", "horizon_end": "str", "field": "str", "is_forecast": "bool",
            "hypotheses": ["str"], "terms_en": ["str"], "terms_fa?": ["str"], "readings?": ["str"]}
 NEEDS = {"needs": [{"lens": "str", "title": "str", "question": "str", "serves": "str", "changes_if": "str",
-                    "decisive": "bool", "value": "float", "uncertainty": "float"}], "considered": ["str"]}
+                    "decisive": "bool", "value": "float", "uncertainty": "float"}], "covered": ["str"]}
 PLAN = {"expectation": "str", "routes": [{"level": "int", "signature": "str", "description": "str", "url?": "str"}],
         "queries": ["str"], "series?": [{"url": "str", "column?": "str"}]}
 EXTRACT = {"rows": [{"claim": "str", "quote": "str", "origin": "str", "rung": "int", "reliability": "str",
                      "credibility": "any", "figure?": "str", "unit?": "str", "observed?": "str",
                      "hypothesis_scores?": "any"}]}
+# Ask for findings about the evidence, never for the model's own thinking (what it first thought, what it weighed):
+# Opus refuses such prompts as reasoning extraction, and waves of those refusals preceded each Opus suspension.
 VERDICT = {"status": "str", "answer": "str", "verdict": "str", "direction": "int", "confidence": "str",
            "probability?": ["float"], "key_figure?": "float",
-           "timeout": {"first_idea_accepted": "str", "what_does_not_fit": "str", "alternatives": "str", "worst_case": "str"},
+           "checks": {"contrary_evidence": "str", "other_explanation": "str", "worst_case": "str"},
            "gap?": {"why": "str", "decision_impact": "str", "would_close": "str"},
            "leads": [{"text": "str", "value": "float"}]}
 EXAMINE = {"outcome": "str", "resolution": "str"}
@@ -415,8 +424,8 @@ class Engine:
                 f"(at least {minimum}, at most 8) that could change the answer and are not already on the board. Each "
                 "need: lens (a short group name), title, question, serves (the decision it informs), changes_if (the "
                 "answer that would change it), decisive, value 0-1 (how much it could move the answer), uncertainty "
-                "0-1. Also list in considered at least three specific angles you examined and rejected or found "
-                "covered, with the reason."), NEEDS, context)
+                "0-1. Also list in covered at least three specific angles that needs already on the board cover, "
+                "naming the need."), NEEDS, context)
 
         with ThreadPoolExecutor(max_workers=min(WORKERS, len(operators))) as pool:
             results = list(pool.map(lambda op: self._safe(one, op), operators))
@@ -437,7 +446,7 @@ class Engine:
                 continue
             operator, reply = item
             added = added_by.get(operator, [])
-            considered = [c for c in reply["considered"] if isinstance(c, str) and len(c) >= 15][:12]
+            considered = [c for c in reply["covered"] if isinstance(c, str) and len(c) >= 15][:12]
             while len(considered) < 3 and not added:
                 considered.append(f"No new need from {operator}: existing needs already cover it ({len(considered) + 1})")
             try:
@@ -521,15 +530,15 @@ class Engine:
             name = lens["title"].replace(" (lens)", "")
             reply = self._safe(self.model.ask, "mid", (
                 f"Inside the lens '{name}', what would a top specialist examine that is not yet on the board? Propose "
-                "1-5 needs in this lens (same fields as before, lens set to this lens) and list in considered at least "
-                "three angles you examined and found covered."), NEEDS,
+                "1-5 needs in this lens (same fields as before, lens set to this lens) and list in covered at least "
+                "three angles that needs already on the board cover."), NEEDS,
                 f"Resolution: {self.frame['resolution']}\nNeeds already on the board: {sorted(titles)[:80]}")
             added = []
             for need in (reply or {}).get("needs", []):
                 need_id = self._add_need(dict(need, lens=name), "practitioner_method", titles)
                 if need_id:
                     added.append(need_id)
-            considered = [c for c in (reply or {}).get("considered", []) if isinstance(c, str) and len(c) >= 15][:12]
+            considered = [c for c in (reply or {}).get("covered", []) if isinstance(c, str) and len(c) >= 15][:12]
             while len(considered) < 3:
                 considered.append(f"Lens {name}: existing needs cover this angle ({len(considered) + 1})")
             self.b("pass", run_id=self.run_id, kind="expansion", scope=lens["id"], operator="practitioner_method",
@@ -556,19 +565,18 @@ class Engine:
             digest = "\n".join(f"- {k['title']} [{k['status']}, {k['confidence'] or '-'}]: {(k['answer'] or '')[:400]}" for k in kids)
             verdict = self._safe(self.model.ask, "mid", (
                 "Write this lens's verdict integrating its needs: answer, verdict (one line), direction -2..2, "
-                "confidence, timeout (first_idea_accepted, what_does_not_fit, alternatives, worst_case), status "
+                "confidence, checks (contrary_evidence, other_explanation, worst_case), status "
                 "answered, leads (may be empty)."), VERDICT, f"Lens: {lens['title']}\nResolution: "
                 f"{self.frame['resolution']}\nNEEDS:\n{digest}")
             if not verdict:
                 verdict = dict(answer=digest[:6000], verdict=f"{lens['title']}: see needs", direction=0,
-                               confidence="low", timeout=dict(first_idea_accepted="not assessed",
-                                                              what_does_not_fit="not assessed",
-                                                              alternatives="not assessed", worst_case="not assessed"))
+                               confidence="low", checks=dict(contrary_evidence="not assessed",
+                                                             other_explanation="not assessed", worst_case="not assessed"))
             try:
                 self.b("close", run_id=self.run_id, need_id=lens["id"], status="answered", owner="lens-lead",
                        answer=verdict["answer"][:6000], verdict=verdict["verdict"][:200],
                        confidence=verdict["confidence"] if verdict["confidence"] in ("high", "moderate", "low") else "low",
-                       timeout=verdict["timeout"], direction=max(-2, min(2, int(verdict.get("direction", 0)))))
+                       timeout=board_timeout(verdict), direction=max(-2, min(2, int(verdict.get("direction", 0)))))
             except ValueError as exc:
                 self.note_error("close lens", exc)
 
@@ -797,15 +805,16 @@ class Engine:
             "Write the verdict for this need from the evidence rows only. status answered or gap; answer; verdict (one "
             "short line comparable with another analyst's); direction -2..2 (how this finding moves the resolution "
             "toward yes or the decision toward acting); probability [low, high] if the need estimates a likelihood; "
-            "key_figure if one number carries it; confidence high, moderate or low; timeout (first_idea_accepted, "
-            "what_does_not_fit, alternatives, worst_case); gap (why, decision_impact, would_close) when status is gap; "
+            "key_figure if one number carries it; confidence high, moderate or low; checks "
+            "(contrary_evidence: rows that point the other way; other_explanation: another reading of the same rows; "
+            "worst_case: the consequence if this verdict is wrong); gap (why, decision_impact, would_close) when status is gap; "
             "leads (new questions with value 0-1)."), VERDICT,
             f"Need: {need['question']}\nServes: {need['serves']}\nResolution: {self.frame['resolution']}\n"
             f"Expectation before looking: {plan['expectation']}\nEVIDENCE:\n{summary or '(none found)'}")
         request = dict(run_id=self.run_id, need_id=need["id"], status="gap" if verdict["status"] == "gap" else "answered",
                        owner=owner, answer=verdict["answer"][:6000], verdict=verdict["verdict"][:200],
                        confidence=verdict["confidence"] if verdict["confidence"] in ("high", "moderate", "low") else "low",
-                       timeout=verdict["timeout"], direction=max(-2, min(2, verdict["direction"])),
+                       timeout=board_timeout(verdict), direction=max(-2, min(2, verdict["direction"])),
                        leads=verdict["leads"][:8])
         band = verdict.get("probability")
         if isinstance(band, list) and len(band) == 2 and 0 <= band[0] <= band[1] <= 1:
