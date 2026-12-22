@@ -34,6 +34,7 @@ TIERS = {"cheap": os.environ.get("COUNCIL_TIER_CHEAP", "claude-code-haiku"),
 ESCALATE = {"cheap": "mid", "mid": "strong", "strong": None}
 SHIM = os.environ.get("COUNCIL_SHIM_URL", "http://127.0.0.1:8787/v1/chat/completions")
 WORKERS = int(os.environ.get("COUNCIL_ENGINE_WORKERS", "10"))
+CALL_BUDGET = {"quick": 150, "standard": 350, "deep": 800}   # model calls per run; wrap-up starts at 85 %
 MAX_LENSES = {"quick": 4, "standard": 7, "deep": 10}
 MIN_NEEDS = {"quick": 1, "standard": 2, "deep": 3}
 GOOD_DOCS = {True: 3, False: 2}       # documents to gather per need: decisive or not
@@ -121,6 +122,10 @@ class Model:
     def __init__(self, url=SHIM, key=None, tiers=None):
         self.url, self.key, self.tiers = url, key or os.environ.get("SHIM_KEY"), tiers or TIERS
         self.calls, self.escalations, self.lock = 0, 0, threading.Lock()
+        self.on_pause = None                 # callback(reason, seconds_paused or None) set by the engine
+        self.pause_max = int(os.environ.get("COUNCIL_PAUSE_MAX", str(6 * 3600)))
+        self.pause_step = int(os.environ.get("COUNCIL_PAUSE_STEP", "120"))
+        self.pause_lock = threading.Lock()
 
     def complete(self, model, system, user):
         body = json.dumps({"model": model, "messages": [{"role": "system", "content": system},
@@ -135,6 +140,15 @@ class Model:
                     data = json.loads(response.read())
                 return data["choices"][0]["message"].get("content") or ""
             except urllib.error.HTTPError as exc:
+                kind = None
+                if exc.code == 503:
+                    try:
+                        kind = json.loads(exc.read() or b"{}").get("error", {}).get("type")
+                    except (ValueError, AttributeError, OSError):
+                        kind = None
+                if kind in ("usage_limit", "login"):
+                    self.wait_out(kind)          # pause, then try the same call again
+                    continue
                 if exc.code in (429, 500, 502, 503, 504):   # busy shim, or a transient CLI failure behind it
                     time.sleep(5 + attempt * 10)
                     continue
@@ -145,6 +159,31 @@ class Model:
                     continue
                 raise EngineError(f"model call failed: {exc}") from None
         raise EngineError("model gateway stayed busy")
+
+    def wait_out(self, kind):
+        """A usage limit or an expired login pauses every worker; one of them probes until the gateway answers.
+        The run is never failed for this: it resumes where it stopped, up to COUNCIL_PAUSE_MAX seconds."""
+        with self.pause_lock:
+            started = time.time()
+            if self.on_pause:
+                self.on_pause(kind, None)
+            while time.time() - started < self.pause_max:
+                time.sleep(self.pause_step)
+                if self.probe():
+                    if self.on_pause:
+                        self.on_pause(kind, int(time.time() - started))
+                    return
+            raise EngineError(f"paused for {kind} longer than {self.pause_max} seconds")
+
+    def probe(self):
+        body = json.dumps({"model": self.tiers["cheap"], "messages": [
+            {"role": "system", "content": "Reply with only the JSON {\"ok\": true}."}, {"role": "user", "content": "ping"}]}).encode()
+        headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {self.key}"} if self.key else {})}
+        try:
+            with urllib.request.urlopen(urllib.request.Request(self.url, data=body, headers=headers), timeout=300):
+                return True
+        except (urllib.error.URLError, TimeoutError, OSError):
+            return False
 
     def ask(self, tier, task, schema, context=""):
         system = ("You are one step in a research engine. Reply with only a JSON value matching this shape "
@@ -207,9 +246,24 @@ class Engine:
         self.state_dir = Path(state_dir or board._db_path().parent / "runs")
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.lock = threading.Lock()
+        self.need_lock = threading.RLock()       # need creation: keeps duplicate detection exact under threads
         self.used_urls, self.scores, self.errors = {}, {}, []
         self.run_id = None
         self.progress = dict(phase="starting", round=0, needs_done=0, started=_now().isoformat(timespec="seconds"))
+        if hasattr(self.model, "on_pause"):
+            self.model.on_pause = self.paused
+
+    def paused(self, kind, seconds):
+        if seconds is None:
+            self.save_state(paused=kind, paused_since=_now().isoformat(timespec="seconds"))
+            return
+        self.save_state(paused=None, last_pause=dict(kind=kind, seconds=seconds))
+        if self.run_id:                          # paused time does not count against the run's deadline
+            self._safe(lambda: self.b("extend", run_id=self.run_id, minutes=max(1, seconds // 60 + 1)))
+
+    def budget_left(self):
+        budget = CALL_BUDGET.get(getattr(self, "tier", "deep"), 800)
+        return 1 - getattr(self.model, "calls", 0) / budget
 
     # board helper
     def b(self, action, **request):
@@ -234,7 +288,7 @@ class Engine:
 
     def deadline_passed(self):
         state = self.b("status", run_id=self.run_id)
-        return state["out_of_time"] or state["out_of_budget"]
+        return state["out_of_time"] or state["out_of_budget"] or self.budget_left() <= 0
 
     # 1. sharpen and open the board
     def open(self, question, tier, minutes, context=""):
@@ -351,6 +405,10 @@ class Engine:
                       decisive=True, value=0.8, uncertainty=0.6)["need_id"]
 
     def _add_need(self, need, operator, titles):
+        with self.need_lock:
+            return self._add_need_locked(need, operator, titles)
+
+    def _add_need_locked(self, need, operator, titles):
         title = need["title"].strip()[:200]
         if not title or title.casefold() in titles or any(_similar(title, t) for t in titles):
             return None
@@ -375,9 +433,8 @@ class Engine:
         finally:
             db.close()
         titles = self._titles()
-        for lens in lenses:
-            if lens["id"] in done:
-                continue
+
+        def one(lens):
             name = lens["title"].replace(" (lens)", "")
             reply = self._safe(self.model.ask, "mid", (
                 f"Inside the lens '{name}', what would a top specialist examine that is not yet on the board? Propose "
@@ -386,18 +443,16 @@ class Engine:
                 f"Resolution: {self.frame['resolution']}\nNeeds already on the board: {sorted(titles)[:80]}")
             added = []
             for need in (reply or {}).get("needs", []):
-                need = dict(need, lens=name)
-                need_id = self._add_need(need, "practitioner_method", titles)
+                need_id = self._add_need(dict(need, lens=name), "practitioner_method", titles)
                 if need_id:
                     added.append(need_id)
             considered = [c for c in (reply or {}).get("considered", []) if isinstance(c, str) and len(c) >= 15][:12]
             while len(considered) < 3:
                 considered.append(f"Lens {name}: existing needs cover this angle ({len(considered) + 1})")
-            try:
-                self.b("pass", run_id=self.run_id, kind="expansion", scope=lens["id"], operator="practitioner_method",
-                       added_need_ids=added, considered=considered)
-            except ValueError as exc:
-                self.note_error("lens pass", exc)
+            self.b("pass", run_id=self.run_id, kind="expansion", scope=lens["id"], operator="practitioner_method",
+                   added_need_ids=added, considered=considered)
+
+        self._parallel(one, [lens for lens in lenses if lens["id"] not in done])
 
     def close_lenses(self):
         db = board.connect(self.path)
@@ -408,13 +463,13 @@ class Engine:
                                             (l["id"],)).fetchall() for l in lenses}
         finally:
             db.close()
-        for lens in lenses:
+        def one(lens):
             kids = children[lens["id"]]
             if not kids:
                 self._safe(lambda: self.b("drop", run_id=self.run_id, need_id=lens["id"], reason="lens had no needs"))
-                continue
+                return
             if any(k["status"] not in ("answered", "gap", "unreachable", "dropped") for k in kids):
-                continue
+                return
             digest = "\n".join(f"- {k['title']} [{k['status']}, {k['confidence'] or '-'}]: {(k['answer'] or '')[:400]}" for k in kids)
             verdict = self._safe(self.model.ask, "mid", (
                 "Write this lens's verdict integrating its needs: answer, verdict (one line), direction -2..2, "
@@ -434,6 +489,8 @@ class Engine:
             except ValueError as exc:
                 self.note_error("close lens", exc)
 
+        self._parallel(one, lenses)
+
     # 3. per-need pipeline
     def open_needs(self, owner_filter=None):
         db = board.connect(self.path)
@@ -448,6 +505,8 @@ class Engine:
 
     def work_round(self):
         needs = self.open_needs()
+        if self.budget_left() < 0.15:            # wrap-up: no more second opinions, settle them later
+            needs = [n for n in needs if n["status"] != "second_opinion"]
 
         def one(need):
             if self.deadline_passed():
@@ -516,22 +575,31 @@ class Engine:
         for query in plan["queries"][:4]:
             for hit in self._search(need, query):
                 candidates.append((2, hit))
-        floor = 1
+        floor = [1]
+        queue = []
         for level, url in candidates:
-            if len(docs) >= wanted or self.deadline_passed():
-                break
             if url in tried or url in exclude or _host(url) in self.known_blocked:
                 continue
             tried.add(url)
-            doc, result = self.fetch(need, url, min(max(level, floor), 5))
+            queue.append((level, url))
+
+        def one(item):
+            level, url = item
+            doc, result = self.fetch(need, url, min(max(level, floor[0]), 5))
             if doc is None and any("missed twice" in r for r in result.get("refused") or []):
-                floor = min(max(level, floor) + 1, 5)          # the board says shift down the ladder
-                doc, result = self.fetch(need, url, floor)
-            if doc is None:
-                if any("budget is spent" in r for r in result.get("refused") or []):
-                    break
-                continue
-            docs.append(doc)
+                floor[0] = min(max(level, floor[0]) + 1, 5)    # the board says shift down the ladder
+                doc, result = self.fetch(need, url, floor[0])
+            return doc, result
+
+        # Fetch in small parallel batches until enough documents are in; pages are slow, models are not idle.
+        while queue and len(docs) < wanted and not self.deadline_passed():
+            batch, queue = queue[:wanted - len(docs) + 1], queue[wanted - len(docs) + 1:]
+            with ThreadPoolExecutor(max_workers=len(batch)) as pool:
+                for doc, result in pool.map(one, batch):
+                    if doc is not None and len(docs) < wanted:
+                        docs.append(doc)
+                    if any("budget is spent" in r for r in result.get("refused") or []):
+                        queue = []
         return docs
 
     def _fill(self, url, need):
@@ -560,7 +628,7 @@ class Engine:
     def fetch(self, need, url, level):
         name = "read_pdf" if url.lower().split("?")[0].endswith(".pdf") else "read_page"
         result = web_mcp.TOOLS[name][0](dict(url=url, run_id=self.run_id, need_id=need["id"], level=level,
-                                            max_chars=15000))
+                                            max_chars=10000))
         if result.get("refused") or result.get("fetched") is False or result.get("outcome") not in ("success", "partial"):
             return None, result
         with self.lock:
@@ -718,20 +786,23 @@ class Engine:
     def supervise(self):
         review = self.b("review", run_id=self.run_id)["findings"]
         reworked = 0
-        for finding in review:
+
+        def one(finding):
+            nonlocal reworked
             if finding["verdict"] != "request_changes":
-                continue
+                return
             out = self.b("rework", run_id=self.run_id, need_id=finding["need_id"], reason="; ".join(finding["issues"]))
             if out.get("reopened"):
                 need = next((n for n in self.open_needs() if n["id"] == finding["need_id"]), None)
                 if need:
                     self._safe(self.work_need, need, None, "Fix these review findings: " + "; ".join(finding["issues"]))
                     reworked += 1
+        self._parallel(one, review)
         return reworked
 
     def examine(self):
         state = self.b("status", run_id=self.run_id)
-        for item in state["unresolved_contradictions"]:
+        def one(item):
             db = board.connect(self.path)
             try:
                 link = db.execute("SELECT * FROM links WHERE id=?", (item["id"],)).fetchone()
@@ -754,6 +825,8 @@ class Engine:
                 self.b("analysis", run_id=self.run_id, kind="cross_examination", title=item["note"][:200], body=ruling)
             except (EngineError, ValueError) as exc:
                 self.note_error("examine", exc)
+
+        self._parallel(one, state["unresolved_contradictions"])
 
     def promote_leads(self):
         state = self.b("status", run_id=self.run_id)
@@ -782,7 +855,8 @@ class Engine:
             db.close()
         digest = self.digest(6000)
         made = 0
-        for actor in actors[:8]:
+        def one(actor):
+            nonlocal made
             try:
                 desk = self.model.ask("mid", (
                     "Think as this actor, in the first person, using only the board's evidence: wants, fears, can_do, "
@@ -797,6 +871,7 @@ class Engine:
                                         decisive=False, value=0.6, uncertainty=0.7), "footprints", titles)
             except (EngineError, ValueError) as exc:
                 self.note_error("actor desk", exc)
+        self._parallel(one, actors[:8])
         return made
 
     def backcast(self):
@@ -1043,6 +1118,14 @@ class Engine:
                 self._safe(self.conclude, need, "analyst-a", found, dict(expectation="Owner-supplied evidence"))
         return rows
 
+    def _parallel(self, fn, items):
+        """Run a per-item step on all items at once (each failure is isolated by _safe)."""
+        items = list(items)
+        if not items:
+            return []
+        with ThreadPoolExecutor(max_workers=min(WORKERS, len(items))) as pool:
+            return list(pool.map(lambda item: self._safe(fn, item), items))
+
     def _safe(self, fn, *args):
         try:
             return fn(*args)
@@ -1054,12 +1137,14 @@ class Engine:
 
     # driver
     def run(self, question, tier="deep", minutes=70, context="", run_id=None):
+        expanded = False
         if run_id:
-            self.resume(run_id)
+            expanded = self.resume(run_id, minutes)
         else:
             self.open(question, tier, minutes, context)
-        self.save_state(phase="expanding")
-        self.expand([op for op in board.OPERATORS if op not in ("surprise", "negative_space")])
+        if not expanded:                          # a resumed run keeps its map and continues the research
+            self.save_state(phase="expanding")
+            self.expand([op for op in board.OPERATORS if op not in ("surprise", "negative_space")])
         for round_number in range(1, MAX_ROUNDS[self.tier] + 4):
             self.save_state(phase="researching", round=round_number)
             self.read_inbox()
@@ -1165,12 +1250,16 @@ class Engine:
                 return state
         return self.b("status", run_id=self.run_id)
 
-    def resume(self, run_id):
+    def resume(self, run_id, minutes=30):
+        """Continue a stopped run where it left off: same board, same map, finished needs kept, the deadline
+        extended by `minutes`. Returns True when the root expansion was already done."""
         db = board.connect(self.path)
         try:
             run = db.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
             frame = db.execute("SELECT body FROM analyses WHERE run=? AND kind='scout' ORDER BY id LIMIT 1",
                                (run_id,)).fetchone()
+            root_ops = {r[0] for r in db.execute("SELECT DISTINCT operator FROM passes WHERE run=? AND scope='root' "
+                                                  "AND kind='expansion'", (run_id,))}
         finally:
             db.close()
         if run is None or frame is None:
@@ -1179,6 +1268,9 @@ class Engine:
         self.frame = json.loads(frame["body"])
         self.language = language_of(self.question)
         self.known_blocked, self.lessons = [], []
+        self.b("extend", run_id=run_id, minutes=max(5, min(int(minutes or 30), 720)))
+        self.save_state(phase="resumed", run_id=run_id, resolution=self.frame.get("resolution"))
+        return len(root_ops) >= len(board.OPERATORS) - 2
 
     def answer_draft(self):
         return f"Interim answer for {self.frame['resolution']}\n{self.digest(20000)}"
@@ -1230,7 +1322,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     engine = Engine(job_id=args.job)
     if args.resume:
-        engine.run(None, run_id=args.resume)
+        engine.run(None, minutes=args.minutes, run_id=args.resume)
     else:
         if not args.question:
             parser.error("a question or --resume RUN_ID is required")

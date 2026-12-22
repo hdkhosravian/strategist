@@ -260,3 +260,11 @@ test("a safeguard refusal falls back to another model", async () => {
   assert.equal(fallbackModel("sonnet", {}), "opus");
   assert.equal(fallbackModel("opus", { SHIM_FALLBACK_MODEL: "opus" }), null);
 });
+
+test("usage limits and logins are told apart from other failures", async () => {
+  const { limitKind } = await import("./server.mjs");
+  assert.equal(limitKind("claude exited 1: Claude AI usage limit reached|1797800000"), "usage_limit");
+  assert.equal(limitKind("API Error: 429 rate limit"), "usage_limit");
+  assert.equal(limitKind("Invalid API key · Please run /login"), "login");
+  assert.equal(limitKind("claude exited 1: no structured output"), null);
+});

@@ -376,6 +376,11 @@ export function cliArgs(model, names, file, env = process.env) {
 // change your model"). Retrying the same model fails the same way, so such a refusal is retried once on the
 // fallback model, even in forced test mode, and logged.
 export const SAFEGUARD = /safeguards flagged|change your model/i;
+export function limitKind(message) {
+  if (/usage limit|rate.?limit|limit (reached|exceeded)|quota|too many requests|overloaded|try again (later|in)/i.test(message)) return "usage_limit";
+  if (/log ?in|authenticat|unauthori[sz]ed|oauth|invalid (api )?key|credentials/i.test(message)) return "login";
+  return null;
+}
 export function fallbackModel(model, env = process.env) {
   const fallback = env.SHIM_FALLBACK_MODEL || (model === "sonnet" ? "opus" : "sonnet");
   return fallback === model ? null : fallback;
@@ -499,7 +504,11 @@ export function server() {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
         res.end(chunk({ index: 0, delta, finish_reason: null }) + chunk({ index: 0, delta: {}, finish_reason }) + "data: [DONE]\n\n");
       } catch (e) {
-        send(res, 502, { error: { message: String(e.message || e) } });
+        const message = String(e.message || e);
+        const kind = limitKind(message);
+        // Usage limits and expired logins are temporary for the caller: 503 tells the engine to pause and wait.
+        if (kind) send(res, 503, { error: { message, type: kind } }, { "retry-after": "120" });
+        else send(res, 502, { error: { message } });
       } finally {
         active -= 1;
       }

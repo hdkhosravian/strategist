@@ -229,3 +229,49 @@ class RobustnessTests(unittest.TestCase):
             for name in ("Diplomacy", "Oil markets", "Iran politics", "China role", "Russia role"):
                 eng._lens(name)
             self.assertLessEqual(len(eng._lens_names()), engine.MAX_LENSES["quick"])
+
+
+class PauseResumeBudgetTests(EngineRunTests):
+    def test_usage_limit_pauses_then_continues_the_same_call(self):
+        model = engine.Model(url="http://127.0.0.1:1/x")
+        model.pause_step = 0
+        events = []
+        model.on_pause = lambda kind, seconds: events.append((kind, seconds))
+        calls = []
+
+        def fake_urlopen(request, timeout):
+            calls.append(1)
+            if len(calls) == 1:
+                body = json.dumps({"error": {"type": "usage_limit", "message": "usage limit reached"}}).encode()
+                import io
+                raise engine.urllib.error.HTTPError(request.full_url, 503, "limit", {}, io.BytesIO(body))
+            class R:
+                def __enter__(self): return self
+                def __exit__(self, *a): return False
+                def read(self): return json.dumps({"choices": [{"message": {"content": "{\"a\": 1}"}}]}).encode()
+            return R()
+        with mock.patch.object(engine.urllib.request, "urlopen", fake_urlopen), mock.patch.object(model, "probe", return_value=True):
+            self.assertEqual(model.complete("m", "s", "u"), '{"a": 1}')
+        self.assertEqual(events[0], ("usage_limit", None))
+        self.assertEqual(events[1][0], "usage_limit")
+
+    def test_resume_keeps_the_map_and_budget_stops_work(self):
+        model = FakeModel()
+        eng = engine.Engine(model=model, state_dir=Path(self.tmp.name) / "runs")
+        eng.run("Will there be a war?", tier="standard", minutes=60)
+        run_id = eng.run_id
+        db = board.connect()
+        needs_before = db.execute("SELECT COUNT(*) FROM needs WHERE run=?", (run_id,)).fetchone()[0]
+        db.close()
+        again = engine.Engine(model=FakeModel(), state_dir=Path(self.tmp.name) / "runs")
+        with mock.patch.object(again, "expand", wraps=again.expand) as expand:
+            again.run(None, minutes=20, run_id=run_id)
+        first_call_operators = expand.call_args_list[0][0][0] if expand.call_args_list else []
+        self.assertNotIn("actors", first_call_operators)        # the root expansion was not repeated
+        db = board.connect()
+        self.assertGreaterEqual(db.execute("SELECT COUNT(*) FROM needs WHERE run=?", (run_id,)).fetchone()[0], needs_before)
+        db.close()
+        broke = engine.Engine(model=FakeModel(), state_dir=Path(self.tmp.name) / "runs")
+        broke.tier, broke.run_id = "quick", run_id
+        broke.model.calls = engine.CALL_BUDGET["quick"]
+        self.assertTrue(broke.deadline_passed())

@@ -191,6 +191,54 @@ def engine_wait(request):
     return out
 
 
+def engine_resume(request):
+    """Continue a stopped engine run where it left off (after a usage limit, a login, a restart or a crash)."""
+    import subprocess, sys, uuid
+    run_id = request.get("run_id")
+    if not isinstance(run_id, str) or not run_id.startswith("run-") or not run_id[4:].isalnum():
+        raise ValueError("run_id must be a board run id such as run-0123456789")
+    board.handle("status", {"run_id": run_id})          # fails early for an unknown run
+    minutes = request.get("minutes", 30)
+    if type(minutes) is not int or not 5 <= minutes <= 600:
+        raise ValueError("minutes must be a whole number from 5 to 600")
+    job = "job-" + uuid.uuid4().hex[:10]
+    runs = board._db_path().parent / "runs"
+    (runs / f"{job}.engine.json").write_text(json.dumps({"phase": "starting", "run_id": run_id}), encoding="utf-8")
+    log = open(runs / f"{job}.engine.log", "ab")
+    subprocess.Popen([sys.executable, "-B", "-m", "council.engine", "--resume", run_id, "--minutes", str(minutes),
+                      "--job", job], stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
+    return dict(job_id=job, run_id=run_id, next="Call engine_wait with this job_id until phase is done.")
+
+
+def engine_jobs(request):
+    """Recent engine jobs with their phase and run, newest first, so an interrupted chat can pick its job up."""
+    import os
+    runs = board._db_path().parent / "runs"
+    rows = []
+    for path in sorted(runs.glob("job-*.engine.json"), key=os.path.getmtime, reverse=True)[:10]:
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        question = None
+        if state.get("run_id"):
+            try:
+                question = board.handle("status", {"run_id": state["run_id"]})["question"][:200]
+            except ValueError:
+                pass
+        rows.append(dict(job_id=path.name.split(".")[0], phase=state.get("phase"), run_id=state.get("run_id"),
+                         paused=state.get("paused"), question=question))
+    return dict(jobs=rows, note="A job whose phase is not done and whose process stopped can be continued with "
+                                "engine_resume(run_id).")
+
+
+TOOLS["engine_resume"] = (engine_resume, "Continue a stopped engine run where it left off (same board, finished needs "
+                          "kept, deadline extended by minutes). Fields: run_id, optional minutes (default 30). Returns "
+                          "a new job_id for engine_wait.")
+TOOLS["engine_jobs"] = (engine_jobs, "List recent engine jobs (job id, phase, run id, pause state, question), newest "
+                        "first. Use it to find a job after an interrupted chat.")
+REQUIRED["engine_resume"] = ["run_id"]
+REQUIRED["engine_jobs"] = []
 TOOLS["engine_start"] = (engine_start, "Run a deep investigation with the engine (the loop runs in code; the model "
                          "fills small checked steps, robust even for weaker models). Fields: question, optional tier "
                          "(default deep), minutes (default 70), context (owner answers and stated assumptions). Returns "

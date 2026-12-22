@@ -31,7 +31,7 @@ import urllib.request
 from . import mcp_server
 
 MAX_BYTES = 3_000_000
-TIMEOUT = 20
+TIMEOUT = int(os.environ.get("COUNCIL_FETCH_TIMEOUT", "15"))
 DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
 
@@ -331,7 +331,7 @@ def render_html(url):
                                        "--proxy-bypass-list=<-loopback>", "--dns-prefetch-disable",
                                        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
                                        "--virtual-time-budget=10000", "--dump-dom", url],
-                                      capture_output=True, timeout=60, check=False)
+                                      capture_output=True, timeout=40, check=False)
             except subprocess.TimeoutExpired:
                 raise FetchFailure("The browser timed out rendering the page", "transient") from None
     finally:

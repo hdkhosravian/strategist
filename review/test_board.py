@@ -290,7 +290,9 @@ class BoardServerTests(unittest.TestCase):
             listed = mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
                                        tools=board_mcp.TOOLS, required=board_mcp.REQUIRED, server="council-board")
             names = {t["name"] for t in listed["result"]["tools"]}
-            self.assertEqual(names, set(board_mcp.SPECS) | {"engine_start", "engine_wait"})
+            self.assertEqual(names, set(board_mcp.SPECS) | {"engine_start", "engine_wait", "engine_resume", "engine_jobs"})
+            with self.assertRaises(ValueError):
+                board_mcp.engine_resume({"run_id": "run-doesnotexist"})
             with self.assertRaises(ValueError):
                 board_mcp.engine_start({"question": "hi"})
             with self.assertRaises(ValueError):
@@ -466,3 +468,19 @@ class SettleTests(unittest.TestCase):
         db.close()
         self.assertEqual((row["status"], row["confidence"]), ("answered", "moderate"))
         self.assertIn("single analyst", row["answer"])
+
+
+class ExtendTests(unittest.TestCase):
+    setUp, tearDown, call = BoardTests.setUp, BoardTests.tearDown, BoardTests.call
+
+    def test_deadline_extension_reopens_the_run(self):
+        run = self.call("start", question="q", resolution="r", tier="quick")["run_id"]
+        db = board.connect(self.path)
+        db.execute("UPDATE runs SET deadline='2000-01-01T00:00:00+00:00', status='finished' WHERE id=?", (run,))
+        db.commit()
+        db.close()
+        self.assertTrue(self.call("status", run_id=run)["out_of_time"])
+        self.call("extend", run_id=run, minutes=30)
+        self.assertFalse(self.call("status", run_id=run)["out_of_time"])
+        with self.assertRaises(ValueError):
+            self.call("extend", run_id=run, minutes=0)

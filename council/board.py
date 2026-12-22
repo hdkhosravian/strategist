@@ -582,6 +582,19 @@ def _differ(a, b):
     return None
 
 
+def extend(db, request):
+    run = _run(db, request.get("run_id"))
+    minutes = request.get("minutes")
+    if type(minutes) is not int or not 1 <= minutes <= 720:
+        raise ValueError("minutes must be a whole number from 1 to 720")
+    base = max(datetime.fromisoformat(run["deadline"]), _now())
+    deadline = datetime.fromtimestamp(base.timestamp() + minutes * 60, timezone.utc)
+    db.execute("UPDATE runs SET deadline=?, status='open' WHERE id=?", (_iso(deadline), run["id"]))
+    db.commit()
+    _publish(db, run["id"])
+    return dict(deadline=_iso(deadline))
+
+
 def settle(db, request):
     """End of a run: a decisive need answered by one analyst whose second opinion was not reached stays answered,
     marked as a single-analyst verdict, instead of being lost."""
@@ -995,7 +1008,7 @@ def _publish(db, run_id):
 
 ACTIONS = {"start": start, "add_need": add_need, "plan_routes": plan_routes, "check_route": check_route,
            "attempt": attempt,
-           "evidence": add_evidence, "close": close, "rework": rework, "settle": settle, "drop": drop, "link": link, "resolve": resolve,
+           "evidence": add_evidence, "close": close, "rework": rework, "settle": settle, "extend": extend, "drop": drop, "link": link, "resolve": resolve,
            "pass": record_pass, "snapshot": snapshot, "analysis": add_analysis, "forecast": forecast,
            "score_forecast": score_forecast, "calibration": calibration, "lens_library": lens_library, "review": review, "status": status, "use_lead": use_lead,
            "finish": finish, "export": export}
