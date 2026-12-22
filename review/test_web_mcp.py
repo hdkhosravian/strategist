@@ -250,6 +250,60 @@ class ClaudeSearchTests(unittest.TestCase):
 
 
 @mock.patch.object(web_mcp, "claude_search", new=lambda query: [])
+class LongDocumentTests(unittest.TestCase):
+    def test_the_matching_part_of_a_long_document_is_read(self):
+        filler = "General remarks about the committee and its members. " * 40
+        text = "KDIGO guideline 2026. " + filler * 20 + "Metformin dose is halved when eGFR is below 45. " + filler * 20
+        picked = web_mcp.passages(text, "How is metformin dosing adjusted by eGFR?", 6000)
+        self.assertTrue(picked.startswith("KDIGO guideline 2026."))
+        self.assertIn("halved when eGFR is below 45", picked)
+        self.assertLess(len(picked), 6200)
+        self.assertNotIn("halved", text[:6000])
+        self.assertEqual(web_mcp._excerpt("short text", 6000, None, "metformin"), (0, "short text"))
+        self.assertTrue(web_mcp.passages(text, "؟", 6000).startswith("KDIGO"))
+
+    def test_a_large_pdf_is_read_whole_and_a_large_page_is_cut(self):
+        class Reply:
+            status, headers = 200, web_mcp.http.client.HTTPMessage()
+
+            def __init__(self, body):
+                self.body = body
+
+            def read(self, size):
+                piece, self.body = self.body[:size], self.body[size:]
+                return piece
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+        for start, expected in ((b"%PDF", 8_000_004), (b"<htm", web_mcp.MAX_BYTES)):
+            opener = mock.Mock()
+            opener.open.return_value = Reply(start + b"x" * 8_000_000)
+            with mock.patch.object(web_mcp.urllib.request, "build_opener", return_value=opener), \
+                    mock.patch.object(web_mcp, "_public", side_effect=lambda url: url):
+                self.assertEqual(len(web_mcp.fetch_raw("https://a.example.org/x")[3]), expected)
+
+    def test_medical_articles_come_from_the_official_text_services(self):
+        asked = []
+
+        def answer(url):
+            asked.append(url)
+            if "europepmc" in url and "fullTextXML" in url:
+                raise web_mcp.FetchFailure("The page answered HTTP 500", "transient")
+            return url, 200, "text/xml", b"<p>Trial result</p>", "utf-8"
+        with mock.patch.object(web_mcp, "fetch_raw", side_effect=answer):
+            final, _, body = web_mcp.fetch("https://pmc.ncbi.nlm.nih.gov/articles/PMC8830527/pdf/a.pdf")
+            self.assertEqual((final, body), ("https://pmc.ncbi.nlm.nih.gov/articles/PMC8830527/pdf/a.pdf", "<p>Trial result</p>"))
+            web_mcp.fetch("https://pubmed.ncbi.nlm.nih.gov/34252450/")
+        self.assertEqual([url.split("/")[2] for url in asked],
+                         ["www.ebi.ac.uk", "eutils.ncbi.nlm.nih.gov", "eutils.ncbi.nlm.nih.gov"])
+        for other in ("https://example.org/pubmed.ncbi.nlm.nih.gov/34252450", "https://www.ncbi.nlm.nih.gov/books/NBK1",
+                      "https://pubmed.ncbi.nlm.nih.gov/?term=kidney"):
+            self.assertEqual(web_mcp.open_copies(other), [])
+
+
 class PersianAddressTests(unittest.TestCase):
     def test_persian_addresses_are_encoded_and_measured_in_letters(self):
         seen = []

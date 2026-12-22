@@ -96,6 +96,8 @@ class FakeModel:
             return dict(low=0.1, high=0.3, basis="base rate")
         if schema is engine.ANSWER:
             return dict(text="Answer: 30%. [Report](https://data.example.org/report) and [rumour](https://made-up.example.org/x).")
+        if schema is engine.EDITS:
+            return dict(edits=[dict(old="Answer: 30%", new="The answer is 30%", why="plain words")])
         raise AssertionError(f"unexpected schema {schema}")
 
 
@@ -199,6 +201,25 @@ class MapTests(EngineCase):
             self.assertLessEqual(len({t["lens"] for t in topics + engine.CORE["always"]}), engine.MAX_LENSES["standard"], name)
             for topic in topics + engine.CORE["always"]:
                 self.assertIn(topic["operator"], board.OPERATORS)
+
+    def test_the_second_editor_changes_only_exact_single_matches(self):
+        eng = self.engine()
+        edits = [dict(old="۳٬۵۷۱", new="۳٬۵۸۴", why="source"), dict(old="gold", new="x", why="twice"),
+                 dict(old="absent", new="y", why="not there"), dict(old="", new="z", why="empty")]
+        with mock.patch.object(eng.model, "ask", return_value=dict(edits=edits)):
+            self.assertEqual(eng.edit_answer("gold ۳٬۵۷۱ gold"), "gold ۳٬۵۸۴ gold")
+        with mock.patch.object(eng.model, "ask", side_effect=engine.EngineError("refused")):
+            self.assertEqual(eng.edit_answer("kept"), "kept")
+
+    def test_the_matrix_reads_short_names_of_the_hypotheses(self):
+        eng = self.engine()
+        eng.frame["hypotheses"] = ["Strong rise: more than 2%", "Flat: within 0.5%"]
+        for named in ({"H1": "I", "H2": "C"}, {"Strong rise": "I", "Flat": "C"}, {"1": "I", "Flat: within 0.5%": "C"}):
+            eng.scores = {"e1": (named, 1, "A")}
+            matrix = eng.hypotheses_matrix()
+            self.assertIsNotNone(matrix, named)
+        self.assertEqual(engine._score_of({"H11": "II", "H1": "C"}, 1, "x"), "C")
+        self.assertEqual(engine._score_of({"H1": "maybe"}, 1, "x"), "N")
 
     def test_market_prices_become_records_and_sort_first(self):
         eng = self.engine()
@@ -463,7 +484,7 @@ class GatherOrderTests(EngineCase):
                                                 dict(level=2, url="https://agency.example.org/report/5")])
         with mock.patch.object(eng, "_search", side_effect=lambda need, q: [f"https://{q}.example.org/{i}" for i in (1, 2)]), \
                 mock.patch.object(eng, "deadline_passed", return_value=False), \
-                mock.patch.object(eng, "fetch", side_effect=lambda need, url, level: (read.append(url), (None, {}))[1]):
+                mock.patch.object(eng, "fetch", side_effect=lambda need, url, level, queries=(): (read.append(url), (None, {}))[1]):
             eng.gather(dict(id="n", title="t", decisive=1), plan, set())
         order = [read.index(u) for u in ("https://agency.example.org/report/5", "https://a.example.org/1",
                                          "https://a.example.org/2", "https://paper.example.org/")]

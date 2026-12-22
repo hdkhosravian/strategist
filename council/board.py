@@ -920,7 +920,7 @@ def finish(db, request):
 
 
 ANALYSIS_KINDS = ("scout", "actor_desk", "backcast", "integrator", "deception", "red_team", "cross_examination",
-                  "scorecard", "hypotheses", "forecast_inputs", "owner_request", "answer_check")
+                  "scorecard", "hypotheses", "forecast_inputs", "owner_request", "answer_check", "answer_edit")
 
 
 def add_analysis(db, request):
