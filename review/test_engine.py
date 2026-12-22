@@ -285,6 +285,21 @@ class PauseResumeBudgetTests(EngineCase):
         self.assertTrue(broke.deadline_passed())
 
 
+class RoutingTests(EngineCase):
+    def test_each_step_goes_to_its_model(self):
+        seen = set()
+
+        class Routed(FakeModel):
+            def ask(self, tier, task, schema, context=""):
+                name = next(k for k, v in vars(engine).items() if v is schema and k.isupper())
+                seen.add((name, tier))
+                return super().ask(tier, task, schema, context)
+        engine.Engine(model=Routed(), state_dir=Path(self.tmp.name) / "runs").run("Will there be a war?", tier="standard", minutes=60)
+        self.assertLessEqual({("VERDICT", "strong"), ("VERDICT", "mid"), ("EXTRACT", "mid"), ("EXTRACT", "cheap"),
+                              ("REDVERDICT", "strong"), ("ANSWER", "strong"), ("SHARPEN", "strong")}, seen)
+        self.assertNotIn(("VERDICT", "cheap"), seen)
+
+
 class LockAndPauseTests(unittest.TestCase):
     def test_one_engine_per_run(self):
         import subprocess, sys

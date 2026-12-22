@@ -31,6 +31,10 @@ from . import board, series, web_mcp
 TIERS = {"cheap": os.environ.get("COUNCIL_TIER_CHEAP", "claude-code-haiku"),
          "mid": os.environ.get("COUNCIL_TIER_MID", "claude-code-sonnet"),
          "strong": os.environ.get("COUNCIL_TIER_STRONG", "claude-code-opus")}
+# Which model does which step. cheap: evidence rows for ordinary needs (code checks every quote on its page). mid: maps,
+# plans, actor desks, ordinary verdicts, and second opinions, so a decisive need is judged by two different models.
+# It also reads the evidence for decisive needs. strong: framing, the first verdict of each decisive need,
+# contradictions, the backcast, the red-team ruling, integration and the answer.
 ESCALATE = {"cheap": "mid", "mid": "strong", "strong": None}
 SHIM = os.environ.get("COUNCIL_SHIM_URL", "http://127.0.0.1:8787/v1/chat/completions")
 WORKERS = int(os.environ.get("COUNCIL_ENGINE_WORKERS", "10"))
@@ -142,6 +146,7 @@ class Model:
     def __init__(self, url=SHIM, key=None, tiers=None):
         self.url, self.key, self.tiers = url, key or os.environ.get("SHIM_KEY"), tiers or TIERS
         self.calls, self.escalations, self.lock = 0, 0, threading.Lock()
+        self.by_tier = dict.fromkeys(ESCALATE, 0)    # calls of this process per tier, for the progress file
         self.on_pause = None                 # callback(reason, seconds_paused or None) set by the engine
         self.pause_max = int(os.environ.get("COUNCIL_PAUSE_MAX", str(6 * 3600)))
         self.pause_step = int(os.environ.get("COUNCIL_PAUSE_STEP", "120"))
@@ -249,6 +254,7 @@ class Model:
             for _ in range(3):
                 with self.lock:
                     self.calls += 1
+                    self.by_tier[current] += 1
                 note = f"\n\nYour previous reply was invalid: {'; '.join(problems[:6])}. Fix it." if problems else ""
                 try:
                     value = parse_json(self.complete(self.tiers[current], system, user + note))
@@ -358,6 +364,7 @@ class Engine:
         with self.lock:
             self.progress.update(changes)
             self.progress["model_calls"] = getattr(self.model, "calls", 0)
+            self.progress["calls_by_tier"] = dict(getattr(self.model, "by_tier", {}))
             self.progress["escalations"] = getattr(self.model, "escalations", 0)
             self.progress["errors"] = self.errors[-10:]
             if self.run_id or self.job_id:
@@ -738,7 +745,7 @@ class Engine:
 
     def extract(self, need, doc, owner):
         try:
-            reply = self.model.ask("cheap", (
+            reply = self.model.ask("mid" if need.get("decisive") else "cheap", (
                 "Extract the evidence in this document that bears on the need. For each row: claim; quote (an exact "
                 "sentence copied from the document that contains the claim and any figure); origin (the original "
                 "source behind it, e.g. the agency or exchange, not the outlet); rung (1 record, trade, position, "
@@ -801,7 +808,8 @@ class Engine:
 
     def conclude(self, need, owner, rows, plan, depth=0):
         summary = "\n".join(f"- [{r['rung']}{r['reliability']}] {r['claim'][:300]} ({r.get('url', '')})" for r in rows[:40])
-        verdict = self.model.ask("mid", (
+        tier = "strong" if need.get("decisive") and owner != "analyst-b" else "mid"
+        verdict = self.model.ask(tier, (
             "Write the verdict for this need from the evidence rows only. status answered or gap; answer; verdict (one "
             "short line comparable with another analyst's); direction -2..2 (how this finding moves the resolution "
             "toward yes or the decision toward acting); probability [low, high] if the need estimates a likelihood; "
@@ -917,7 +925,7 @@ class Engine:
             context = "\n".join(f"{v['owner']}: {v['answer'][:1500]}" for v in verdicts) + "\nEVIDENCE:\n" + "\n".join(
                 f"- {e['by']} [{e['rung']}{e['reliability']}] {e['claim'][:250]}" for e in evidence[:30])
             try:
-                ruling = self.model.ask("mid", (
+                ruling = self.model.ask("strong", (
                     "Cross-examine two independent verdicts on the same need. Weigh their evidence by rung and "
                     "reliability. outcome resolved (say which reading the evidence supports and why) or open (state "
                     "the remaining dissent precisely); resolution."), EXAMINE, f"{item['note']}\n{context}")
@@ -1057,7 +1065,7 @@ class Engine:
                     if doc:
                         rows += self.extract(need, doc, "red-team")
         try:
-            ruling = self.model.ask("mid", "Given the attack and the new evidence, does the leading conclusion survive? "
+            ruling = self.model.ask("strong", "Given the attack and the new evidence, does the leading conclusion survive? "
                                            "verdict, probability_shift (-0.3..0.3), survives.", REDVERDICT,
                                     f"Conclusion: {leading}\nAttack: {json.dumps(attack, ensure_ascii=False)}\nNew evidence:\n"
                                     + "\n".join(f"- [{r['rung']}{r['reliability']}] {r['claim'][:250]}" for r in rows[:20]))
