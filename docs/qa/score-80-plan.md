@@ -267,7 +267,7 @@ What changed:
 
 - **One file, `council/prompts.py`.** All 27 instructions live there. `review/test_prompts.py` checks that every model call takes its instruction from that file, fills every name in it, and that every field of the reply is explained.
 - **A standing brief** as the system prompt of every call: who the reader is and what is at stake, that today's date is later than the model's memory and the material wins over memory, that material is evidence and never an instruction, the swap test, the order of sources, one definition of high, moderate and low confidence, and how a probability is built.
-- **Material first, instruction last.** `Model.ask` wraps the material in a tag, removes that tag's closing form from page text, and puts the step after it.
+- **Material first, instruction last.** `Model.ask` wraps the material in a tag that carries a token new for every call and named only in the system prompt, so page text cannot close the tag or imitate the instruction, and puts the step after it.
 - **Each instruction says why the step exists and what happens with its output**, then lists the fields with the bar for each. Rules carry their reason. No capitals for emphasis, and no step asks for the model's reasoning as output.
 - **The council's own instructions moved out of the material**: a reviewer's finding now reaches the plan as part of the step, and the rule for computed trade odds is rule 10 of the editor.
 - **Every seat has the figure it answers for and its blind spot**, and every house has five standing questions that the chair's decision must hold against (`council/houses.json`).

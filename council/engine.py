@@ -19,6 +19,7 @@ import math
 import os
 from pathlib import Path
 import re
+import secrets
 import statistics
 import threading
 import time
@@ -260,10 +261,15 @@ class Model:
             return False
 
     def ask(self, tier, task, schema, context=""):
-        """One step: the standing brief as the system prompt, then the step's material and, after it, the instruction."""
-        system = f"{prompts.BRIEF.format(today=_now().date())}\n\n{prompts.OUTPUT.format(shape=json.dumps(schema))}"
-        material = context.strip().replace("</material>", "")          # a page cannot close the tag that marks it as data
-        user = (f"<material>\n{material}\n</material>\n\n" if material else "") + f"<step>\n{task.strip()}\n</step>"
+        """One step: the standing brief as the system prompt, then the step's material and, after it, the instruction.
+        The tags carry a token that is new for every call and named only in the system prompt, so no text inside the
+        material can close them or imitate the instruction, however it is nested or spelled."""
+        token = secrets.token_hex(8)
+        tag, step = f"material-{token}", f"step-{token}"
+        system = "\n\n".join((prompts.BRIEF.format(today=_now().date()), prompts.FRAME.format(tag=tag, step=step),
+                              prompts.OUTPUT.format(shape=json.dumps(schema))))
+        material = context.strip()
+        user = (f"<{tag}>\n{material}\n</{tag}>\n\n" if material else "") + f"<{step}>\n{task.strip()}\n</{step}>"
         current, problems = tier, []
         while current:
             for _ in range(3):

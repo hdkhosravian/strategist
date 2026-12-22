@@ -153,7 +153,7 @@ def meet(eng, seats):
         paper = draft()
         bad = unsupported(paper["evidence"], own[name])
         if bad:                 # one more try, told what was wrong; what is still unsupported is taken out
-            paper = eng._safe(draft, "\n\nA first draft cited links that are not in this seat's material: " + ", ".join(bad[:5])
+            paper = eng._safe(draft, "\n\nA first draft cited links that are not in this seat's material: " + ", ".join(link[:200] for link in bad[:5])
                               + ". Cite only what the material contains, and say so where it gives too little.") or paper
             paper["evidence"] = [item for item in paper["evidence"] if not unsupported([item], own[name])]
         eng.b("analysis", run_id=eng.run_id, kind="position", title=name, body=paper)
