@@ -716,13 +716,18 @@ class Engine:
 
     def _lens(self, name):
         """The lens for a proposed group name: an existing lens with a similar name, a new lens while under the
-        tier's cap, otherwise the closest existing lens. Keeps the map to a handful of lenses, each led properly."""
+        tier's cap, otherwise the closest existing lens. Keeps the map to a handful of lenses, each led properly.
+        The owner's own files keep a lens to themselves, also past the cap, and no other need joins it: what a lens
+        found is shown to a step whose proposals are researched on the web."""
         db = board.connect(self.path)
         try:
             lenses = db.execute("SELECT id, title FROM needs WHERE run=? AND kind='lens'", (self.run_id,)).fetchall()
         finally:
             db.close()
         clean = name.strip()[:80]
+        private = clean.startswith(OWNER)
+        full = len(lenses) >= MAX_LENSES[self.tier] and not private
+        lenses = [lens for lens in lenses if lens["title"].startswith(OWNER) == private]
         best, score = None, 0.0
         for lens in lenses:
             overlap = _overlap(clean, lens["title"].replace(" (lens)", ""))
@@ -730,7 +735,7 @@ class Engine:
                 best, score = lens["id"], overlap
         if best and score >= 0.5:
             return best
-        if lenses and len(lenses) >= MAX_LENSES[self.tier]:
+        if lenses and full:
             return best or lenses[0]["id"]          # at the cap: the closest lens, or the first one
         title = f"{clean} (lens)"
         return self.b("add_need", run_id=self.run_id, kind="lens", title=title, question=f"What does the {name} lens show?",
@@ -765,7 +770,7 @@ class Engine:
             lenses = db.execute("SELECT id, title FROM needs WHERE run=? AND kind='lens'", (self.run_id,)).fetchall()
             done = {r["scope"] for r in db.execute("SELECT scope FROM passes WHERE run=? AND scope!='root'", (self.run_id,))}
             found = {lens["id"]: "\n".join(f"- {n['title']} [{n['status']}, {n['confidence'] or '-'}]: {(n['answer'] or '')[:500]}" for n in db.execute(
-                "SELECT title, status, answer, confidence FROM needs WHERE parent=? AND kind!='lens'", (lens["id"],))) for lens in lenses}
+                "SELECT title, status, answer, confidence FROM needs WHERE parent=? AND kind!='lens'", (lens["id"],)) if not _private(n)) for lens in lenses}
         finally:
             db.close()
         titles = self._titles()

@@ -876,6 +876,24 @@ class CaseDepthTests(EngineCase):
         self.assertIn("2025: 42.17", eng.measured_text())
         self.assertEqual(eng.measured["missing"], ["x: no answer"])
 
+    def test_a_file_of_the_owner_keeps_its_own_lens_and_no_lens_step_reads_it(self):
+        eng = self.start(field="geopolitics")
+        for i in range(engine.MAX_LENSES["standard"]):                               # the map is at its cap of lenses
+            eng._lens(f"Group {'abcdefghijkl'[i] * 6}")
+        (eng.inbox() / "private-lease.txt").write_text(PAGE, encoding="utf-8")
+        eng.read_inbox()
+        db = board.connect(str(self.db))
+        lens = db.execute("SELECT p.title FROM needs n JOIN needs p ON p.id=n.parent WHERE n.title='Owner material 1'").fetchone()[0]
+        answer = db.execute("SELECT answer FROM needs WHERE title='Owner material 1'").fetchone()[0]
+        db.close()
+        self.assertEqual(lens, "Owner material (lens)")
+        self.assertNotEqual(eng._lens("Other material"), eng._lens("Owner material"))  # a public need never joins the owner's lens
+        with mock.patch.object(eng.model, "ask", wraps=eng.model.ask) as ask:
+            eng.expand_lenses()
+        contexts = [c.args[3] for c in ask.call_args_list if c.args[2] is engine.NEEDS]
+        self.assertTrue(contexts)
+        self.assertFalse(any(answer[:40] in context or "Owner material" in context.split("FINDINGS OF THIS LENS")[1] for context in contexts))
+
     def test_the_event_study_does_not_read_a_file_of_the_owner(self):
         eng = self.start(field="geopolitics")
         (eng.inbox() / "private-lease.txt").write_text(PAGE, encoding="utf-8")
