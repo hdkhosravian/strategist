@@ -95,7 +95,7 @@ def tally(papers, finals):
     stances = {seat: max(-2, min(2, p["stance"])) for seat, p in last.items()}
     stops = {seat: p["stop"] for seat, p in last.items() if (p.get("stop") or "").strip().casefold() not in NO_STOP}
     changed = [seat for seat, paper in papers.items() if (last[seat]["stance"], last[seat].get("probability")) != (paper["stance"], paper.get("probability"))]
-    split = bool(odds) and max(odds.values()) - min(odds.values()) >= SPLIT or min(stances.values()) < 0 < max(stances.values())
+    split = bool(odds) and round(max(odds.values()) - min(odds.values()), 6) >= SPLIT or min(stances.values()) < 0 < max(stances.values())
     return dict(stances=stances, probabilities=odds, median=round(statistics.median(odds.values()), 3) if odds else None,
                 split=split, stops=stops, changed_after_objections=changed)
 
@@ -104,7 +104,7 @@ def rival(room, blind):
     """The blind answer's text when it comes out on another side than the team; "" when it agrees."""
     side = lambda x: (x > 0) - (x < 0)                      # only the sign counts, so a stance past -2..2 needs no clamp
     odds, median = blind.get("probability"), room["vote"]["median"]
-    apart = odds is not None and 0 <= odds <= 1 and median is not None and abs(odds - median) >= SPLIT
+    apart = odds is not None and 0 <= odds <= 1 and median is not None and round(abs(odds - median), 6) >= SPLIT
     if not apart and side(blind["stance"]) == side(statistics.median(room["vote"]["stances"].values())):
         return ""
     return (f"BLIND ANSWER, written from the whole evidence without the team's papers: {blind['answer']} "

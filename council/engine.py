@@ -1839,6 +1839,10 @@ class Engine:
                 evidence.setdefault(e["need"], []).append(dict(e))
             analyses = db.execute("SELECT kind, title, body FROM analyses WHERE run=? AND kind IN ('actor_desk','backcast',"
                                   "'cross_examination','hypotheses','red_team','owner_request') ORDER BY kind", (self.run_id,)).fetchall()
+            # A ruling carries its note as title; one on a need of the meeting quotes what the team said.
+            met = {r["note"][:200] for r in db.execute(
+                "SELECT l.note FROM links l JOIN needs n ON n.id IN (l.source, l.target) WHERE l.run=? AND "
+                "(n.title LIKE 'Disputes inside the team%' OR n.title LIKE 'Red team: %')", (self.run_id,))} if blind else set()
         finally:
             db.close()
         blocks = []
@@ -1850,7 +1854,8 @@ class Engine:
                     text += f"\nSecond view ({v['confidence']}): {v['answer'][:1500]}"
             blocks.append((text, [f"- [{e['rung']}{e['reliability']}, {e['observed'] or 'undated'}, {e['origin'][:60]}] {e['claim'][:2000 if str(e['url']).startswith('owner://answer-') else 260]} {e['url'] or ''}"
                                   for e in _best_first(evidence.get(need["id"], []))]))
-        tail = "" if only is not None or public else "".join(f"\n### {a['kind']}: {a['title']}\n{a['body'][:4000]}" for a in analyses if not (blind and a["kind"] == "red_team"))
+        tail = "" if only is not None or public else "".join(f"\n### {a['kind']}: {a['title']}\n{a['body'][:4000]}" for a in analyses
+                                                                 if not (blind and (a["kind"] == "red_team" or a["kind"] == "cross_examination" and a["title"] in met)))
         fixed = sum(len(text) for text, _ in blocks) + len(tail)
         share = max(0, limit - fixed) // max(1, len(blocks))
         out = []
@@ -2193,7 +2198,7 @@ class Engine:
         case = self._safe(self.case_model) or ""
         tested = self._safe(self.rule_options, case) or ""
         room = self._meet()
-        blind = self._safe(self.challenger, case)             # the case alone: the ranking of the options is the team's reading
+        blind = self._safe(self.challenger, case) if room else None     # the case alone: the ranking of the options is the team's reading
         rival = committee.rival(room, blind) if room and blind else ""
         if room:
             room["vote"]["rival"] = bool(rival)

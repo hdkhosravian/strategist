@@ -929,6 +929,34 @@ class BlindAnswerTests(DeskCase):
             self.assertIsNone(eng.challenger())
         self.assertEqual(eng.bodies("challenger"), {})
 
+    def test_a_gap_of_exactly_the_split_counts_whatever_the_rounding(self):
+        room = dict(vote=dict(stances={"a": 1}, median=0.4))        # 0.7 - 0.4 is 0.29999999999999993
+        self.assertTrue(engine.committee.rival(room, dict(self.BLIND, stance=1, probability=0.7)))
+        vote = engine.committee.tally(dict(a=dict(stance=1, probability=0.7), b=dict(stance=1, probability=0.4)), {})
+        self.assertTrue(vote["split"])
+
+    def test_a_run_without_a_meeting_asks_for_no_blind_answer(self):
+        with mock.patch.object(engine.committee, "meet", return_value=None):
+            eng, answer, calls = self.run_it(self.marked())
+        self.assertTrue(answer)
+        self.assertEqual(self.told(calls, engine.CHALLENGER), [])
+
+    def test_the_blind_answer_reads_no_ruling_on_a_need_of_the_meeting(self):
+        eng = self.start()
+        for title, word in (("Disputes inside the team: what would settle them", "quokka"), ("Red team: evidence against the leading conclusion", "wombat"),
+                            ("Price of the lease", "zebra")):
+            need = board.handle("add_need", dict(run_id=eng.run_id, title=title, question="q", serves="s", changes_if="c",
+                                                 decisive=False, value=0.5, uncertainty=0.5))["need_id"]
+            note = f"Independent analysts differ: {word} " + "long " * 60        # the ruling's title is the note, cut short
+            db = board.connect(str(self.db))
+            with db:
+                db.execute("INSERT INTO links(run,source,target,relation,note) VALUES(?,?,?,'contradicts',?)", (eng.run_id, need, need, note))
+            db.close()
+            eng.b("analysis", run_id=eng.run_id, kind="cross_examination", title=note[:200], body=dict(resolution=f"{word} ruling"))
+        blind = eng.board_text(blind=True)
+        self.assertEqual([word in blind for word in ("quokka", "wombat", "zebra")], [False, False, True])
+        self.assertIn("quokka", eng.board_text())
+
     def marked(self):
         """A model whose blind answer differs from the team; "quokka" marks what only the team has said."""
         blind = dict(self.BLIND, answer="Leave before March, zanzibar.")
