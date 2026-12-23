@@ -1414,3 +1414,6 @@ Task 8: an option with an empty name, or one already listed (case and outer spac
 Task 8: a failed ranking call is left out of the pool; with no ranking the options keep their own order, failed ones last. The saved ranking also holds the case model text, and a run asks again only when that text changed (a revision always reuses it).
 Task 8: the rankers are also given the question, after the rulings, since a run without an intent would not tell them what is asked.
 Task 8: tested options without a meeting do not turn on the writer's parts about the team (ANSWER_STAND, ANSWER_VIEWS).
+Task 8: when the call that rules the conditions fails, every option counts as open and is still ranked; a later resume does not repeat it.
+Task 8: each ruling's evidence (one line, at most 300 characters) is saved with the ranking and shown on the option's line.
+Task 8: a revision adds one line after the reused table: the ranking was made before the owner's new answer, and a changed condition has to be named.

@@ -1667,10 +1667,17 @@ class Engine:
             return ""
         names = [o["name"] for o in options]
         marks = "\n".join(f"- {o['name']} | must hold: {o['must_hold']} | test: {o['test']} | pass mark: {o['pass_mark']}" for o in options)
-        reply = self.model.ask("mid", prompts.RULE, RULE, f"OPTIONS:\n{marks}\nBOARD:\n{self.board_text(120000)}")
-        ruled = {r["option"].strip().casefold(): r["status"].strip().lower() for r in reply["rulings"]
-                 if r["status"].strip().lower() in ("met", "failed")}
-        rulings = {name: ruled.get(name.casefold(), "open") for name in names}
+
+        def rule():
+            return self.model.ask("mid", prompts.RULE, RULE, f"OPTIONS:\n{marks}\nBOARD:\n{self.board_text(120000)}")["rulings"]
+
+        ruled = {}                                    # met or failed wins over a second entry that says neither
+        for r in self._safe(rule) or []:              # without the judge every option is open, and is still ranked
+            key, status = r["option"].strip().casefold(), r["status"].strip().lower()
+            found = (status if status in ("met", "failed") else "open", " ".join(r["evidence"].split())[:300])
+            if found[0] != "open" or key not in ruled:
+                ruled[key] = found
+        rulings, evidence = ({name: ruled.get(name.casefold(), ("open", ""))[i] for name in names} for i in (0, 1))
 
         def rank(i):
             turn = i % len(options)                   # each ranker sees another option first
@@ -1681,7 +1688,7 @@ class Engine:
 
         orders = [known for i in range(3) if (known := _known(self._safe(rank, i) or [], names))]
         points = borda(orders, names)
-        ranking = dict(order=sorted(names, key=lambda n: (rulings[n] == "failed", -points[n])), points=points, rulings=rulings,
+        ranking = dict(order=sorted(names, key=lambda n: (rulings[n] == "failed", -points[n])), points=points, rulings=rulings, evidence=evidence,
                        agree=len(orders) == 3 and len({order[0] for order in orders}) == 1, case=case)
         self.b("analysis", run_id=self.run_id, kind="options", title="Ranking", body=ranking)
         return _tested(options, ranking)
@@ -2239,6 +2246,9 @@ class Engine:
         self.dismiss_leads("dismissed: a revision adds no research")
         case = self._safe(self.case_model, False, True) or ""
         tested = self._safe(self.rule_options, case, True) or ""
+        if tested:
+            tested += ("The ranking was made before the owner's new answer. Where that answer changes a condition, the text has to "
+                       "say so.\n")
         room = self._meet()
         forecast = self.bodies("forecast_inputs").get("Independent estimates of the key event")
         integration = self.bodies("integrator").get("Integration and deception check")
@@ -2455,10 +2465,13 @@ def borda(orders: list[list[str]], names: list[str]) -> dict[str, int]:
 
 def _tested(options, ranking):
     by = {o["name"]: o for o in options}
-    note = ("No ranking came back; the order is the one the options were listed in." if not any(ranking["points"].values()) else
-            "All three rankings put the same option first." if ranking["agree"] else "Not all three rankings put the same option first.")
+    points = ranking["points"]
+    note = ("No ranking came back; the order is the one the options were listed in." if not any(points.values()) else
+            "Not all three rankings put the same option first." if not ranking["agree"] else
+            "All three rankings put the same option first." if points[ranking["order"][0]] == max(points.values()) else
+            "The first place here is not the rankers' choice: an option whose condition failed is listed after the others.")
     rows = [f"{i}. {name}: {by[name]['what']} | condition: {by[name]['must_hold']} | mark set before the research: {by[name]['pass_mark']} | "
-            f"{ranking['rulings'][name]}" for i, name in enumerate((n for n in ranking["order"] if n in by), 1)]
+            f"{ranking['rulings'][name]}" + (f": {ranking['evidence'][name]}" if ranking["evidence"].get(name) else "") for i, name in enumerate((n for n in ranking["order"] if n in by), 1)]
     return "\n".join(["OPTIONS, TESTED against marks set before the research:", *rows, note]) + "\n"
 
 

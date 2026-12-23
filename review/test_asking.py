@@ -981,6 +981,66 @@ class OptionTests(DeskCase):
             self.assertEqual(eng.rule_options(""), text)                    # a resumed run with the same case model keeps it
         ask.assert_not_called()
 
+    def test_a_whole_run_tests_the_options_and_a_revision_shows_the_same_table(self):
+        model = FakeModel()
+        real = model.reply
+        sharpen = dict(real(engine.SHARPEN, "", 0), is_forecast=False, owner_facts=["How much cash is in reserve?"])
+        state = Path(self.tmp.name) / "runs"
+
+        def work(job, call):
+            eng = engine.Engine(model=model, state_dir=state, job_id=job)
+            seen = []
+            with mock.patch.object(model, "reply", side_effect=lambda schema, task, n: seen.append(schema) or (sharpen if schema is engine.SHARPEN else real(schema, task, n))), \
+                 mock.patch.object(model, "ask", wraps=model.ask) as ask, mock.patch.object(engine.committee, "decide", wraps=engine.committee.decide) as decide:
+                self.assertTrue(call(eng))
+            written = next(c.args[3] for c in ask.call_args_list if c.args[2] is engine.ANSWER)
+            return eng, seen, decide.call_args.args[5], written
+
+        eng, seen, case, written = work("job-test000011", lambda e: e.run("Stay or leave?", tier="deep", minutes=60))
+        db = board.connect()
+        lenses = [r[0] for r in db.execute("SELECT title FROM needs WHERE run=? AND kind='lens'", (eng.run_id,))]
+        db.close()
+        self.assertIn("Options (lens)", lenses)
+        self.assertIn("Ranking", eng.bodies("options"))
+        table = eng.rule_options("", stored=True)
+        self.assertTrue(table.startswith("OPTIONS, TESTED"))
+        self.assertIn(table, case)
+        self.assertIn(table, written)
+        self.assertNotIn("new answer", written)
+        point = next(p["id"] for p in asking.points(eng) if p["source"] == "open")
+        asking.answer(eng.run_id, [dict(point_id=point, text="Six months of costs.")])
+        _, seen, case, written = work("job-test000012", lambda e: e.revise(eng.run_id))
+        for schema in (engine.OPTIONS, engine.RULE, engine.RANK):
+            self.assertNotIn(schema, seen)
+        note = table + "The ranking was made before the owner's new answer."
+        self.assertIn(note, case)
+        self.assertIn(note, written)
+
+    def test_a_failed_ruling_call_leaves_every_option_open_and_still_ranks(self):
+        eng = self.start(is_forecast=False)
+        eng.b("analysis", run_id=eng.run_id, kind="options", title="Options", body=self.OPTIONS)
+        order = dict(order=["Leave now", "Stay and renegotiate"], why="w")
+        with mock.patch.object(eng.model, "ask", side_effect=[engine.EngineError("down"), order, order, order]):
+            text = eng.rule_options("")
+        saved = eng.bodies("options")["Ranking"]
+        self.assertEqual((set(saved["rulings"].values()), saved["order"][0]), ({"open"}, "Leave now"))
+        self.assertIn("All three rankings put the same option first.", text)
+
+    def test_agreement_on_a_failed_option_is_not_called_agreement_on_the_first_place(self):
+        eng = self.start(is_forecast=False)
+        eng.b("analysis", run_id=eng.run_id, kind="options", title="Options", body=self.OPTIONS)
+        rulings = dict(rulings=[dict(option="Leave now", status="failed", evidence="listings at 80\n" + "x" * 500)])
+        order = dict(order=["Leave now", "Stay and renegotiate"], why="w")
+        with mock.patch.object(eng.model, "ask", side_effect=[rulings, order, order, order]):
+            text = eng.rule_options("")
+        saved = eng.bodies("options")["Ranking"]
+        self.assertTrue(saved["agree"])
+        self.assertNotIn("All three rankings put the same option first", text)
+        self.assertIn("listed after the others", text)
+        self.assertEqual(len(saved["evidence"]["Leave now"]), 300)
+        self.assertIn(f"| failed: {saved['evidence']['Leave now']}\n", text)
+        self.assertTrue(saved["evidence"]["Leave now"].startswith("listings at 80 x"))
+
     def test_one_usable_option_makes_no_table(self):
         eng = self.start(is_forecast=False)
         eng.b("analysis", run_id=eng.run_id, kind="options", title="Options", body=dict(options=self.OPTIONS["options"][:1] * 2))
