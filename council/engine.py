@@ -1684,7 +1684,7 @@ class Engine:
             out.append("\n".join([text, *kept]))
         return (self.measured_text(sections) + "".join(out) + tail)[:limit]
 
-    def write_answer(self, forecast, integration, red, meeting="", case=""):
+    def write_answer(self, forecast, integration, red, meeting="", case="", points=""):
         language = "Persian" if self.language == "fa" else "English"
         topics = "; ".join(topic["title"] for topic, _ in self.core_topics())
         number = "" if not forecast else prompts.ANSWER_NUMBER.format(
@@ -1701,9 +1701,9 @@ class Engine:
             text = self.model.ask("strong", (
                 prompts.ANSWER.format(language=language, style=prompts.PERSIAN if self.language == "fa" else "", today=_now().date(),
                                       question=self.question, resolution=self.frame["resolution"], number=number, stand=stand, outline=outline,
-                                      views=views, decision=decision, topics=topics, facts=prompts.ANSWER_FACTS if facts else "")), ANSWER,
+                                      views=views, decision=decision, topics=topics, facts=prompts.ANSWER_POINTS if points else prompts.ANSWER_FACTS if facts else "")), ANSWER,
                 f"FORECAST: {json.dumps(forecast, ensure_ascii=False)}\nINTEGRATION: {json.dumps(integration, ensure_ascii=False)}\n"
-                f"OWNER FACTS, not given: {json.dumps(facts, ensure_ascii=False)}\n{case}{meeting}RED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\n"
+                f"OWNER FACTS, not given: {json.dumps(facts, ensure_ascii=False)}\n{points}{case}{meeting}RED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\n"
                 f"{self.lessons_text()}RESEARCH:\n{self.board_text()}")["text"]
         except EngineError as exc:
             self.note_error("answer", exc)
@@ -1957,7 +1957,8 @@ class Engine:
         integration = self.integrate(scorecard, hypotheses, forecast)
         decision = self._safe(committee.decide, self, room, forecast, integration, red, case) if room else None
         self.tidy()                                  # the red team may have added a need and a lens
-        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision), case)
+        points = self._safe(asking.close, self) or ""
+        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision), case, points)
         self.b("snapshot", run_id=self.run_id, answer=answer[:40000])
         (self.state_dir / f"{self.run_id}.answer.md").write_text(answer, encoding="utf-8")
         # What the answer leaves out on purpose is kept: how it was reached, and where the research was weak.
@@ -1967,7 +1968,7 @@ class Engine:
             record += "\n## What the review of the answer found weak\n" + "\n".join(notes) + "\n"
         # The record is read by the owner and by the chair, so its links pass the same check as the answer's.
         (self.state_dir / f"{self.run_id}.record.md").write_text(self.checked_links(record)[0], encoding="utf-8")
-        finished = self.b("finish", run_id=self.run_id, lessons=[lesson[:590] for lesson in self.lessons_learned() + stored])
+        finished = self.b("finish", run_id=self.run_id, lessons=[lesson[:590] for lesson in asking.lessons(self) + self.lessons_learned() + stored])
         db = board.connect(self.path)
         try:
             lens_titles = [r["title"].replace(" (lens)", "") for r in db.execute(
@@ -2115,7 +2116,7 @@ class Engine:
                   f"- Facts that only the owner has, not given: {show(self.frame.get('owner_facts') or [])}",
                   f"- Steps that failed: {show(self.errors[-10:]) if self.errors else 'none'}", "",
                   "## The questions that were researched", *(f"- {show(n['title'])} [{n['status']}, {n['confidence'] or '-'}, {n['operator'] or '-'}]" for n in needs), ""]
-        return "\n".join(lines)
+        return "\n".join([*lines, asking.ledger(self)])
 
     def self_review(self, answer, record):
         """What later runs should do differently: the council's memory of its own weaknesses. The model picks codes from a

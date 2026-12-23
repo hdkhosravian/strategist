@@ -517,7 +517,7 @@ def lessons(eng) -> list[str]      # [f"WEAKNESS general {field} assumed_point_d
 
 In `_run()`: `points = self._safe(asking.close, self) or ""` after `committee.decide` and before `write_answer`, passed as `points`; `record()` ends with `asking.ledger(self)`; the list given to the board's `finish` gains `asking.lessons(self)`. In `write_answer()`: `facts=prompts.ANSWER_POINTS if points else prompts.ANSWER_FACTS if facts else ""`, and `points` stands in the context before `case`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 class CloseTests(DeskCase):
@@ -588,19 +588,19 @@ Add to `test_the_hooks_that_other_code_relies_on_are_in_place` in `review/test_p
         self.assertIn("assumed_point_decided", prompts.WEAKNESSES)
 ```
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.CloseTests test_asking.RunTests test_prompts -v`
 Expected: `AttributeError: module 'council.asking' has no attribute 'close'`.
 
-- [ ] **Step 3: Write `close`, `ledger`, `lessons`, the prompt texts above and the four changes in the engine**
+- [x] **Step 3: Write `close`, `ledger`, `lessons`, the prompt texts above and the four changes in the engine**
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking test_prompts test_engine -v`
 Expected: `OK`.
 
-- [ ] **Step 5: Run the gate and commit**
+- [x] **Step 5: Run the gate and commit**
 
 ```bash
 git add council/asking.py council/prompts.py council/engine.py review/test_asking.py review/test_prompts.py
@@ -1383,3 +1383,6 @@ Task 3: the number format of the case model moved to `calc.show`, so the card an
 Task 3: the gate's research items go to the front of the backlog, because the second wave offers its first thirty and drops the rest.
 Task 3: a point goes to research only when no word, name, code or figure of its text stands in the owner's context, unless the question has it too or it is a function word (`asking.COMMON_WORDS`); over-refusing is accepted, the point goes on to the next tests.
 Task 3: an owner's quote settles a point only when it has at least two words and stands as whole words.
+Task 4: an input point's answers are rewritten from the final case model (unless already answered), so the closing line never names the draft's threshold.
+Task 4: a point the gate never judged has no answers and reads "Not confirmed by you", also when the case model gives it a threshold.
+Task 4: "differed" counts the answered points that have answers and whose answer is not the first of them.

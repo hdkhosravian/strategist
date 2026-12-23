@@ -65,6 +65,8 @@ class PromptTests(unittest.TestCase):
         self.assertEqual(prompts.EXPAND.format(operator="actors", help="h", minimum=2).split("'")[1], "actors")
         self.assertTrue(prompts.LENS.format(name="Markets").startswith("Inside the lens 'Markets'"))
         self.assertIn("{today}", prompts.BRIEF)
+        self.assertIn("13. A sentence that gives the chance of an event", prompts.EDIT)
+        self.assertIn("assumed_point_decided", prompts.WEAKNESSES)
 
 
 if __name__ == "__main__":

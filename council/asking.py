@@ -107,16 +107,21 @@ def half_passed(eng) -> bool:
     created, deadline = datetime.fromisoformat(created), datetime.fromisoformat(deadline)
     return board._now() - created > (deadline - created) / 2
 
+def _case(eng, title: str) -> tuple[dict, dict, str]:
+    """The inputs, swings and unit of a stored case model, by input name."""
+    body = eng.bodies("case_model").get(title) or {}
+    request, result = body.get("request", {}), body.get("result", {})
+    # A model without a threshold has no point where the advice changes: its numbers are judged like any other point.
+    swings = {s["name"]: s for s in result.get("swings", [])} if result.get("threshold") is not None else {}
+    return {i["name"]: i for i in request.get("inputs", [])}, swings, str(request.get("unit") or "")[:40].strip()
+
 def gate(eng) -> dict:
     """Which waiting points become cards. The model only sorts them; the five tests are applied here, in a fixed order.
     It reads the owner's own words, so nothing of this call but a point's text goes on to research."""
     from .engine import EngineError                       # engine imports this module
     done = dict(asked=[], assumed=[], settled=[])
     draft = eng.bodies("case_model").get("Case model draft") or {}
-    inputs = {i["name"]: i for i in draft.get("request", {}).get("inputs", [])}
-    result = draft.get("result", {})
-    # A draft without a threshold has no point where the advice changes: its numbers are judged like any other point.
-    swings = {s["name"]: s for s in result.get("swings", [])} if result.get("threshold") is not None else {}
+    inputs, swings, unit = _case(eng, "Case model draft")
     for name, item in inputs.items():
         if item["from"] == "assumption":
             raise_point(eng, f"{name}: {item['meaning']}", source="case_model", input=name)
@@ -188,7 +193,6 @@ def gate(eng) -> dict:
                 if swing["flips_at"] is None:
                     close(point, "assumed", "same_advice", input=name)
                     continue
-                unit = draft["request"]["unit"][:40].strip()
                 found = dict(input=name, flips_at=swing["flips_at"], unit=unit or None,
                              options=numeric_options(float(inputs[name]["value"]), swing["flips_at"], unit))
             elif _advices(item["options"]) < 2:
@@ -221,3 +225,86 @@ def gate(eng) -> dict:
             close(point, "assumed", "over_budget")
     show_cards()
     return done
+
+def _fold(text) -> str:
+    return " ".join(str(text).split())
+
+def _worth(eng) -> dict:
+    """Each need's weight, whether it is decisive and still a gap, by id."""
+    db = board.connect(eng.path)
+    try:
+        rows = db.execute("SELECT id, value, uncertainty, decisive, status FROM needs WHERE run=?", (eng.run_id,)).fetchall()
+    finally:
+        db.close()
+    return {r["id"]: (r["value"] * r["uncertainty"], bool(r["decisive"]) and r["status"] == "gap") for r in rows}
+
+def _line(point: dict) -> str:
+    text, options = _fold(point["text"]), point["options"] or []
+    if len(options) < 2:
+        return f"- {text} Not confirmed by you."
+    if point["flips_at"] is None:
+        then = f"Otherwise: {_fold(options[1]['leads_to']).rstrip('.')}."
+    else:
+        then = f"It changes the answer past {f'{calc.show(point['flips_at'])} {point['unit'] or ''}'.strip()}."
+    return f"- {text} Assumed: {_fold(options[0]['label']).rstrip('.')}. {then}"
+
+def close(eng) -> str:
+    """Give every point its last state and return the writer's closing list. A revision calls it again."""
+    def change(point, **changes):
+        point.update(changes)
+        eng.b("point_update", run_id=eng.run_id, point_id=point["id"], **changes)
+
+    every = points(eng)
+    inputs, swings, unit = _case(eng, "Case model")
+    for point in every:
+        if point["status"] == "raised" and point["kind"] in OWNER_KINDS:
+            change(point, status="assumed", rung="late")
+        elif point["status"] == "asked":
+            change(point, status="expired")
+        swing = swings.get(point["input"])
+        if not swing:
+            continue
+        flips_at, found = swing["flips_at"], dict(flips_at=swing["flips_at"], unit=unit or None)
+        if flips_at is not None and point["status"] != "answered":          # the answers name the final threshold
+            found["options"] = numeric_options(float(inputs[point["input"]]["value"]), flips_at, unit)
+            if point["status"] == "assumed" and point["rung"] == "same_advice":
+                found.update(status="expired", rung="late")
+        change(point, **found)
+
+    order = [("expired", "owner"), ("expired", "late"), *(("assumed", rung) for rung in ("over_budget", "late", "bad_card", "undoable"))]
+    lines = [_line(p) for state in order for p in every if (p["status"], p["rung"]) == state][:CLOSING_LINES]
+    if len(lines) < CLOSING_LINES:
+        worth = _worth(eng)
+        gaps = [(max(worth[n][0] for n in p["needs"] if n in worth and worth[n][1]), p) for p in every
+                if p["status"] == "listed" and any(worth.get(n, (0, False))[1] for n in p["needs"])]
+        if gaps:
+            lines.append(f"- A document would settle: {_fold(max(gaps, key=lambda g: g[0])[1]['text'])}")
+    eng.save_state(cards=[])
+    return "OWNER POINTS, for the closing list of the details, in this order:\n" + "\n".join(lines) + "\n" if lines else ""
+
+def ledger(eng) -> str:
+    """The record's account of what was asked and what was not, with the test that closed each point."""
+    every = points(eng)
+    if not every:
+        return ""
+    counts = summary(eng)
+    answered = [p for p in every if p["status"] == "answered"]
+    differed = sum(bool(p["options"]) and _norm(p["answer"]) != _norm(p["options"][0]["label"]) for p in answered)
+    lines = ["## What was asked, assumed and settled",
+             f"{counts['raised']} points: {counts['settled']} settled, {counts['assumed']} assumed, {counts['listed']} for documents, "
+             f"{counts['for_owner']} put to the owner and open, {counts['answered']} answered.",
+             f"Asked {sum(p['rung'] == 'owner' for p in every)}; answered {len(answered)}; answers that differed from the assumption {differed}.",
+             f"Assumed points that the final case model showed to decide the answer: {sum((p['status'], p['rung']) == ('expired', 'late') for p in every)}.",
+             *(f"- [{p['status']}/{p['rung'] or '-'}] {_fold(p['text'])}" + (f" Answer: {_fold(p['answer'])}" if p["answer"] else "")
+               for p in every if p["status"] != "listed")]
+    listed = [p for p in every if p["status"] == "listed"]
+    if listed:
+        worth = _worth(eng)
+        listed.sort(key=lambda p: -max((worth[n][0] for n in p["needs"] if n in worth), default=0))
+        lines += ["Documents that would settle a gap:", *(f"- {_fold(p['text'])}" for p in listed[:3])]
+    return "\n".join(lines) + "\n"
+
+def lessons(eng) -> list[str]:
+    """What later runs learn from this run's desk: a fixed code, never a word of the point."""
+    decided = any((p["status"], p["rung"]) == ("expired", "late") for p in points(eng))
+    return [f"WEAKNESS general {eng.frame['field']} assumed_point_decided"] if decided else []

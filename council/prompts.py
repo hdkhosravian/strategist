@@ -374,6 +374,9 @@ ANSWER_STAND = (" Say what most people, the price or the standard advice assume 
                 "in DECISION, in plain words.")
 ANSWER_FACTS = (" End the details with a short list, headed as a request to the reader: the facts that only the reader has and that would change the "
                 "answer (OWNER FACTS), each with the value at which it matters where the CASE MODEL gives one.")
+ANSWER_POINTS = (" End the details with a short list, headed as a request to the reader, built from OWNER POINTS and in their order: first what "
+                 "the reader is asked to confirm, then what was assumed, each with the assumption and the value or the answer at which the advice "
+                 "changes. Add nothing to that list that is not in OWNER POINTS.")
 ANSWER_VIEWS = (" Where the SEPARATE VIEWS disagree in a way that matters to the reader, say so in a sentence or two with the strongest opposing "
                 "argument; the table of views belongs to the research record, not here.")
 ANSWER_CASE = (" Show the CASE MODEL as this report's own calculation, in plain words: what was computed, the result, and for the one or two "
@@ -432,6 +435,7 @@ What to correct:
 
 11. A term of the trade, an abbreviation or a figure that is not needed in the opening sections, which a person outside the field has to understand at first reading: put it in everyday words.
 12. A passage about the research's own difficulties (blocked sources, what the team could not find, how the work was organised): delete it, unless it states a condition that changes what the reader should do.
+13. A sentence that gives the chance of an event and, in the same sentence, how sure the research is: split it. The chance stays a number in one sentence; how good the evidence is stands in the next.
 
 edits: the list of corrections, each with old, new and why."""
 
@@ -439,6 +443,7 @@ edits: the list of corrections, each with old, new and why."""
 # runs read is the text below, written here and not by a model. So nothing of a question, an answer or a web page is carried
 # into another run, and a page cannot plant an instruction in the council's memory. A new kind of weakness is added here.
 WEAKNESSES = {
+    "assumed_point_decided": ("a fact that only the owner has was assumed and then decided the answer", "Test every fact that only the owner has against the case model before assuming it."),
     "buried_answer": ("the answer was hard to find or hard to read", "Open with the answer in plain words; keep method and tables for the details."),
     "range_without_reason": ("a view was given as a range or a label without a reason", "Give every view its reason and the observation that would change it."),
     "dates_disagree": ("the dates of the headline, the conditions and the steps did not match", "Use one end date, or say why the dates differ."),
