@@ -11,6 +11,12 @@ from . import board, calc, persian, prompts, web_mcp
 START_CARDS, RUN_CARDS, CLOSING_LINES = 3, 2, 5
 MORE = dict(start=5, run=3)                    # the limits when the owner asked for more questions
 MODES = ("never", "vital", "more")
+INTENT = dict(objective=("objective", "goal", "The outcome you want"),               # field: (block name, point kind, point label)
+              success=("success", "goal", "How you would measure success"),
+              keep=("must keep", "limit", "What you are not willing to lose"),
+              risk=("risk", "risk", "How much risk you accept"),
+              default=("if nothing is done", "goal", "What happens if you do nothing"),
+              irreversible=("cannot be undone", "limit", "What cannot be undone"))
 OWNER_KINDS = ("goal", "limit", "risk", "fact", "authority")
 STATUS = dict(supply="listed", world="assumed")          # every other kind waits as "raised"
 _door = threading.Lock()      # the needs are worked in threads: looking for a point and adding it is one step
@@ -25,6 +31,11 @@ COMMON_WORDS = frozenset(""" a an the this that these those such some any each a
 GATE = {"points": [{"id": "int", "kind": "str", "said?": "str", "found?": "str", "researchable": "bool", "undoable": "bool",
                     "sign?": "str", "input?": "str", "same_as?": "int", "options": [{"label": "str", "leads_to": "str"}]}]}
 
+
+def intent_value(intent: dict, name: str) -> str:
+    """One field of the owner's intent on one line."""
+    value = intent.get(name) or ""
+    return " ".join(("; ".join(map(str, value)) if isinstance(value, list) else str(value)).split())
 
 def raise_point(eng, text: str, kind: str = "fact", needs: tuple = (), source: str = "", input: str | None = None) -> int | None:
     """Keep one point and return its id. The same question in other words only adds its needs to the first one."""
@@ -223,8 +234,9 @@ def gate(eng) -> dict:
     answered = {_norm(n["title"]): n["title"] for n in needs if n["status"] == "answered"}
     weight = {n["id"]: n["value"] * n["uncertainty"] for n in needs}
     said = eng.frame.get("owner_said", "")
+    owners = "\n".join([said, *(intent_value(eng.frame.get("intent") or {}, name) for name in INTENT)])   # no query word from either
     context = (f"Question: {eng.question}\nResolution: {eng.frame['resolution']}\nWHAT THE OWNER SAID:\n" + "\n".join([said, *files])
-               + "\nPOINTS:\n" + "\n".join(f"{p['id']} | {p['text']}" for p in waiting)
+               + "\n" + eng.intent_text() + "\nPOINTS:\n" + "\n".join(f"{p['id']} | {p['text']}" for p in waiting)
                + "\nANSWERED NEEDS:\n" + "\n".join(answered.values())
                + f"\nDRAFT CASE MODEL:\n{draft.get('text', '')}\n{eng.lessons_text()}")
     try:
@@ -261,7 +273,8 @@ def gate(eng) -> dict:
             close(point, "settled", "said", answer=item["said"][:4000])
         elif _norm(item.get("found")) in answered:
             close(point, "settled", "found")
-        elif item["researchable"] and eng.owner_material() == 0 and not _tells(point["text"], said, eng.question):   # it becomes web queries
+        elif (item["researchable"] and point["source"] != "intent" and eng.owner_material() == 0      # it becomes web queries,
+              and not _tells(point["text"], owners, eng.question)):                                  # and the intent is the owner's
             close(point, "settled", "research")
             research.append(("assumptions", dict(
                 lens="Case inputs", title=point["text"][:150], question=point["text"], serves=eng.frame["resolution"][:500],

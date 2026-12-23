@@ -888,7 +888,7 @@ git commit -m "Give the chair checked question cards and a way to pass on an ans
   - `intent_text()` is added to the context of: the gate, `case_model()`, `committee.decide()` and `write_answer()`. It is not added to `committee._context()`, which also serves the objections that write searches.
   - `prompts.ANSWER_INTENT`, exact text, appended to the writer's `views` part when the run has an intent: `" Where the material holds the OWNER'S INTENT, the advice says how it serves the stated objective and what it does to each thing the owner will not lose; a part of the intent that is marked as assumed is written as an assumption."`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 class IntentTests(DeskCase):
@@ -919,21 +919,21 @@ class IntentTests(DeskCase):
         self.assertEqual(eng.intent_text(), "")
 ```
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.IntentTests -v`
 Expected: the fake reply is refused by nothing yet, and the test fails with `AttributeError: 'Engine' object has no attribute 'intent_text'`.
 
-- [ ] **Step 3: Add the field, the points, `intent_text()` and the instruction**
+- [x] **Step 3: Add the field, the points, `intent_text()` and the instruction**
 
 In `prompts.SHARPEN` add one bullet for `intent` that names every field (`objective`, `success`, `keep`, `risk`, `default`, `irreversible`, `assumed`) and says: take them from the person's own words; where the person did not say one, give the most likely reading and list its name under `assumed`; leave the whole field out for a pure forecast with no decision behind it.
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking test_prompts test_engine -v`
 Expected: `OK`.
 
-- [ ] **Step 5: Run the gate and commit**
+- [x] **Step 5: Run the gate and commit**
 
 ```bash
 git add council/engine.py council/asking.py council/committee.py council/prompts.py review/test_asking.py
@@ -1405,3 +1405,7 @@ Task 6: engine_resume keeps reopening a run when force_finished is true (the own
 Task 6: engine_answer starts a revision only when the run's newest revision job is not `done` or an answer file is in neither `inbox_seen` nor `answers_applied`.
 Task 6: a new engine's pid is written to the run's lock at once (engine_resume and engine_answer), so a second call does not start a second process; a revision's first job state already says `revision`.
 Task 6: engine_wait answers at once for a failed job and names engine_answer for a revision that ended early.
+Task 7: a point whose source is `intent` never goes to research, whatever the gate's model says.
+Task 7: the case model sees the intent only in its final run, not as a draft, because the draft's inputs become points that may be researched.
+Task 7: for the research test the intent's values count as the owner's words, beside `owner_said`; the list under `assumed` holds field names and does not count.
+Task 7: an assumed field with an empty value raises no point; values are put on one line.

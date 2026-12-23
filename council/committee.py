@@ -213,7 +213,7 @@ def decide(eng, room, forecast, integration, red, case=""):
     """Step 6: the chair."""
     h = house_for(eng)
     decision = eng.model.ask("strong", prompts.DECISION.format(institution=h["institution"], rule=h["rule"], asks=" ".join(h["asks"])), DECISION,
-                             _context(eng) + f"{case}VOTE, counted: {json.dumps(room['vote'], ensure_ascii=False)}\nFORECAST: {json.dumps(forecast, ensure_ascii=False)}\n"
+                             _context(eng) + eng.intent_text() + f"{case}VOTE, counted: {json.dumps(room['vote'], ensure_ascii=False)}\nFORECAST: {json.dumps(forecast, ensure_ascii=False)}\n"
                              f"PAPERS: {json.dumps(room['papers'], ensure_ascii=False)}\nOBJECTIONS: {json.dumps(room['objections'], ensure_ascii=False)}\n"
                              f"ANSWERS: {json.dumps(room['finals'], ensure_ascii=False)}\nRED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\n"
                              f"INTEGRATION: {json.dumps(integration, ensure_ascii=False)[:12000]}")

@@ -829,5 +829,51 @@ class OldRunTests(DeskCase):
         ask.assert_not_called()
 
 
+class IntentTests(DeskCase):
+    INTENT = dict(objective="keep the shop for five more years", success="rent under 30% of sales", keep=["the location", "the staff"],
+                  risk="no loan", default="the lease ends in March", irreversible="giving up the key money", assumed=["risk", "success", "colour"])
+
+    def test_the_owners_intent_reaches_the_decision_and_never_a_search(self):
+        reply = dict(FakeModel().reply(engine.SHARPEN, "", 1), intent=self.INTENT)
+        eng = engine.Engine(FakeModel(), path=str(self.db), state_dir=self.tmp.name)
+        with mock.patch.object(eng.model, "ask", return_value=reply):
+            eng.open("Stay or leave?", "standard", 60, "I want to keep the shop for five more years.")
+        self.assertEqual([(p["kind"], p["text"], p["source"]) for p in asking.points(eng)],
+                         [("risk", "How much risk you accept: no loan", "intent"), ("goal", "How you would measure success: rent under 30% of sales", "intent")])
+        self.assertIn("objective: keep the shop for five more years", eng.intent_text())
+        self.assertIn("Assumed, not stated by the owner: risk, success\n", eng.intent_text())
+        self.assertNotIn("keep the shop for five", eng.board_text(public=True) + eng.digest(public=True) + eng.measured_text())
+        with mock.patch.object(eng.model, "ask", wraps=eng.model.ask) as ask:
+            room = engine.committee.meet(eng, engine.committee.staff([], "geopolitics"))
+            engine.committee.decide(eng, room, None, None, None)
+        for call in ask.call_args_list:
+            context = (call.args[3:] or ("",))[0]
+            self.assertEqual("OWNER'S INTENT" in context, call.args[2] is engine.committee.DECISION, call.args[2])
+        with mock.patch.object(eng.model, "ask", side_effect=[dict(text="answer"), dict(edits=[])]) as ask:
+            eng.write_answer(None, None, None)
+        self.assertIn("OWNER'S INTENT", ask.call_args_list[0].args[3])
+        self.assertIn("how it serves the stated objective", ask.call_args_list[0].args[1])
+        del eng.frame["intent"]                                               # a run from before this field
+        self.assertEqual(eng.intent_text(), "")
+
+    def test_the_gate_sends_neither_an_intent_point_nor_an_intent_word_to_research(self):
+        eng = self.start(intent=self.INTENT)
+        own = asking.raise_point(eng, "How much risk you accept: moderate", "risk", source="intent")
+        word = asking.raise_point(eng, "What is the key money for a shop?", "fact")
+        public = asking.raise_point(eng, "What is the average commercial rent?", "fact")
+        reply = dict(points=[dict(id=i, kind="world", researchable=True, undoable=False, options=SAME) for i in (own, word, public)])
+        with mock.patch.object(eng.model, "ask", return_value=reply) as ask:
+            asking.gate(eng)
+        self.assertIn("OWNER'S INTENT", ask.call_args.args[3])
+        self.assertEqual([p["id"] for p in asking.points(eng) if p["rung"] == "research"], [public])
+
+    def test_the_draft_case_model_does_not_see_the_intent(self):
+        eng = self.start(intent=self.INTENT)
+        with mock.patch.object(eng.model, "ask", return_value=dict(possible=False)) as ask:
+            eng.case_model(draft=True)
+            eng.case_model()
+        self.assertEqual(["OWNER'S INTENT" in call.args[3] for call in ask.call_args_list], [False, True])
+
+
 if __name__ == "__main__":
     unittest.main()

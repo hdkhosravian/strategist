@@ -329,7 +329,9 @@ class Model:
 
 SHARPEN = {"resolution": "str", "horizon_end": "str", "field": "str", "also?": "str", "is_forecast": "bool",
            "event": "str", "event_by": "str", "paths": ["str"], "actors": ["str"],
-           "hypotheses": ["str"], "terms_en": ["str"], "terms_fa?": ["str"], "readings?": ["str"], "owner_facts?": ["str"]}
+           "hypotheses": ["str"], "terms_en": ["str"], "terms_fa?": ["str"], "readings?": ["str"], "owner_facts?": ["str"],
+           "intent?": {"objective": "str", "success": "str", "keep": ["str"], "risk": "str", "default": "str", "irreversible": "str",
+                       "assumed": ["str"]}}
 SCOUT = {"pulls": [{"service": "str", "subject": "str", "detail?": "str", "why": "str"}]}
 CASE = {"possible": "bool", "outcome": "str", "unit": "str", "formula": "str", "threshold?": "float", "decides": "str",
         "inputs": [{"name": "str", "value": "float", "low?": "float", "high?": "float", "from": "str", "why?": "str", "meaning": "str"}]}
@@ -499,11 +501,28 @@ class Engine:
         self.b("analysis", run_id=self.run_id, kind="scout", title="Sharpened question", body=frame)
         for fact in (frame.get("owner_facts") or [])[:5]:
             asking.raise_point(self, fact, source="open")
+        intent = frame.get("intent") or {}
+        for name in intent.get("assumed", []):      # what the owner did not say is a point to settle, assume or ask
+            value = asking.intent_value(intent, name) if name in asking.INTENT else ""
+            if value:
+                _, kind, label = asking.INTENT[name]
+                asking.raise_point(self, f"{label}: {value}", kind, source="intent")
         if frame.get("owner_facts"):              # what only the person has is asked for at once, not after the research failed
             self.b("analysis", run_id=self.run_id, kind="owner_request", title="Facts only the owner has",
                    body="\n".join(f"- {fact}" for fact in frame["owner_facts"][:5]) + f"\nDrop files in {self.inbox()}.")
         self.save_state(phase="opened", run_id=self.run_id, resolution=frame["resolution"])
         return started
+
+    def intent_text(self) -> str:
+        """What the owner wants, for the steps that write no web query. "" for a run without it."""
+        intent = self.frame.get("intent")
+        if not intent:
+            return ""
+        lines = ["OWNER'S INTENT:", *(f"{title}: {asking.intent_value(intent, name)}" for name, (title, _, _) in asking.INTENT.items())]
+        assumed = [name for name in intent.get("assumed", []) if name in asking.INTENT]
+        if assumed:
+            lines.append(f"Assumed, not stated by the owner: {', '.join(assumed)}")
+        return "\n".join(lines) + "\n"
 
     # 2. expansion
     def expand(self, operators):
@@ -1558,7 +1577,8 @@ class Engine:
         rows += [dict(claim=line[:900], url=s["url"]) for s in (self.measured or {}).get("sections", []) for line in s["text"].splitlines()
                  if re.search(r"\d", line)][:60]
         context = (f"Question: {self.question}\nResolution: {self.frame['resolution']}\nFacts only the person has, not given: "
-                   f"{json.dumps(self.frame.get('owner_facts') or [], ensure_ascii=False)}\nROWS:\n"
+                   f"{json.dumps(self.frame.get('owner_facts') or [], ensure_ascii=False)}\n"
+                   f"{'' if draft else self.intent_text()}ROWS:\n"      # a draft's inputs become points that may be researched
                    + "\n".join(f"row {i}: {r['claim'][:500]}" for i, r in enumerate(rows, 1)))
         again = ""
         for _ in range(2):                         # the calculator refuses what it cannot verify; one correction is allowed
@@ -1774,6 +1794,8 @@ class Engine:
         stand = prompts.ANSWER_STAND if meeting else ""
         outline = "\n".join(f"- {part}" for part in committee.house_for(self)["report"])
         views = (prompts.ANSWER_VIEWS if meeting else "") + (prompts.ANSWER_CASE if case else "")
+        intent = self.intent_text()
+        views += prompts.ANSWER_INTENT if intent else ""
         decision = "" if self.frame.get("is_forecast") else prompts.ANSWER_OPTIONS
         try:
             text = self.model.ask("strong", (
@@ -1781,7 +1803,7 @@ class Engine:
                                       question=self.question, resolution=self.frame["resolution"], number=number, stand=stand, outline=outline,
                                       views=views, decision=decision, topics=topics, facts=prompts.ANSWER_POINTS if points else prompts.ANSWER_FACTS if facts and not desk else "")), ANSWER,
                 f"FORECAST: {json.dumps(forecast, ensure_ascii=False)}\nINTEGRATION: {json.dumps(integration, ensure_ascii=False)}\n"
-                f"OWNER FACTS, not given: {json.dumps(facts, ensure_ascii=False)}\n{points}{case}{meeting}RED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\n"
+                f"OWNER FACTS, not given: {json.dumps(facts, ensure_ascii=False)}\n{intent}{points}{case}{meeting}RED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\n"
                 f"{self.lessons_text()}RESEARCH:\n{self.board_text()}")["text"]
         except EngineError as exc:
             self.note_error("answer", exc)

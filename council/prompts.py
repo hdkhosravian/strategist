@@ -63,7 +63,8 @@ Question: {question}
 - hypotheses: 3 to 6 outcomes that exclude one another and together cover what can happen.
 - terms_en and terms_fa: search terms of two to four words, in English and in Persian, the most specific first. They are sent to public search engines, so they name the subject and never carry personal details of the person who asks.
 - readings: other ways in which the question could reasonably be read, so that the answer can say which reading it took.
-- owner_facts: up to 5 facts of the case that only the person has and that could change the answer, each as one short question that says where the fact stands: which contract clause, lab sheet, bill or statement. The answer will ask for them and show at which value each one changes it. Leave out what the question already gives."""
+- owner_facts: up to 5 facts of the case that only the person has and that could change the answer, each as one short question that says where the fact stands: which contract clause, lab sheet, bill or statement. The answer will ask for them and show at which value each one changes it. Leave out what the question already gives.
+- intent: what the person wants from the decision, taken from their own words: objective, the outcome they want; success, how they would measure it; keep, what they are not willing to lose; risk, how much risk they accept; default, what happens if they do nothing; irreversible, what cannot be undone. Where the person did not say one of these, give the most likely reading and list its name under assumed. Leave the whole field out for a pure forecast with no decision behind it."""
 
 EXPAND = """\
 Apply the expansion operator '{operator}': {help}.
@@ -379,6 +380,8 @@ ANSWER_POINTS = (" End the details with a short list, headed as a request to the
                  "changes. Add nothing to that list that is not in OWNER POINTS.")
 ANSWER_VIEWS = (" Where the SEPARATE VIEWS disagree in a way that matters to the reader, say so in a sentence or two with the strongest opposing "
                 "argument; the table of views belongs to the research record, not here.")
+ANSWER_INTENT = (" Where the material holds the OWNER'S INTENT, the advice says how it serves the stated objective and what it does to each "
+                 "thing the owner will not lose; a part of the intent that is marked as assumed is written as an assumption.")
 ANSWER_CASE = (" Show the CASE MODEL as this report's own calculation, in plain words: what was computed, the result, and for the one or two "
                "inputs on which it hangs, the value at which the answer changes.")
 ANSWER_OPTIONS = (" Compare the options side by side in one table: at least three, with doing nothing and one that the person did not mention, "
