@@ -499,7 +499,9 @@ def close(db, request):
         raise ValueError("timeout must answer " + ", ".join(TIMEOUT_FIELDS) + " (the diagnostic time-out before "
                          "reporting)")
     problems = []
-    rows = db.execute("SELECT * FROM evidence WHERE run=? AND need=?", (run["id"], need["id"])).fetchall()
+    # When the engine concludes a need on the owner's answer, the owner's rows count for it too; they sit under the owner's own need.
+    owners_too = " OR url LIKE 'owner://%'" if request.get("owner_answer") is True else ""
+    rows = db.execute(f"SELECT * FROM evidence WHERE run=? AND (need=?{owners_too})", (run["id"], need["id"])).fetchall()
     usable, strong, origins = _evidence_strength(rows)
     tried = _levels_tried(db, run["id"], need["id"])
     children = db.execute("SELECT title, status FROM needs WHERE run=? AND parent=?", (run["id"], need["id"])).fetchall()

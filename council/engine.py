@@ -1239,16 +1239,15 @@ class Engine:
         finally:
             db.close()
         told, again = self._told(), []
-        self.not_reopened = set()                  # apply() keeps their answers for a later call
+        self.not_applied = set()                   # apply() keeps their answers for a later call
 
         def one(need):
+            self.not_applied.add(need["id"])       # until the new verdict stands
             if not (need["status"] == "working" and need["id"] in told):      # else: a cut-off revision left it reopened
-                self.not_reopened.add(need["id"])
                 out = self.b("rework", run_id=self.run_id, need_id=need["id"], reason=TOLD, owner_answer=True)
                 if not out["reopened"]:
                     self.note_error("answer", ValueError(out["refused"]))
                     return
-                self.not_reopened.discard(need["id"])
             db = board.connect(self.path)
             try:
                 rows = [dict(r) for r in db.execute("SELECT claim, rung, reliability, url, observed, origin, computed FROM evidence "
@@ -1260,13 +1259,16 @@ class Engine:
             for lead_id in marks:                  # only the mark: not a question for the second wave of the map
                 self.b("use_lead", run_id=self.run_id, lead_id=lead_id, outcome="the need is concluded again")
             try:
-                self.conclude(need, "analyst-a", rows, dict(expectation="The owner's answer"), 2, True, private=True)
-            except EngineError:
+                result = self.conclude(need, "analyst-a", rows, dict(expectation="The owner's answer"), 2, True, private=True)
+                if not (result.get("closed") or result.get("status") == "second_opinion"):
+                    raise EngineError("the board rejected the verdict: " + "; ".join(result.get("rejected", [])))
+            except (EngineError, ValueError):
                 self.keep_verdict(need)
                 raise
             if self._need_state(need["id"])["status"] == "second_opinion":
                 self.b("settle", run_id=self.run_id, need_id=need["id"])
             again.append(need["id"])
+            self.not_applied.discard(need["id"])
 
         for need_id in need_ids:
             need = needs.get(need_id)
@@ -1292,6 +1294,8 @@ class Engine:
             request["probability"] = band
         if isinstance(verdict.get("key_figure"), (int, float)):
             request["key_figure"] = verdict["key_figure"]
+        if private:                            # concluded on the owner's answer: the board counts the owner's rows
+            request["owner_answer"] = True
         few_primary = need.get("decisive") and len(_primary_origins(rows)) < 2
         stale = plan.get("current") and _newest(rows) < (_now() - timedelta(days=FRESH_DAYS)).date().isoformat()
         thin = _specific(verdict["answer"]) < 0.5             # mostly general sentences: look for the facts of this case
@@ -1319,6 +1323,8 @@ class Engine:
         if result.get("closed") or result.get("status") == "second_opinion":
             return result
         if depth >= 2:
+            if private and self._need_state(need["id"])["answer"]:
+                return result                  # reconclude() brings the earlier verdict back and keeps the answer for later
             return self.force_gap(need, owner, verdict, request)
         # Rejected: walk further down the ladder, then try again.
         more = self.deeper(need, owner, result.get("rejected", []))

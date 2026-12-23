@@ -1391,10 +1391,11 @@ Task 4: only whole words and separator parts of the question are free for resear
 Task 4: "differed" counts the answered points that have answers and whose answer is not the first of them.
 Task 5: a reply to a point in any other state, or with no integer id, is refused as "not a point of this run"; both choice and text, blank text or over 2,000 characters as "give choice or text".
 Task 5: a need that was concluded with an answer (marked by its rework lead, which is used at once) is left out of every public board text, and the red team and the disputes treat it like owner material.
-Task 5: once its row exists, an answer counts as applied also when the board refuses a rework or the verdict call fails; the need keeps its earlier verdict and the failure is noted.
+Task 5: an answer counts as applied only when every need of its point got its new verdict; otherwise the need keeps its earlier verdict, the failure is noted and the file is tried on a later call.
 Task 5: a need that a stopped answer left reopened is concluded without a second rework, and an inbox file whose reading was stopped is read again.
 Task 5: a named need that was never concluded is concluded from the owner's evidence alone, without research.
 Task 5: a revision whose writing step fails or stops leaves the earlier answer and record files and saves `phase="stopped"`; it uses the measured data as saved.
 Task 5: a file of the owner gets its need past the tier's cap (`owner_file`, which the chair's tools cannot send); an answer file without an evidence row is not applied and is read again.
 Task 5: a revision that crashes saves `phase="failed"` with the error.
 Task 5: an owner's answer reopens a need whatever the rework limit (`owner_answer`, which the chair's tools cannot send) and does not add to the run's own count beyond one; a need that cannot be reopened leaves the file unapplied for a later call.
+Task 5: a need concluded on the owner's answer counts the run's `owner://` rows as its own evidence (`close` with `owner_answer`), so an answer can close a gap.

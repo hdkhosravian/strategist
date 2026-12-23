@@ -350,6 +350,21 @@ class BoardServerTests(unittest.TestCase):
                 "name": "board_rework", "arguments": dict(run_id=run, need_id=need, reason="again", owner_answer=True)}},
                 tools=board_mcp.TOOLS, required=board_mcp.REQUIRED)["result"]
             self.assertFalse(json.loads(reply["content"][0]["text"])["reopened"])
+            other = board.handle("add_need", dict(run_id=run, title="u", question="q", serves="s", changes_if="c", decisive=False,
+                                                  value=0.5, uncertainty=0.5))["need_id"]
+            board.handle("evidence", dict(run_id=run, need_id=other, claim="c", url="owner://answer-1-1.md", origin="owner", rung=2,
+                                          reliability="B", credibility="2", opened=True))
+            board.handle("plan_routes", dict(run_id=run, need_id=need, expectation="e",
+                                             routes=[dict(level=1, signature="a.example.org", description="d"),
+                                                     dict(level=2, signature="b.example.org", description="d"),
+                                                     dict(level=4, signature="method:practitioners", description="d")]))
+            close = dict(run_id=run, need_id=need, status="answered", owner="analyst-a", answer="a", confidence="low",
+                         timeout=dict.fromkeys(board.TIMEOUT_FIELDS, "x"), owner_answer=True)
+            reply = mcp_server.handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                                       "params": {"name": "board_close", "arguments": close}},
+                                      tools=board_mcp.TOOLS, required=board_mcp.REQUIRED)["result"]
+            self.assertFalse(json.loads(reply["content"][0]["text"])["closed"])           # the chair cannot count the owner's rows
+            self.assertNotIn("No opened or computed", str(board.handle("close", close).get("rejected")))
             with mock.patch.object(board, "handle") as handle:       # no internal word passes; the analyst's name does
                 board_mcp._tool("add_need")(dict(op="x", run_id=run, owner="analyst-a", owner_file=True, owner_answer=True, revision=True))
             handle.assert_called_once_with("add_need", dict(run_id=run, owner="analyst-a"))

@@ -439,11 +439,12 @@ class RunTests(EngineCase):
 
 class OwnerQuotes(FakeModel):
     """Reads an answer file as a model would: the quote stands in the owner's file, not on the web page."""
+    rung = 2
 
     def ask(self, tier, task, schema, context=""):
         if schema is engine.EXTRACT and "URL: owner://" in context:
             said = "The owner's answer: " + context.split("The owner's answer: ")[1].splitlines()[0]
-            return dict(rows=[dict(claim=said, quote=said, origin="owner", rung=2, reliability="B", credibility="2")])
+            return dict(rows=[dict(claim=said, quote=said, origin="owner", rung=self.rung, reliability="B", credibility="2")])
         return super().ask(tier, task, schema, context)
 
 
@@ -540,6 +541,62 @@ class AnswerTests(DeskCase):
         self.assertEqual((len(asked), eng.progress["answers_applied"]), (1, []))          # not marked, and not tried twice in one call
         self.assertEqual(asking.apply(eng), [named["id"]])
         self.assertEqual(eng.progress["answers_applied"], [f"answer-{card}-1.md"])
+
+    def gap(self, decisive):
+        """A need that ended as a gap with no evidence of its own, and an answer of the owner that names it, read but not applied."""
+        eng = self.start()
+        eng.model = OwnerQuotes()
+        named = self.need("cost")
+        db = board.connect()
+        db.execute("UPDATE needs SET decisive=? WHERE id=?", (decisive, named["id"]))
+        db.commit()
+        db.close()
+        named["decisive"] = decisive
+        eng.force_gap(named, "analyst-a", {}, dict(run_id=eng.run_id, need_id=named["id"], owner="analyst-a", answer="Not reached", verdict="not reached",
+                                                   confidence="low", timeout=dict.fromkeys(board.TIMEOUT_FIELDS, "not reached")))
+        if decisive:                                                        # its gap waited for a second opinion
+            eng.b("settle", run_id=eng.run_id, need_id=named["id"])
+        self.assertEqual(eng._need_state(named["id"])["status"], "gap")
+        return eng, named["id"]
+
+    def read_answer(self, eng, need_id):
+        asking.answer(eng.run_id, [dict(point_id=self.card(eng, [need_id]), choice=2)])
+        eng.read_inbox()
+
+    def test_the_owners_answer_closes_a_gap_that_has_no_evidence_of_its_own(self):
+        for decisive in (0, 1):
+            eng, need_id = self.gap(decisive)
+            self.read_answer(eng, need_id)
+            refused = board.handle("close", dict(run_id=eng.run_id, need_id=need_id, status="answered", owner="analyst-a", answer="a",
+                                                 confidence="low", timeout=dict.fromkeys(board.TIMEOUT_FIELDS, "x")))
+            self.assertIn("No opened or computed evidence", refused["rejected"][0])          # without the flag, as before
+            self.assertEqual(asking.apply(eng), [need_id])
+            self.assertEqual(eng._need_state(need_id)["status"], "answered")
+
+    def test_a_failed_or_rejected_verdict_keeps_the_old_one_and_the_answer_for_later(self):
+        eng, need_id = self.gap(1)
+        eng.model.rung = 6                                           # too weak for a decisive need: the board refuses the new verdict
+        self.read_answer(eng, need_id)
+        old = eng._need_state(need_id)["answer"]
+        real = eng.model.reply
+
+        def down(schema, task, n):
+            if schema is engine.VERDICT:
+                raise engine.EngineError("no reply")
+            return real(schema, task, n)
+        for failure in (mock.patch.object(eng.model, "reply", side_effect=down), mock.patch.object(eng, "note_error", wraps=eng.note_error)):
+            with failure:
+                self.assertEqual(asking.apply(eng), [])
+            state = eng._need_state(need_id)
+            self.assertEqual((state["status"], eng.progress["answers_applied"]), ("gap", []))
+            self.assertTrue(state["answer"].startswith(old))
+        self.assertIn("decisive need needs", eng.errors[-1])
+        db = board.connect()
+        db.execute("UPDATE evidence SET rung=2 WHERE run=? AND url LIKE 'owner://%'", (eng.run_id,))
+        db.commit()
+        db.close()
+        self.assertEqual(asking.apply(eng), [need_id])
+        self.assertEqual((eng._need_state(need_id)["status"], len(eng.progress["answers_applied"])), ("answered", 1))
 
     def test_a_revision_searches_for_no_dispute_whatever_the_guards_say(self):
         eng = self.start()
