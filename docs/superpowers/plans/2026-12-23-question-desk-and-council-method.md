@@ -21,7 +21,17 @@
 - What a run teaches later runs is a fixed code in `prompts.WEAKNESSES`, never free text.
 - New code follows `council/committee.py`: module functions that take `eng`. `asking.py` imports `_similar` from `council.engine` inside the function that needs it, because `engine` imports `asking`.
 - Need ids are text (`"n" + 8 hex digits`); point ids are integers.
-- **The gate before every commit:** `python3 -B -m unittest discover -s review` ends with `OK`, and `uvx -q pyflakes council tools review` prints nothing. A single test class runs with `PYTHONPATH=review:. python3 -B -m unittest test_asking.DoorTests -v`.
+- **The gate before every commit.** Run it from the repository root. It takes about a minute, prints no line that starts with `FAILED`, counts at least the 619 tests of the start (2026-12-23), and pyflakes adds nothing to the five lines about unused imports that it prints today:
+
+```bash
+export TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)" PYTHONPATH=review:.
+logs="$(mktemp -d)"
+ls review/test_*.py | xargs -n1 basename | sed 's/\.py$//' | xargs -P 6 -I{} sh -c 'python3.12 -B -m unittest {} >"$0/{}.log" 2>&1 || echo "FAILED {}  $0/{}.log"' "$logs"
+cat "$logs"/*.log | awk '/^Ran [0-9]+ test/{n+=$2; g++} END{print g " modules, " n " tests"}'
+uvx -q pyflakes council tools review
+```
+
+- Use `python3.12`; the system's `python3` is 3.9. On macOS `TMPDIR` lies behind a link, and 19 tests of the installer refuse a linked folder, so the first line of the gate resolves it. A single test class runs with `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.DoorTests -v`.
 - Commits go to `qa/story-audit` and are pushed, one per task, with the message given in the task.
 
 ## Review Focus
@@ -105,7 +115,7 @@ Inputs that the spec implies and that are most likely to bite, each pinned by a 
 
 - [ ] **Step 2: Run them and see them fail**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_board.BoardTests -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_board.BoardTests -v`
 Expected: both new tests fail with `KeyError: 'point'`.
 
 - [ ] **Step 3: Add the table and the three actions**
@@ -122,7 +132,7 @@ CREATE TABLE IF NOT EXISTS points (id INTEGER PRIMARY KEY, run TEXT NOT NULL, ki
 
 - [ ] **Step 4: Run the tests and see them pass**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_board -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_board -v`
 Expected: `OK`.
 
 - [ ] **Step 5: Run the gate and commit**
@@ -238,7 +248,7 @@ if __name__ == "__main__":
 
 - [ ] **Step 2: Run them and see them fail**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_asking -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking -v`
 Expected: `ImportError: cannot import name 'asking' from 'council'`.
 
 - [ ] **Step 3: Write `council/asking.py` with the four functions above, and change the three writers**
@@ -247,7 +257,7 @@ The module's docstring says what the desk is for, in two sentences. `points()` a
 
 - [ ] **Step 4: Run the tests and see them pass**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_asking test_engine.MapTests test_engine.CaseDepthTests -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking test_engine.MapTests test_engine.CaseDepthTests -v`
 Expected: `OK`. The existing test `test_proposals_without_room_come_back_and_a_question_for_the_owner_goes_to_the_owner` still finds exactly one `owner_request` note.
 
 - [ ] **Step 5: Run the gate and commit**
@@ -451,7 +461,7 @@ In `review/test_engine.py`, move lines 1029 to 1037 of `test_the_case_is_compute
 
 - [ ] **Step 2: Run them and see them fail**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_asking.GateTests test_engine.CaseDepthTests -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.GateTests test_engine.CaseDepthTests -v`
 Expected: `AttributeError: module 'council.asking' has no attribute 'check_card'`, and `TypeError: case_model() got an unexpected keyword argument 'draft'`.
 
 - [ ] **Step 3: Write the gate, the instruction and the draft**
@@ -464,7 +474,7 @@ In `FakeModel.reply` (`review/test_engine.py`) add `if schema is engine.asking.G
 
 - [ ] **Step 5: Run the tests and see them pass**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_asking test_prompts test_engine.CaseDepthTests test_engine.EngineRunTests -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking test_prompts test_engine.CaseDepthTests test_engine.EngineRunTests -v`
 Expected: `OK`.
 
 - [ ] **Step 6: Run the gate and commit**
@@ -580,14 +590,14 @@ Add to `test_the_hooks_that_other_code_relies_on_are_in_place` in `review/test_p
 
 - [ ] **Step 2: Run them and see them fail**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_asking.CloseTests test_asking.RunTests test_prompts -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.CloseTests test_asking.RunTests test_prompts -v`
 Expected: `AttributeError: module 'council.asking' has no attribute 'close'`.
 
 - [ ] **Step 3: Write `close`, `ledger`, `lessons`, the prompt texts above and the four changes in the engine**
 
 - [ ] **Step 4: Run the tests and see them pass**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_asking test_prompts test_engine -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking test_prompts test_engine -v`
 Expected: `OK`.
 
 - [ ] **Step 5: Run the gate and commit**
@@ -741,14 +751,14 @@ In `review/test_board.py`, class `BoardTests`:
 
 - [ ] **Step 2: Run them and see them fail**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_asking.AnswerTests test_asking.RevisionTests test_board.BoardTests -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.AnswerTests test_asking.RevisionTests test_board.BoardTests -v`
 Expected: `AttributeError: module 'council.asking' has no attribute 'answer'`, `AttributeError: 'Engine' object has no attribute 'revise'`, and in the board test no `ValueError` is raised.
 
 - [ ] **Step 3: Write `answer`, `apply`, `reconclude`, `revise`, the board's `revision` and the four small changes in the engine**
 
 - [ ] **Step 4: Run the tests and see them pass**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_asking test_engine test_board -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking test_engine test_board -v`
 Expected: `OK`.
 
 - [ ] **Step 5: Run the gate and commit**
@@ -834,7 +844,7 @@ In `review/test_relay.py`, class `BoardLineTests`:
 
 - [ ] **Step 2: Run them and see them fail**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_board.DeskToolTests test_board.BoardServerTests test_relay.BoardLineTests -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_board.DeskToolTests test_board.BoardServerTests test_relay.BoardLineTests -v`
 Expected: `AttributeError: module 'council.board_mcp' has no attribute 'owner_cards'`.
 
 - [ ] **Step 3: Write the two tools, the two additions and the line**
@@ -849,7 +859,7 @@ In `hermes/SOUL.md` line 3: replace `three to five decisive questions, each with
 
 - [ ] **Step 5: Run the tests and see them pass**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_board test_relay test_setup -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_board test_relay test_setup -v`
 Expected: `OK`.
 
 - [ ] **Step 6: Run the gate and commit**
@@ -911,7 +921,7 @@ class IntentTests(DeskCase):
 
 - [ ] **Step 2: Run it and see it fail**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_asking.IntentTests -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.IntentTests -v`
 Expected: the fake reply is refused by nothing yet, and the test fails with `AttributeError: 'Engine' object has no attribute 'intent_text'`.
 
 - [ ] **Step 3: Add the field, the points, `intent_text()` and the instruction**
@@ -920,7 +930,7 @@ In `prompts.SHARPEN` add one bullet for `intent` that names every field (`object
 
 - [ ] **Step 4: Run the tests and see them pass**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_asking test_prompts test_engine -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking test_prompts test_engine -v`
 Expected: `OK`.
 
 - [ ] **Step 5: Run the gate and commit**
@@ -1018,7 +1028,7 @@ In `FakeModel.reply` add replies for the three schemas: `OPTIONS` returns two op
 
 - [ ] **Step 2: Run them and see them fail**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_asking.OptionTests -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.OptionTests -v`
 Expected: `AttributeError: 'Engine' object has no attribute 'option_checks'`.
 
 - [ ] **Step 3: Write the two methods, `borda`, the three instructions and the hooks**
@@ -1027,7 +1037,7 @@ Expected: `AttributeError: 'Engine' object has no attribute 'option_checks'`.
 
 - [ ] **Step 4: Run the tests and see them pass**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_asking test_prompts test_engine test_board -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking test_prompts test_engine test_board -v`
 Expected: `OK`.
 
 - [ ] **Step 5: Run the gate and commit**
@@ -1103,14 +1113,14 @@ Add to `RunTests.test_a_whole_run_asks_the_gate_once_and_goes_on`:
 
 - [ ] **Step 2: Run them and see them fail**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_asking.RegisterTests test_asking.RunTests -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.RegisterTests test_asking.RunTests -v`
 Expected: `AttributeError: module 'council.asking' has no attribute 'register'`.
 
 - [ ] **Step 3: Write the register, the cover check and the two prompt additions**
 
 - [ ] **Step 4: Run the tests and see them pass**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_asking test_prompts test_engine test_desks -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking test_prompts test_engine test_desks -v`
 Expected: `OK`. The existing calls `committee.decide(eng, room, None, None, None)` make one call, as before.
 
 - [ ] **Step 5: Run the gate and commit**
@@ -1180,7 +1190,7 @@ In `FakeModel.reply` add: `CHALLENGER` returns `dict(answer="a", stance=1, proba
 
 - [ ] **Step 2: Run it and see it fail**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_asking.BlindAnswerTests -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.BlindAnswerTests -v`
 Expected: `AttributeError: 'Engine' object has no attribute 'challenger'`.
 
 - [ ] **Step 3: Write `challenger`, `rival`, the two small additions and `prompts.CHALLENGER`**
@@ -1189,7 +1199,7 @@ Expected: `AttributeError: 'Engine' object has no attribute 'challenger'`.
 
 - [ ] **Step 4: Run the tests and see them pass**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_asking test_prompts test_engine test_desks -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking test_prompts test_engine test_desks -v`
 Expected: `OK`.
 
 - [ ] **Step 5: Run the gate and commit**
@@ -1240,14 +1250,14 @@ In `test_the_meeting_keeps_evidence_apart_and_records_who_changed` (`review/test
 
 - [ ] **Step 2: Run them and see them fail**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_desks test_engine.CaseDepthTests -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_desks test_engine.CaseDepthTests -v`
 Expected: `AttributeError: module 'council.committee' has no attribute 'grounded'`, and `KeyError: 'moved_without_evidence'`.
 
 - [ ] **Step 3: Write `grounded`, store the flag in `meet`, extend `tally`, change the line in `prompts.FINAL`**
 
 - [ ] **Step 4: Run the tests and see them pass**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_desks test_engine test_prompts test_weekly -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_desks test_engine test_prompts test_weekly -v`
 Expected: `OK`. In the meeting test the team is still split and the size is still cut to small: the seat's last figures stay in the vote, and the split is the wider of the two readings.
 
 - [ ] **Step 5: Run the gate and commit**
@@ -1293,7 +1303,7 @@ class ReplayTests(DeskCase):
 
 - [ ] **Step 2: Run it and see it fail**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_asking.ReplayTests -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.ReplayTests -v`
 Expected: `FileNotFoundError` for `tools/eval/desk_replay.py`.
 
 - [ ] **Step 3: Write `tools/eval/desk_replay.py`**
@@ -1302,10 +1312,10 @@ A note's body is stored as JSON text; decode it before reading its lines. A line
 
 - [ ] **Step 4: Run the test, then the replay on the stored board**
 
-Run: `PYTHONPATH=review:. python3 -B -m unittest test_asking.ReplayTests -v`
+Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.ReplayTests -v`
 Expected: `OK`.
 
-Run: `python3 -B tools/eval/desk_replay.py`
+Run: `python3.12 -B tools/eval/desk_replay.py`
 Expected: one line for each of the stored runs, and a last line in which the largest `shown` is 5 or less. The largest `written` is 60 (the run that the spec measured).
 
 - [ ] **Step 5: Write the documents**
