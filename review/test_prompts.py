@@ -44,8 +44,6 @@ def calls():
 
 
 class PromptTests(unittest.TestCase):
-    OPTIONAL = {"LENS_VERDICT": {"probability", "key_figure", "gap", "why", "decision_impact", "would_close", "searches"}}
-
     def test_every_model_call_takes_its_instruction_from_the_prompts_file_and_fills_it_completely(self):
         found = list(calls())
         self.assertGreaterEqual(len(found), 27)
@@ -56,7 +54,7 @@ class PromptTests(unittest.TestCase):
     def test_every_field_of_a_reply_is_explained_in_its_instruction(self):
         for place, used, _, schema in calls():
             missing = {key for key in keys(schema) if not re.search(rf"\b{re.escape(key)}\b", TEXTS[used[0]])}
-            self.assertEqual(missing - self.OPTIONAL.get(used[0], set()), set(), f"{place} {used[0]}")
+            self.assertEqual(missing, set(), f"{place} {used[0]}")
 
     def test_the_instructions_keep_a_normal_voice_and_ask_nobody_for_their_reasoning(self):
         for name, text in TEXTS.items():

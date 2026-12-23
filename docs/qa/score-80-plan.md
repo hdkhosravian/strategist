@@ -331,3 +331,43 @@ What changed:
 Cost: a standard run can now hold a third more needs, so it needs more time; a 60-minute limit will often cut the second wave short, and 90 minutes is the fitting limit. The depth operators add 8 calls of the strong model per round.
 
 Not checked: tests written and not run; no live run. Whether the second wave finds layers that matter can only be seen in a run.
+
+### Eighth round (2026-12-23): the plan checked against the code, without running tests
+
+The owner asked to make sure that everything in this plan, and every fault named along the way, is done. Tests and live runs were still not allowed, so the check used what remains: a checklist of every plan item against the code and its call sites, two static analysers, direct calls of the functions that need neither board nor model, and two independent read-only reviews (one of the engine against the board's rules, one of the unrun tests against the code).
+
+The checklist found all 52 items of rounds two to seven in the code and called from the run. The reading found faults that the unrun tests had hidden. All are fixed:
+
+| Fault | How it was found | Fix |
+|---|---|---|
+| The browser route for a page that refused the program never ran: the refusal was logged first, which opens the board's circuit for the host, and the board then refused the browser the same page | reading `web_mcp.tracked` against `board._route_refusals` | The second try (once more after a timeout, or the browser after HTTP 403 or 406) happens inside one attempt, and the board sees the final outcome. A host that did not answer twice gets one try for its later pages |
+| The six depth operators had become part of the board's stop rule, so a chair who works a run by hand could not finish | reading `board._saturation` | `board.DEPTH_OPERATORS`: allowed on a need or a pass, not asked for by the stop rule |
+| The owner's own lens never got a pass, so a run with an owner file could not stop as saturated | reading `board._status` | The pass is written by code and says that nothing in this lens is researched on the web |
+| A full map skipped the second wave and left the run "not saturated"; a wave after the deadline added needs that nobody could research | reading `_run` against the stop rule | A closing pass when the map is full; no wave after the deadline; what a wave adds gets a full round |
+| The vote count crashed when a seat's final answer carried a stop, also the word "none", and the whole meeting was lost without a trace in the answer | a direct call of `committee.tally` | Fixed, with a test |
+| With little room the standard topics of a field pushed out the checks of the case team: geopolitics has 16 required topics for 15 places | review of the unrun tests | The team's checks sort first, then the standard topics, then free proposals; what is cut comes back first in the second wave |
+| Only 20 unused leads were visible to the engine: the second wave saw 20, and leftover leads blocked the stop | review of the engine | The engine reads every unused lead |
+| A lens with a dropped need could not be closed, and an empty lens could be neither closed nor dropped | review of the engine | The board counts a dropped need as finished, and an empty lens may be dropped |
+| The clean-up at the end of a run could add needs and undo the saturation | review of the engine | At the end, lenses get their pass from code and no new need |
+| A data file that cannot be parsed, an unreadable owner file, a used-up extension on resume or a bad hypothesis list ended the run | review of the engine | Each is now a noted error of its step |
+| Owner files read before a stop were numbered again from one on resume, so a new file could be skipped | review of the engine | Read files are remembered across a resume, and a file is numbered by what is on the board |
+| Budgets were set for 30 needs | the logs of the four runs: 370 to 397 model calls and 316 to 331 page attempts for 29 needs | Model calls 900 for a standard run (estimate about 640) and 2200 for a deep one; page attempts 1700 for a deep run; the time limit defaults to the tier's: 20, 90 or 240 minutes |
+| A quick run asked eight depth operators for one free place | reading `deepen` | Two operators in a quick run |
+| Parts of the writer's brief and the heading of the trade odds were still written in the engine, and the lens verdict left seven reply fields unexplained | the checklist and the prompt check | Moved to `council/prompts.py`; the fields are named |
+
+One open point of round two is also closed: what each actor has reason to conceal, and the traces it would leave, now reaches the second wave, so the actor desks feed more than one need.
+
+What was checked on the final state, and how:
+
+- `pyflakes` and `pylint` (errors only) report nothing for the changed modules; every module imports.
+- The prompt check: 31 model calls take their instruction from `council/prompts.py`, fill every name in it, and every reply field is named in its instruction.
+- Direct calls: the page reader in eight cases (timeout then answer, timeout twice, refusal read by the browser, a wall in the browser, no browser, rate limit, login, private address); the vote count, the size limit, the assignment of findings and the link check of the meeting; the reply validator on the new reply shapes with missing and null fields; the calculator; the four market calculations on seeded synthetic prices (0 of 14 indicator states on random prices called beyond chance; a planted driver of -1.5 recovered as -1.494; a planted shock found in 8 of 8 windows; similar days on random prices say nothing).
+- The second reviewer followed the unrun tests through the code and expects the rest to pass; two tests that depend on seeded random numbers were settled by the direct calculation above.
+
+What is still not done, and cannot be without the owner:
+
+- **58 new unit tests have never been run** (26 in `test_engine.py`, 24 in `test_desks.py`, 4 in `test_prompts.py`, 4 in `test_web_mcp.py`), nor the older tests since commit `4ded9da`. They use a fake model and a temporary board, so they cost no model calls. A reading finds faults of the kind above; it does not prove their absence.
+- **No live run has used any code since round two.** Steps 11 and 12 of the order of work (a weak-model run, and scoring all six benchmarks) are open; the kidney and lease answers are not scored; bakery and the held-out architecture case have not run. Whether the answers are better is unknown.
+- Hosts that cannot be reached from this network (wikipedia.org and archive.org among them) stay unreachable in the browser too.
+- Limits that stand: no data desk for legal texts (a legal question in Iran gets the currency and inflation figures and the open-data pulls); COMEX futures volume is not read; the actor desks still cost eight calls; a lens opened by the second wave is not expanded from the inside; US force posture has no measured source.
+

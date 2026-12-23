@@ -89,7 +89,7 @@ def unsupported(evidence, material):
 
 def tally(papers, finals):
     """What the vote looks like, counted by code."""
-    last = {seat: dict(paper, **{k: v for k, v in finals[seat].items() if v is not None}, stop=finals[seat].get("stop")) if seat in finals else paper
+    last = {seat: dict(paper, **{k: v for k, v in finals[seat].items() if v is not None and k != "stop"}, stop=finals[seat].get("stop")) if seat in finals else paper
             for seat, paper in papers.items()}
     odds = {seat: p["probability"] for seat, p in last.items() if isinstance(p.get("probability"), (int, float)) and 0 <= p["probability"] <= 1}
     stances = {seat: max(-2, min(2, p["stance"])) for seat, p in last.items()}

@@ -382,6 +382,8 @@ def render_html(url):
 
 _archive_down = [0.0]          # until when the archive is not asked again: from some networks it cannot be reached at all
 BROWSER_HELPS = re.compile(r"HTTP (403|406)\b|Too many redirects")     # refusals that a normal browser load often does not get
+SLOW = re.compile(r"timed out|handshake|reset by peer", re.I)          # failures of the line, worth one more try
+_no_retry = set()              # hosts that did not answer twice in a row in this process
 
 
 def wayback_url(url):
@@ -404,10 +406,11 @@ def wayback_url(url):
 
 def tracked(tool, name):
     """Wrap a fetch tool. With run_id, need_id and level the board is asked first and every outcome is logged.
-    A page that timed out is asked for once more. A blocked page is read from its archived copy. A script-only page, and
-    one that refused the program outright (HTTP 403 or 406, a redirect loop), is loaded once in the system browser as any
-    reader would load it: headless, empty profile, no disguise. Each is its own logged route. A captcha, bot or login wall
-    in the browser counts as a block and the ladder moves on to another source; nothing here tries to get past one."""
+    One route may take two tries before its outcome is logged: a page that timed out is asked for once more, and a page
+    that refused the program outright (HTTP 403 or 406, a redirect loop) is loaded once in the system browser as any
+    reader would load it: headless, empty profile, no disguise. After that, a blocked page is read from its archived copy
+    and a script-only page is loaded in the system browser, each as its own logged route. A captcha, bot or login wall in
+    the browser counts as a block and the ladder moves on to another source; nothing here tries to get past one."""
     def call(plain, rendered=False):
         token = _RENDER.set(rendered)
         try:
@@ -421,6 +424,31 @@ def tracked(tool, name):
         from . import board
         url = request.get("url")
 
+        def once(target, rendered):
+            """(result, how it was reached after a first failure or None, that first failure in words or None).
+            The second try stays inside the one attempt that the board sees: a refusal logged first would open the
+            circuit for the host, and the board would then refuse the browser the same page."""
+            try:
+                return call(dict(plain, url=target), rendered), None, None
+            except FetchFailure as exc:
+                first = exc
+            host, why = _host(target), str(first)
+            if rendered or first.private:
+                raise first
+            if first.outcome == "transient" and SLOW.search(why) and host not in _no_retry:
+                try:
+                    return call(dict(plain, url=target)), "second try", why
+                except FetchFailure:
+                    _no_retry.add(host)             # this host did not answer twice in a row: its later pages get one try
+            elif BROWSER_HELPS.search(why) and name in RENDERABLE and chrome():
+                try:
+                    result = call(dict(plain, url=target), True)
+                    if classify(result.get("_text", ""), request.get("expect"))[0] == "success":
+                        return result, "system browser (headless, empty profile)", why
+                except (FetchFailure, ValueError):
+                    pass                            # a wall or an empty page in the browser too: the refusal stands
+            raise first
+
         def attempt(target, signature, rendered=False):
             ask = dict(run_id=request["run_id"], need_id=request["need_id"], level=request["level"], url=target,
                        signature=signature) if board_args else None
@@ -430,7 +458,7 @@ def tracked(tool, name):
                     return None, dict(fetched=False, refused=check["refused"], next_level=check["next_level"],
                                       need_budget=check["need_budget"], need_used=check["need_used"])
             try:
-                result = call(dict(plain, url=target), rendered)
+                result, how, first = once(target, rendered)
             except FetchFailure as exc:
                 logged = board.handle("attempt", dict(ask, outcome=exc.outcome, note=str(exc))) if ask else {}
                 return ("private" if exc.private else exc.outcome), dict(fetched=False, error=str(exc), outcome=exc.outcome,
@@ -438,12 +466,14 @@ def tracked(tool, name):
                                          need_budget=logged.get("need_budget"), need_used=logged.get("need_used"))
             outcome, why = classify(result.get("_text", ""), request.get("expect")) if name != "fetch_series" else (
                 ("success", None) if result.get("rows") else ("silent", "no rows"))
-            logged = board.handle("attempt", dict(ask, outcome=outcome, note=why,
+            logged = board.handle("attempt", dict(ask, outcome=outcome, note=why or how,
                                                   expected_match=outcome == "success")) if ask else {}
             result.pop("_text", None)
             result.update(outcome=outcome, outcome_reason=why, advice=logged.get("advice", []),
                           next_level=logged.get("next_level"), need_budget=logged.get("need_budget"),
                           need_used=logged.get("need_used"))
+            if how:
+                result.update(route_used=how, first_attempt=first)
             return outcome, result
 
         if not isinstance(url, str):
@@ -451,13 +481,6 @@ def tracked(tool, name):
         outcome, result = attempt(url, _host(url) or url)
         if outcome is None:
             return result
-        if outcome == "transient":                  # a slow handshake or a busy server often answers the second time
-            again, second = attempt(url, _host(url) or url)
-            if again in ("success", "partial"):
-                second.update(route_used="second try", first_attempt=result.get("error"))
-                return second
-            if again is not None:
-                outcome, result = again, second
         if outcome == "blocked" and name in ARCHIVABLE:
             archived = wayback_url(url)
             if archived:
@@ -466,11 +489,10 @@ def tracked(tool, name):
                     second.update(route_used="archived copy", original_url=url, first_attempt=result.get("error") or
                                   result.get("outcome_reason"))
                     return second
-        refused = outcome in ("blocked", "transient") and BROWSER_HELPS.search(result.get("error") or "")
-        if (outcome == "silent" or refused) and name in RENDERABLE and chrome():
+        if outcome == "silent" and name in RENDERABLE and chrome():
             again, second = attempt(url, "render:" + (_host(url) or url), rendered=True)
             if again in ("success", "partial"):
-                second.update(route_used="system browser (headless, empty profile)", first_attempt=result.get("outcome_reason") or result.get("error"))
+                second.update(route_used="system browser (headless, empty profile)", first_attempt=result.get("outcome_reason"))
                 return second
         return result
     return run

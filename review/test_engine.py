@@ -226,8 +226,20 @@ class MapTests(EngineCase):
         # Twelve of a standard map's forty needs are kept for what the findings call for.
         self.assertEqual({k: int(board.TIERS["standard"]["needs"] * v) for k, v in engine.SHARE["standard"].items()},
                          dict(expansion=18, lenses=21, footprints=22, indicators=25, depth=37, last=40))
-        self.assertEqual(set(board.OPERATORS), set(engine.OPERATOR_HELP))
-        self.assertLessEqual(set(engine.AUDIT), set(board.OPERATORS))
+        self.assertEqual(set(board.OPERATORS + board.DEPTH_OPERATORS), set(engine.OPERATOR_HELP))
+        self.assertEqual(set(engine.AUDIT), {"surprise", "negative_space", *board.DEPTH_OPERATORS})
+        self.assertEqual(len(board.OPERATORS), 12)                 # what a chair who works a run by hand has to cover
+        # Budgets for the larger map: page attempts ran at about 11 a need, model calls at about 16 with the new steps.
+        self.assertGreaterEqual(board.TIERS["standard"]["run_attempts"], 15 * board.TIERS["standard"]["needs"])
+        self.assertGreaterEqual(board.TIERS["deep"]["run_attempts"], 15 * board.TIERS["deep"]["needs"])
+        self.assertGreaterEqual(engine.CALL_BUDGET["standard"], 20 * board.TIERS["standard"]["needs"])
+        self.assertGreaterEqual(engine.CALL_BUDGET["deep"], 20 * board.TIERS["deep"]["needs"])
+
+    def test_a_run_without_a_time_limit_takes_the_one_of_its_tier(self):
+        eng = engine.Engine(model=FakeModel(), state_dir=Path(self.tmp.name) / "runs")
+        with mock.patch.object(eng, "open", side_effect=engine.EngineError("stop here")) as opened, self.assertRaises(engine.EngineError):
+            eng.run("Will there be a war?", tier="standard")
+        self.assertEqual((opened.call_args.args[2], board.TIERS["standard"]["minutes"]), (90, 90))
 
     def test_proposals_without_room_come_back_and_a_question_for_the_owner_goes_to_the_owner(self):
         eng = self.engine()
@@ -244,6 +256,11 @@ class MapTests(EngineCase):
         with mock.patch.object(eng.model, "ask", return_value=reply):                      # the same question is not asked twice
             eng.select([("actors", self.need("three"))], 5, "mid")
         self.assertEqual(len(eng.frame["owner_facts"]), 1)
+        # Required topics that found no room are not lost: they come back first in the second wave.
+        with mock.patch.object(eng.model, "ask", return_value=dict(needs=[])):
+            kept = eng.select([("actors", self.need("four"))], 2, "strong", core)
+        self.assertEqual((len(kept), len(eng.backlog)), (2, len(core) - 2 + 1))
+        self.assertEqual(eng.backlog[-1][1]["title"], "four")
 
     def test_every_field_has_topics_with_known_operators(self):
         fields = json.loads(web_mcp.SOURCES_FILE.read_text(encoding="utf-8"))["fields"]
@@ -801,6 +818,8 @@ class CaseDepthTests(EngineCase):
         eng.work_need(self.need())                                                     # one answered need, whose verdict leaves a lead
         eng.backlog = [("strategy", dict(lens="Actors", title="Who gains from the delay", question="Who gains?", serves="s", changes_if="c",
                                          decisive=False, value=0.7, uncertainty=0.7))]
+        board.handle("analysis", dict(run_id=eng.run_id, kind="actor_desk", title="The landlord", body=dict(
+            would_hide="a buyer who wants the shop empty", traces_of_hidden=["a notice to the other tenants"])))
         fake = eng.model.ask
 
         def ask(tier, task, schema, context=""):
@@ -814,7 +833,8 @@ class CaseDepthTests(EngineCase):
         waves = [c for c in asked.call_args_list if c.args[2] is engine.NEEDS]
         self.assertEqual(sorted(c.args[1].split("'")[1] for c in waves), sorted(engine.AUDIT))      # asked side by side, in any order
         self.assertEqual({c.args[0] for c in waves}, {"strong"})
-        for part in ("FINDINGS SO FAR", "Positioning is long but stable.", "QUESTIONS THAT THE EVIDENCE RAISED", "follow-up lead", "Decision makers: accidents"):
+        for part in ("FINDINGS SO FAR", "Positioning is long but stable.", "QUESTIONS THAT THE EVIDENCE RAISED", "follow-up lead", "Decision makers: accidents",
+                     "The landlord: a buyer who wants the shop empty Traces: a notice to the other tenants"):
             self.assertIn(part, waves[0].args[3])
         self.assertEqual(added, 2)                                                     # the profession's check and the proposal that had found no room
         db = board.connect(str(self.db))
@@ -827,6 +847,59 @@ class CaseDepthTests(EngineCase):
         with mock.patch.object(eng, "_room", return_value=0), mock.patch.object(eng.model, "ask") as quiet:
             self.assertEqual(eng.deepen(), 0)                                          # a full map asks nobody again
         quiet.assert_not_called()
+        db = board.connect(str(self.db))
+        last = db.execute("SELECT operator, added, considered FROM passes WHERE run=? AND kind='expansion' ORDER BY id DESC LIMIT 1", (eng.run_id,)).fetchone()
+        db.close()
+        self.assertEqual((last["operator"], last["added"]), ("negative_space", 0))     # the wave is closed, so the board can see saturation
+        self.assertIn("The map is full", last["considered"])
+        eng.tier = "quick"                                                             # a quick map asks two operators, not eight
+        with mock.patch.object(eng, "_room", return_value=1), mock.patch.object(eng.model, "ask", wraps=eng.model.ask) as few:
+            eng.deepen()
+        self.assertEqual(sorted(c.args[1].split("'")[1] for c in few.call_args_list if c.args[2] is engine.NEEDS), ["negative_space", "surprise"])
+
+    def test_every_lead_is_weighed_also_past_the_twenty_that_the_status_shows(self):
+        eng = self.start()
+        need = self.need()
+        db = board.connect(str(self.db))
+        db.executemany("INSERT INTO leads(run,need,text,value) VALUES(?,?,?,?)",
+                       [(eng.run_id, need["id"], f"open question number {i} about item {i}", 0.3) for i in range(25)])
+        db.commit()
+        db.close()
+        self.assertEqual((len(board.handle("status", dict(run_id=eng.run_id))["unused_leads"]), len(eng.unused_leads())), (20, 25))
+        eng.deepen()
+        self.assertEqual(eng.unused_leads(), [])                                       # none left to block the stop
+
+    def test_a_late_lens_gets_its_pass_and_lenses_close_with_dropped_or_no_needs(self):
+        eng = self.start()
+        titles = eng._titles()
+        late = eng._add_need(dict(lens="Late group", title="late need", question="What came up late?", serves="s", changes_if="c",
+                                  decisive=False, value=0.5, uncertainty=0.5), "disagreement", titles)
+        empty = eng._lens("Empty group")
+        self.assertEqual(eng._lens("empty GROUP"), empty)                              # the same name is the same lens
+        self.assertEqual(eng._lens("AI"), eng._lens("AI"))                             # also a name without a word of three letters
+        with mock.patch.object(eng.model, "ask") as quiet:
+            eng.expand_lenses(closing=True)
+        quiet.assert_not_called()                                                      # at the end of a run no new need is asked for
+        self.assertEqual(board.handle("status", dict(run_id=eng.run_id))["unexpanded_decisive_lenses"], [])
+        board.handle("drop", dict(run_id=eng.run_id, need_id=late, reason="out of scope"))
+        eng.close_lenses()
+        db = board.connect(str(self.db))
+        status = {r["title"]: r["status"] for r in db.execute("SELECT title, status FROM needs WHERE run=? AND kind='lens'", (eng.run_id,))}
+        db.close()
+        self.assertEqual((status["Late group (lens)"], status["Empty group (lens)"]), ("answered", "dropped"))
+
+    def test_owner_files_are_numbered_by_what_is_on_the_board_and_remembered_for_a_resume(self):
+        eng = self.start()
+        (eng.inbox() / "private-lease.txt").write_text(PAGE, encoding="utf-8")
+        eng.read_inbox()
+        (eng.inbox() / "a-bill.txt").write_text(PAGE, encoding="utf-8")                # sorts before the first file
+        eng.read_inbox()
+        self.assertLessEqual({"owner material 1", "owner material 2"}, eng._titles())
+        eng.save_state()
+        memory = json.loads((Path(eng.state_dir) / f"memory-{eng.run_id}.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(memory["inbox_seen"]), ["a-bill.txt", "private-lease.txt"])
+        with mock.patch.object(eng, "read_inbox", side_effect=OSError("unreadable file")):
+            self.assertIsNone(eng._safe(eng.read_inbox))                               # as _run calls it: the run goes on
 
     def test_the_case_is_computed_and_shows_where_the_answer_changes(self):
         eng = self.start()
@@ -893,6 +966,9 @@ class CaseDepthTests(EngineCase):
         contexts = [c.args[3] for c in ask.call_args_list if c.args[2] is engine.NEEDS]
         self.assertTrue(contexts)
         self.assertFalse(any(answer[:40] in context or "Owner material" in context.split("FINDINGS OF THIS LENS")[1] for context in contexts))
+        # The board asks every lens for a pass before a run may stop: the owner's lens has one, written by code.
+        self.assertEqual([lens for lens in board.handle("status", dict(run_id=eng.run_id))["unexpanded_decisive_lenses"]
+                          if lens["title"].startswith("Owner material")], [])
 
     def test_the_event_study_does_not_read_a_file_of_the_owner(self):
         eng = self.start(field="geopolitics")

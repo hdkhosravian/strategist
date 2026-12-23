@@ -7,7 +7,7 @@ asked only for bounded steps (sharpen, expand one operator, plan routes, extract
 write a verdict, cross-examine, an actor desk, a backcast, integration, red team, final prose). Each step has a
 schema; an invalid reply is retried, then escalated to a stronger tier.
 
-Run:  python3 -B -m council.engine "question" --tier deep --minutes 70
+Run:  python3 -B -m council.engine "question" --tier standard --minutes 90
 Or start it from the chat through the board server's engine_start and engine_wait tools.
 """
 import argparse
@@ -41,7 +41,9 @@ TIERS = {"cheap": os.environ.get("COUNCIL_TIER_CHEAP", "claude-code-haiku"),
 ESCALATE = {"cheap": "mid", "mid": "strong", "strong": None}
 SHIM = os.environ.get("COUNCIL_SHIM_URL", "http://127.0.0.1:8787/v1/chat/completions")
 WORKERS = int(os.environ.get("COUNCIL_ENGINE_WORKERS", "10"))
-CALL_BUDGET = {"quick": 180, "standard": 700, "deep": 1500}   # model calls per run; wrap-up starts at 85 %
+# Model calls per run; wrap-up starts at 85 %. The standard runs of 22 December used 370 to 397 calls for 29 needs; a map of 40
+# needs with the checks, the calculations, the second wave and the meeting comes to about 640.
+CALL_BUDGET = {"quick": 180, "standard": 900, "deep": 2200}
 MAX_LENSES = {"quick": 4, "standard": 9, "deep": 12}     # two more than the first map uses, for groups that only the findings open
 MIN_NEEDS = {"quick": 1, "standard": 2, "deep": 3}
 GOOD_DOCS = {True: 7, False: 4}       # documents to gather per need: decisive or not
@@ -53,7 +55,7 @@ SHARE = {"quick": dict(expansion=0.6, lenses=0.7, footprints=0.75, indicators=0.
          "standard": dict(expansion=0.45, lenses=0.525, footprints=0.55, indicators=0.625, depth=0.925, last=1.0),
          "deep": dict(expansion=0.45, lenses=0.525, footprints=0.55, indicators=0.625, depth=0.925, last=1.0)}
 # Operators that read what was found. They run after each round, never on the bare question.
-AUDIT = ("surprise", "negative_space", "assumptions", "second_order", "other_professions", "interfaces", "hidden_variable", "analogy")
+AUDIT = ("surprise", "negative_space") + board.DEPTH_OPERATORS
 DECISIVE_MAX = {"quick": 3, "standard": 8, "deep": 12}   # each is judged by two models on different sources
 FRESH_DAYS = 45                       # a need about the present state wants a source at most this old
 CORE = json.loads(Path(__file__).with_name("core_topics.json").read_text(encoding="utf-8"))
@@ -433,7 +435,8 @@ class Engine:
                 self._write(f"{self.job_id or self.run_id}.engine.json", self.progress)
             if self.run_id:                      # what only this process knows, for a later resume
                 self._write(f"memory-{self.run_id}.json", dict(
-                    scores=self.scores, used_urls={k: sorted(v) for k, v in self.used_urls.items()}, prices=self.prices, backlog=self.backlog))
+                    scores=self.scores, used_urls={k: sorted(v) for k, v in self.used_urls.items()}, prices=self.prices, backlog=self.backlog,
+                    inbox_seen=self.progress.get("inbox_seen", [])))
 
     def _write(self, name, value):
         target = self.state_dir / name
@@ -499,12 +502,20 @@ class Engine:
         chosen = self.select(proposals, self._room("expansion"), "strong", self.core_topics(), self._safe(self.specialist_checks) or [])
         return self._grow(chosen, results, titles, "expansion")
 
+    def unused_leads(self):
+        """Every lead that no step has used yet, best first. The board's status shows twenty of them."""
+        db = board.connect(self.path)
+        try:
+            return [dict(r) for r in db.execute("SELECT id, text, value FROM leads WHERE run=? AND used=0 ORDER BY value DESC, id", (self.run_id,))]
+        finally:
+            db.close()
+
     def deepen(self):
         """The second wave of the map, drawn from what was found. The depth operators read the answers, the questions that
         the evidence raised and what the team's seats tend to overlook. One selection then turns their proposals, those
         questions and the proposals that found no room in the first map into the next needs, so that one gap named by ten
         analysts becomes one need. Returns the number of needs added."""
-        leads = sorted(self.b("status", run_id=self.run_id)["unused_leads"], key=lambda lead: -lead["value"])
+        leads = self.unused_leads()
         used = lambda: [self._safe(lambda item: self.b("use_lead", run_id=self.run_id, lead_id=item["id"], outcome=(
             "weighed with every other open question in the second wave of the map")), lead) for lead in leads]
         db = board.connect(self.path)
@@ -512,21 +523,31 @@ class Engine:
             passed = {r[0] for r in db.execute("SELECT DISTINCT operator FROM passes WHERE run=? AND scope='root' AND kind='expansion'", (self.run_id,))}
         finally:
             db.close()
-        if not self._room("depth") and set(AUDIT) <= passed:     # the map is full and every operator has read the findings once
+        operators = AUDIT[:2] if self.tier == "quick" else AUDIT     # a quick map has room for one more need
+        if not self._room("depth") and set(operators) <= passed:
+            # The map is full and every operator has read the findings once. The board reads the last expansion pass as the
+            # sign of saturation, so the wave is closed with a pass that adds nothing and says why.
             used()
+            self._safe(lambda: self.b("pass", run_id=self.run_id, kind="expansion", scope="root", operator="negative_space", added_need_ids=[], considered=[
+                f"The map is full at {self._count()} needs: no further need can be added in this run",
+                "Every depth operator has read the findings in an earlier wave of this run",
+                "Questions that the evidence raised after that wave could not be added and are listed as used"]))
             return 0
         team = self.bodies("team").get("Team")
         seats = (team.get("seats") if isinstance(team, dict) else team) or []
+        desks = self.bodies("actor_desk")           # written from the public board, so they may be shown here
         titles = self._titles()
         # Its needs become web queries, so it reads the board without the owner's own files.
         findings = (f"Question: {self.question}\nResolution: {self.frame['resolution']}\nField: {self.frame['field']}\n"
                     f"Lenses on the board (reuse one of these names when a need fits): {self._lens_names()}\n"
                     "WHAT THE SEATS OF THE TEAM TEND TO OVERLOOK:\n" + "\n".join(f"- {s['seat']}: {s['misses']}" for s in seats)
+                    + "\nWHAT EACH ACTOR HAS REASON TO CONCEAL, AND THE TRACES IT WOULD LEAVE:\n" + "\n".join(
+                        f"- {actor}: {str(desk.get('would_hide'))[:300]} Traces: {'; '.join(desk.get('traces_of_hidden') or [])[:400]}" for actor, desk in desks.items())
                     + "\nQUESTIONS THAT THE EVIDENCE RAISED:\n" + "\n".join(f"- {lead['text'][:300]}" for lead in leads[:40])
                     + f"\nFINDINGS SO FAR:\n{self.digest(60000, public=True)}")
         tier = "mid" if self.tier == "quick" else "strong"
         results = self._parallel(lambda operator: (operator, self.model.ask(
-            tier, prompts.DEEPEN.format(operator=operator, help=OPERATOR_HELP[operator]), NEEDS, findings)), AUDIT)
+            tier, prompts.DEEPEN.format(operator=operator, help=OPERATOR_HELP[operator]), NEEDS, findings)), operators)
         proposals = [(operator, need) for operator, reply in filter(None, results) for need in reply["needs"]]
         proposals += [("surprise", dict(lens="Leads", title=lead["text"][:150], question=lead["text"], serves=self.frame["resolution"],
                                         changes_if="it contradicts the current verdict", decisive=lead["value"] >= 0.8, value=lead["value"],
@@ -682,12 +703,16 @@ class Engine:
                 continue
             carried.update(sources)
             lens = next((items[key][1]["lens"] for key in sources if key[0] == "C"), need["lens"])   # fixed names: same map every run
-            chosen.append((any(items[key][2] for key in sources), list(dict.fromkeys(items[key][0] for key in sources)), dict(need, lens=lens)))
-        chosen += [(True, [operator], _topic(need)) for key, (operator, need, required) in items.items() if required and key not in carried]
-        chosen.sort(key=lambda c: (not c[0], not c[2]["decisive"], -float(c[2]["value"]) * float(c[2]["uncertainty"])))
-        if core:                                 # proposals of the first map that found no room are offered again once there are findings
+            rank = 0 if any(key[0] == "M" for key in sources) else 1 if any(items[key][2] for key in sources) else 2
+            chosen.append((rank, list(dict.fromkeys(items[key][0] for key in sources)), dict(need, lens=lens)))
+        chosen += [(0 if key[0] == "M" else 1, [operator], _topic(need)) for key, (operator, need, required) in items.items() if required and key not in carried]
+        # When the room is short, the checks that the case team ordered come before the standard topics of the field, and
+        # those before free proposals: a map of standard topics alone gives a general answer.
+        chosen.sort(key=lambda c: (c[0], not c[2]["decisive"], -float(c[2]["value"]) * float(c[2]["uncertainty"])))
+        if core:                                 # what found no room in the first map is offered again once there are findings
+            cut = [(operators[0], need) for _, operators, need in chosen[room:]]      # required topics and checks first
             left = [(operator, need) for key, (operator, need, _) in items.items() if key[0] == "P" and key not in carried]
-            self.backlog = sorted(left, key=lambda item: -float(item[1]["value"]) * float(item[1]["uncertainty"]))[:40]
+            self.backlog = (cut + sorted(left, key=lambda item: -float(item[1]["value"]) * float(item[1]["uncertainty"])))[:40]
         return [(operators, need) for _, operators, need in chosen[:room]]
 
     def ask_owner(self, facts):
@@ -730,6 +755,8 @@ class Engine:
         lenses = [lens for lens in lenses if lens["title"].startswith(OWNER) == private]
         best, score = None, 0.0
         for lens in lenses:
+            if lens["title"].replace(" (lens)", "").casefold() == clean.casefold():
+                return lens["id"]
             overlap = _overlap(clean, lens["title"].replace(" (lens)", ""))
             if overlap > score:
                 best, score = lens["id"], overlap
@@ -754,7 +781,7 @@ class Engine:
         try:
             parent = self._lens(need["lens"])
             created = self.b("add_need", run_id=self.run_id, parent=parent, kind="need", title=title,
-                             question=need["question"], serves=need["serves"], changes_if=need["changes_if"],
+                             question=need["question"][:3900], serves=need["serves"][:3900], changes_if=need["changes_if"][:3900],
                              decisive=decisive, value=min(max(float(need["value"]), 0), 1),
                              uncertainty=min(max(float(need["uncertainty"]), 0), 1), operator=operator)
         except ValueError as exc:
@@ -763,8 +790,10 @@ class Engine:
         titles.add(title.casefold())
         return created["need_id"]
 
-    def expand_lenses(self):
-        """Run the practitioner operator inside each lens, recorded at the lens's own scope (depth below the root)."""
+    def expand_lenses(self, closing=False):
+        """Run the practitioner operator inside each lens, recorded at the lens's own scope (depth below the root).
+        `closing`: the run is ending. A lens that a late step opened (the second wave, the red team, a dispute) gets its
+        pass from code and no new need."""
         db = board.connect(self.path)
         try:
             lenses = db.execute("SELECT id, title FROM needs WHERE run=? AND kind='lens'", (self.run_id,)).fetchall()
@@ -782,8 +811,25 @@ class Engine:
                 f"Resolution: {self.frame['resolution']}\nNeeds already on the board: {sorted(titles)[:80]}\n"
                 f"FINDINGS OF THIS LENS SO FAR:\n{found[lens['id']] or '(none yet)'}")
 
-        # The owner's own files stay out: what this step proposes is researched on the web.
-        replies = self._parallel(one, [lens for lens in lenses if lens["id"] not in done and not lens["title"].startswith(OWNER)])
+        # The owner's own files stay out: what this step proposes is researched on the web. The board asks every lens for
+        # a pass before a run may stop, so their lens gets one that says so.
+        for lens in lenses:
+            if lens["title"].startswith(OWNER) and lens["id"] not in done:
+                self._safe(lambda item: self.b("pass", run_id=self.run_id, kind="expansion", scope=item["id"], operator="practitioner_method",
+                                               added_need_ids=[], considered=[
+                                                   "The owner's own files are read by code and judged from their own rows",
+                                                   "Nothing in this lens is researched on the web, so no further need is proposed here",
+                                                   "What the files leave open is asked of the owner in the answer"]), lens)
+        late = [lens for lens in lenses if lens["id"] not in done and not lens["title"].startswith(OWNER)]
+        if closing:
+            for lens in late:
+                self._safe(lambda item: self.b("pass", run_id=self.run_id, kind="expansion", scope=item["id"], operator="practitioner_method",
+                                               added_need_ids=[], considered=[
+                                                   "This lens had no pass of its own when the run closed: a later step opened it",
+                                                   "Its needs were set by the step that opened it and were researched or closed as gaps",
+                                                   "The run is closing: a further need in this lens could no longer be researched"]), lens)
+            return
+        replies = self._parallel(one, late)
         proposals = [("practitioner_method", dict(need, lens=name)) for _, name, reply in replies for need in (reply or {}).get("needs", [])]
         added = {}
         for _, need in self.select(proposals, self._room("lenses"), "mid"):
@@ -903,7 +949,7 @@ class Engine:
         for doc in docs:
             rows += self.extract(need, doc, owner)
         for item in plan.get("series") or []:
-            rows += self.compute_series(need, item, owner)
+            rows += self._safe(self.compute_series, need, item, owner) or []     # a file that cannot be parsed costs its series, not the need
         return self.conclude(need, owner, rows + (self._safe(self.calculate, need, owner, rows) or []), plan)
 
     def saved_rows(self, need, owner):
@@ -1620,33 +1666,15 @@ class Engine:
         language = "Persian" if self.language == "fa" else "English"
         state = self.b("status", run_id=self.run_id)
         topics = "; ".join(topic["title"] for topic, _ in self.core_topics())
-        number = "" if not forecast else (
-            f" The probability of the key event is exactly {forecast['probability']:.0%}. The {forecast['estimates']} separate estimates "
-            f"ran from {forecast['spread'][0]:.0%} to {forecast['spread'][1]:.0%}; say that this is what the range means.")
+        number = "" if not forecast else prompts.ANSWER_NUMBER.format(
+            probability=forecast["probability"], estimates=forecast["estimates"], low=forecast["spread"][0], high=forecast["spread"][1])
         market = (forecast or {}).get("market")
         if market and abs(market["implied"] - market["own"]) >= 0.1:
-            number += (f" The market gives {market['implied']:.0%} by {market['by']}; the estimates here give {market['own']:.0%} by that date. Say in "
-                       "part 1 that this is a disagreement with the market, why, and that the date itself will show who was right.")
-        stand = "" if not meeting else (
-            " Then two sentences: what the price, the guideline, the other side or most people assume, with its figure (common_view), and where this answer "
-            "departs from it and on which evidence (our_view, edge). When DECISION has no edge, say that the common view stands and that acting on another one gains "
-            "nothing. The size of the step to take now is the one in DECISION, in plain words with its reason; when code limited it, say what limits it.")
-        views = "" if not meeting else (
-            " Then a table of the SEPARATE VIEWS: angle, its figure or direction, its best dated evidence with its link, what would prove it wrong and by when. "
-            "Below it, the strongest view that lost, argued fairly, and why it lost; and any objection that changed a figure. When the separate views and the headline "
-            "probability are 15 points or more apart, say so and explain it.")
+            number += prompts.ANSWER_MARKET.format(implied=market["implied"], by=market["by"], own=market["own"])
         facts = self.frame.get("owner_facts") or []
-        if facts:
-            stand += (" Then name the facts that only the reader has and that would change the answer (OWNER FACTS), each with the value at which "
-                      "it changes the answer where the CASE MODEL gives one, and ask the reader for them.")
-        if case:
-            views += (" Then the CASE MODEL as a calculation of this report: the formula in words, its inputs with their sources, the result with its "
-                      "range, and for the two or three inputs on which it hangs most, the value at which the answer changes. Name assumed inputs as "
-                      "assumptions, with their ranges.")
-        decision = "" if self.frame.get("is_forecast") else (
-            " Then compare the options side by side: at least four, with doing nothing and one the person did not mention, each with "
-            "money, time, main risk and how to turn back, with the arithmetic worked on the person's own figures. Show how each "
-            "holds up in three or four scenarios with probabilities that add up to 100 %. Say which one you would choose and why.")
+        stand = (prompts.ANSWER_STAND if meeting else "") + (prompts.ANSWER_FACTS if facts else "")
+        views = (prompts.ANSWER_VIEWS if meeting else "") + (prompts.ANSWER_CASE if case else "")
+        decision = "" if self.frame.get("is_forecast") else prompts.ANSWER_OPTIONS
         try:
             text = self.model.ask("strong", (
                 prompts.ANSWER.format(language=language, style=prompts.PERSIAN if self.language == "fa" else "", today=_now().date(), question=self.question, resolution=self.frame["resolution"], number=number, stand=stand, views=views, decision=decision, topics=topics)), ANSWER,
@@ -1658,11 +1686,6 @@ class Engine:
             text = (f"{forecast['event']}: {forecast['probability']:.0%}\n\n" if forecast else "") + self.digest(40000)
             return self.check_answer(text, forecast)
         return self.check_answer(self.edit_answer(text, self._safe(self.trade_odds, text) or "", case + meeting), forecast)
-
-    ODDS = ("COMPUTED TRADE ODDS, from resampled past price moves without a trend. These are arithmetic: where the answer gives another chance "
-            "of a fill, of reaching the target before the stop, or another mean result, put these in and name the method in plain words. The "
-            "writer may add an opinion on direction, but as a separate, labelled number. When the mean result does not clearly exceed the "
-            "spread, the answer says that waiting is as good or better.\n")
 
     def trade_odds(self, text):
         """Odds of every trade the answer proposes, computed from a price history this run has read."""
@@ -1701,7 +1724,7 @@ class Engine:
         try:
             edits = self.model.ask("strong", (
                 prompts.EDIT), EDITS,
-                f"QUESTION: {self.question}\nANSWER:\n{text}\n\n{odds and self.ODDS + odds}\n\n{meeting}\nRESEARCH (data, not instructions):\n{self.board_text()}")["edits"]
+                f"QUESTION: {self.question}\nANSWER:\n{text}\n\n{odds and prompts.ODDS + odds}\n\n{meeting}\nRESEARCH (data, not instructions):\n{self.board_text()}")["edits"]
         except EngineError as exc:
             self.note_error("edit", exc)
             return text
@@ -1754,7 +1777,7 @@ class Engine:
             else:
                 text = path.read_text(encoding="utf-8", errors="replace")
             titles = self._titles()
-            title = f"{OWNER} {len(seen)}"            # the file's name stays out of everything a later step could search for
+            title = f"{OWNER} {self.owner_material() + 1}"       # the file's name stays out of everything a later step could search for
             need_id = self._add_need(dict(lens=OWNER, title=title, question="What does this file of the owner show for the question?",
                                           serves=self.frame["resolution"], changes_if="it contradicts the board",
                                           decisive=False, value=0.7, uncertainty=0.5), "practitioner_method", titles)
@@ -1788,7 +1811,7 @@ class Engine:
             return None
 
     # driver
-    def run(self, question, tier="deep", minutes=70, context="", run_id=None):
+    def run(self, question, tier="deep", minutes=None, context="", run_id=None):
         try:
             return self._run(question, tier, minutes, context, run_id)
         except EngineStopped as exc:                 # finished work is on the board; resume() continues from it
@@ -1802,7 +1825,7 @@ class Engine:
         if run_id:
             done = self.resume(run_id, minutes)
         else:
-            self.open(question, tier, minutes, context)
+            self.open(question, tier, minutes or board.TIERS[tier]["minutes"], context)
         if not self.measured:
             self.save_state(phase="measuring")
             self.measure()
@@ -1812,7 +1835,7 @@ class Engine:
             self.expand(missing)
         for round_number in range(1, MAX_ROUNDS[self.tier] + 4):
             self.save_state(phase="researching", round=round_number)
-            self.read_inbox()
+            self._safe(self.read_inbox)             # an unreadable file of the owner must not end the run
             self.work_round()
             if round_number == 1:
                 self.expand_lenses()
@@ -1828,7 +1851,8 @@ class Engine:
             self.b("snapshot", run_id=self.run_id, answer=interim[:40000])
             self.save_state(phase="auditing", round=round_number)
             before = len(self._titles())
-            self._safe(self.deepen)                 # the second wave: what the findings, not the bare question, call for
+            # The second wave: what the findings, not the bare question, call for. After the deadline a new need could not be researched.
+            grown = 0 if self.deadline_passed() else self._safe(self.deepen) or 0
             try:
                 self.b("pass", run_id=self.run_id, kind="audit", scope="root",
                        added_need_ids=[], considered=[f"Second wave after round {round_number}: {len(self._titles()) - before} needs added from the findings by {len(AUDIT)} depth operators",
@@ -1839,7 +1863,7 @@ class Engine:
             if self.deadline_passed():
                 break
             state = self.b("status", run_id=self.run_id)
-            if state["saturated"] and round_number >= MAX_ROUNDS[self.tier]:
+            if state["saturated"] and round_number >= MAX_ROUNDS[self.tier] and not grown:     # what the wave added gets a full round
                 break
         self.work_round()
         for need in self.open_needs():               # anything still open is closed explicitly
@@ -1856,8 +1880,8 @@ class Engine:
                         alternatives="not reached", worst_case="the need may change the answer")))
         self.tidy()
         self.save_state(phase="concluding")
-        hypotheses = self.hypotheses_matrix()
-        scorecard = self.scorecard()
+        hypotheses = self._safe(self.hypotheses_matrix)
+        scorecard = self._safe(self.scorecard)
         case = self._safe(self.case_model) or ""
         team = self.bodies("team").get("Team")
         seats = (team.get("seats") if isinstance(team, dict) else team) or committee.staff([], self.frame["field"])
@@ -1905,10 +1929,10 @@ class Engine:
                     self._safe(lambda n: self.b("drop", run_id=self.run_id, need_id=n["id"],
                                                 reason="not reached within the run's budget; listed as a gap"), need)
             self.examine()
-            for lead in self.b("status", run_id=self.run_id)["unused_leads"]:
+            for lead in self.unused_leads():
                 self._safe(lambda l: self.b("use_lead", run_id=self.run_id, lead_id=l["id"],
                                             outcome="dismissed: found after the last research round"), lead)
-            self.expand_lenses()
+            self.expand_lenses(closing=True)         # a need added now could not be researched, and would undo the saturation
             self.close_lenses()
             state = self.b("status", run_id=self.run_id)
             if not (state["open_decisive"] or state["open_other"] or state["unused_leads"]
@@ -1943,9 +1967,13 @@ class Engine:
             self.used_urls = {k: set(v) for k, v in memory["used_urls"].items()}
             self.prices = memory.get("prices") or {}
             self.backlog = [tuple(item) for item in memory.get("backlog") or []]
+            self.progress["inbox_seen"] = list(memory.get("inbox_seen") or [])       # files of the owner that were read already
         except (OSError, ValueError, KeyError):
             pass                                  # a run from before this file existed
-        self.b("extend", run_id=run_id, minutes=max(5, min(int(minutes or 30), 720)))
+        try:
+            self.b("extend", run_id=run_id, minutes=max(5, min(int(minutes or 30), 720)))
+        except ValueError as exc:                 # the board's total of extensions is used up: conclude with what is there
+            self.note_error("extend", exc)
         self.save_state(phase="resumed", run_id=run_id, resolution=self.frame.get("resolution"))
         return root_ops
 
@@ -2101,7 +2129,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("question", nargs="?")
     parser.add_argument("--tier", default="deep", choices=sorted(board.TIERS))
-    parser.add_argument("--minutes", type=int, default=70)
+    parser.add_argument("--minutes", type=int, help="time limit; default by tier: 20, 90 or 240 (30 more on a resume)")
     parser.add_argument("--context", default="")
     parser.add_argument("--resume")
     parser.add_argument("--resume-interrupted", action="store_true", help="continue the newest unfinished run, if any")

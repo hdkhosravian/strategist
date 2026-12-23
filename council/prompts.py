@@ -107,7 +107,7 @@ Write this case as one calculation whose result decides the answer. The council'
 DEEPEN = """\
 Apply the depth operator '{operator}': {help}.
 
-The first map of this research was drawn before anything had been read. The material now holds what the council has found since: the answers with their confidence, the questions that the evidence raised, and what the seats of the team tend to overlook. Go one layer below it. A good specialist of the field would have drawn most of the first map. This step is for what such a specialist does not look at: what lies outside the routine of the field, behind a finding that was taken at face value, or between two fields.
+The first map of this research was drawn before anything had been read. The material now holds what the council has found since: the answers with their confidence, the questions that the evidence raised, what the seats of the team tend to overlook, and what each actor has reason to conceal. Go one layer below it. A good specialist of the field would have drawn most of the first map. This step is for what such a specialist does not look at: what lies outside the routine of the field, behind a finding that was taken at face value, or between two fields.
 
 needs: up to 5, each growing from something in the material. A need is a question that research can answer with a figure, a dated fact or a passage of a document. A question that only the person who asks can answer (their contract, their lab sheet, their accounts) is not a research need: leave it out. Where several findings point at the same gap, that gap is one need, and a need that the board already holds in other words is not proposed again.
 - lens: the group it belongs to. Reuse a lens that is on the board when it fits.
@@ -208,7 +208,9 @@ Write the verdict of one group of questions from the answers to its needs. Later
 - direction: -2 to 2, how far the group speaks against or for the resolution.
 - confidence: high, moderate or low, set by the weakest answer on which the verdict rests.
 - checks: contrary_evidence (the answers that point the other way), other_explanation (another reading of the same answers), worst_case (what follows if this verdict is wrong).
-- leads: new questions that the group raises, each with text and a value from 0 to 1; an empty list when there are none."""
+- leads: new questions that the group raises, each with text and a value from 0 to 1; an empty list when there are none.
+
+Leave out probability, key_figure, searches and gap (with its why, decision_impact and would_close): they belong to a single need, not to a group."""
 
 PLAN = """\
 Plan how to answer this information need before anything is read. The plan decides which sources the council opens, and a plan aimed at news alone brings back second-hand claims. Today is {today}: for a present state, put the present month and year into the queries and look for the newest report.
@@ -356,6 +358,29 @@ Facts come from the research only, each with its date and its link in Markdown. 
 10. What is weak: gaps, sources that disagree, blocked sources, and what would close each.
 
 Then the list of sources. Keep each point tight and leave out stale or marginal items, but do not drop a point that changes the answer or the reader's next step in order to save space. The body before the source list runs to about 3,500 words at most. Return the whole document, in Markdown, as text."""
+
+# Parts of the writer's brief that depend on what the run produced. The engine fills them into ANSWER.
+ANSWER_NUMBER = (" The probability of the key event is exactly {probability:.0%}. The {estimates} separate estimates ran from {low:.0%} to {high:.0%}; "
+                 "say that this is what the range means.")
+ANSWER_MARKET = (" The market gives {implied:.0%} by {by}; the estimates here give {own:.0%} by that date. Say in part 1 that this is a disagreement "
+                 "with the market, why, and that the date itself will show who was right.")
+ANSWER_STAND = (" Then two sentences: what the price, the guideline, the other side or most people assume, with its figure (common_view), and where this "
+                "answer departs from it and on which evidence (our_view, edge). When DECISION has no edge, say that the common view stands and that acting "
+                "on another one gains nothing. The size of the step to take now is the one in DECISION, in plain words with its reason; when code limited "
+                "it, say what limits it.")
+ANSWER_FACTS = (" Then name the facts that only the reader has and that would change the answer (OWNER FACTS), each with the value at which it changes "
+                "the answer where the CASE MODEL gives one, and ask the reader for them.")
+ANSWER_VIEWS = (" Then a table of the SEPARATE VIEWS: angle, its figure or direction, its best dated evidence with its link, what would prove it wrong "
+                "and by when. Below it, the strongest view that lost, argued fairly, and why it lost; and any objection that changed a figure. When the "
+                "separate views and the headline probability are 15 points or more apart, say so and explain it.")
+ANSWER_CASE = (" Then the CASE MODEL as a calculation of this report: the formula in words, its inputs with their sources, the result with its range, "
+               "and for the two or three inputs on which it hangs most, the value at which the answer changes. Name assumed inputs as assumptions, with "
+               "their ranges.")
+ANSWER_OPTIONS = (" Then compare the options side by side: at least four, with doing nothing and one the person did not mention, each with money, time, "
+                  "main risk and how to turn back, with the arithmetic worked on the person's own figures. Show how each holds up in three or four "
+                  "scenarios with probabilities that add up to 100 %. Say which one you would choose and why.")
+# Heads the computed trade odds in the editor's material. What the editor does with them is rule 10 of EDIT.
+ODDS = "COMPUTED TRADE ODDS, from resampled past price moves without a trend (arithmetic of the council's code, not an opinion):\n"
 
 PERSIAN = ("Write the natural, careful Persian of an Iranian analyst: Persian digits, a common Persian term where one exists with the English term in brackets at its first use, "
            "and, where the matter is in Iran, the Solar Hijri date beside the Gregorian one for every date on which the reader has to act.")

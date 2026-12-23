@@ -44,16 +44,18 @@ RUNGS = {
 RELIABILITY = "ABCDEF"     # Admiralty source reliability; F = cannot be judged
 CREDIBILITY = "123456"     # information credibility; 6 = cannot be judged
 CONFIDENCE = ("low", "moderate", "high")
-OPERATORS = (
+OPERATORS = (     # each has to run once at the root before a run may stop as saturated
     "practitioner_method", "actors", "mechanism", "adjacency", "footprints", "time",
     "information_environment", "strategy", "rules_constraints", "disagreement", "surprise", "negative_space",
-    # depth operators: applied to what was found, not to the bare question
-    "assumptions", "second_order", "other_professions", "interfaces", "hidden_variable", "analogy",
 )
+# Applied to what was found, never to the bare question. A need or a pass may name one; the stop rule does not ask for
+# them, so a chair who works a run by hand still needs the twelve above and no more.
+DEPTH_OPERATORS = ("assumptions", "second_order", "other_professions", "interfaces", "hidden_variable", "analogy")
 TIERS = {   # needs, attempts per need (ceiling), attempts per run, reworks per need, deadline minutes
     "quick": dict(needs=10, need_attempts=5, run_attempts=50, reworks=1, minutes=20, root_needs=3),
-    "standard": dict(needs=40, need_attempts=20, run_attempts=700, reworks=2, minutes=60, root_needs=8),
-    "deep": dict(needs=107, need_attempts=20, run_attempts=1250, reworks=2, minutes=180, root_needs=15),
+    # Page attempts: the four standard runs of 22 December used 316 to 331 for 29 needs, about 11 a need.
+    "standard": dict(needs=40, need_attempts=20, run_attempts=700, reworks=2, minutes=90, root_needs=8),
+    "deep": dict(needs=107, need_attempts=20, run_attempts=1700, reworks=2, minutes=240, root_needs=15),
 }
 BLOCK_MEMORY_DAYS = 14
 TIMEOUT_FIELDS = ("first_idea_accepted", "what_does_not_fit", "alternatives", "worst_case")
@@ -247,8 +249,8 @@ def add_need(db, request):
     if kind not in ("lens", "need", "check"):
         raise ValueError("kind must be lens, need or check")
     operator = request.get("operator")
-    if operator is not None and operator not in OPERATORS:
-        raise ValueError(f"operator must be one of {', '.join(OPERATORS)}")
+    if operator is not None and operator not in OPERATORS + DEPTH_OPERATORS:
+        raise ValueError(f"operator must be one of {', '.join(OPERATORS + DEPTH_OPERATORS)}")
     decisive = _bool(request.get("decisive"), "decisive")
     value, uncertainty = _unit(request.get("value"), "value"), _unit(request.get("uncertainty"), "uncertainty")
     title = _text(request.get("title"), "title", 200)
@@ -493,7 +495,7 @@ def close(db, request):
     children = db.execute("SELECT title, status FROM needs WHERE run=? AND parent=?", (run["id"], need["id"])).fetchall()
     if need["kind"] == "lens":
         # A lens verdict integrates its children; it is closed by its lead once they are all closed.
-        still_open = [c["title"] for c in children if c["status"] not in ("answered", "gap", "unreachable")]
+        still_open = [c["title"] for c in children if c["status"] not in ("answered", "gap", "unreachable", "dropped")]
         if not children:
             problems.append("A lens needs at least one need under it before it can be closed.")
         if still_open:
@@ -677,7 +679,8 @@ def drop(db, request):
     need = _need(db, run["id"], request.get("need_id"))
     if need["status"] in ("answered", "gap", "unreachable", "dropped"):
         raise ValueError("This need is already closed")
-    if need["decisive"]:
+    empty_lens = need["kind"] == "lens" and not db.execute("SELECT 1 FROM needs WHERE run=? AND parent=?", (run["id"], need["id"])).fetchone()
+    if need["decisive"] and not empty_lens:       # a lens without needs can neither be answered nor closed: it may go
         raise ValueError("A decisive need cannot be dropped; answer it or declare a gap after the ladder")
     reason = _text(request.get("reason"), "reason (why the need is no longer worth answering)", 1000)
     db.execute("UPDATE needs SET status='dropped', answer=?, closed=? WHERE id=?", ("DROPPED: " + reason, _iso(), need["id"]))
@@ -726,8 +729,8 @@ def record_pass(db, request):
     if scope != "root":
         _need(db, run["id"], scope)
     operator = request.get("operator")
-    if kind == "expansion" and operator not in OPERATORS:
-        raise ValueError(f"an expansion pass names its operator: {', '.join(OPERATORS)}")
+    if kind == "expansion" and operator not in OPERATORS + DEPTH_OPERATORS:
+        raise ValueError(f"an expansion pass names its operator: {', '.join(OPERATORS + DEPTH_OPERATORS)}")
     added = request.get("added_need_ids") or []
     if not isinstance(added, list):
         raise ValueError("added_need_ids must be a list")

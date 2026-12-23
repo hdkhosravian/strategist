@@ -136,7 +136,7 @@ def engine_start(request):
     tier = request.get("tier", "deep")
     if tier not in board.TIERS:
         raise ValueError("tier must be quick, standard or deep")
-    minutes = request.get("minutes", 70)
+    minutes = request.get("minutes", board.TIERS[tier]["minutes"])
     if type(minutes) is not int or not 5 <= minutes <= 600:
         raise ValueError("minutes must be a whole number from 5 to 600")
     context = request.get("context", "")
@@ -262,7 +262,7 @@ REQUIRED["engine_resume"] = ["run_id"]
 REQUIRED["engine_jobs"] = []
 TOOLS["engine_start"] = (engine_start, "Run a deep investigation with the engine (the loop runs in code; the model "
                          "fills small checked steps, robust even for weaker models). Fields: question, optional tier "
-                         "(default deep), minutes (default 70), context (owner answers and stated assumptions). Returns "
+                         "(default deep), minutes (default by tier: 20, 90 or 240), context (owner answers and stated assumptions). Returns "
                          "job_id immediately.")
 TOOLS["engine_wait"] = (engine_wait, "Wait for an engine job (job_id, optional seconds up to 280) and get its progress; "
                         "when phase is done the result carries the answer. Call repeatedly until done.")

@@ -233,6 +233,10 @@ class CommitteeRules(unittest.TestCase):
         paper = dict(stance=1, probability=0.4, stop="too risky")
         self.assertEqual(committee.tally(dict(A=paper), {})["stops"], dict(A="too risky"))
         self.assertEqual(committee.tally(dict(A=paper), dict(A=dict(stance=1, probability=None)))["stops"], {})
+        # A final answer may carry its own stop, also as the word "none": that crashed the count once.
+        kept = committee.tally(dict(A=paper, B=dict(stance=2)), dict(A=dict(stance=-1, probability=0.3, stop="still too risky")))
+        self.assertEqual((kept["stops"], kept["changed_after_objections"], kept["split"]), (dict(A="still too risky"), ["A"], True))
+        self.assertEqual(committee.tally(dict(A=paper), dict(A=dict(stance=1, stop="none")))["stops"], {})
 
     def test_code_limits_the_size(self):
         vote = dict(split=False, stops={})
