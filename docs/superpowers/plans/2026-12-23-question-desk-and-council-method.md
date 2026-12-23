@@ -170,7 +170,7 @@ def summary(eng) -> dict                        # the board's counts
   - `Engine.ask_owner()` raises a point (source `"select"`) for each new fact and still writes its note.
   - `Engine.estimate()` calls `asking.supply(self, need)` in place of writing an `owner_request` note. Its line in the route log stays.
 
-- [ ] **Step 1: Write the failing tests** (`review/test_asking.py`)
+- [x] **Step 1: Write the failing tests** (`review/test_asking.py`)
 
 ```python
 """The question desk: what may reach the owner, and what the council settles or assumes itself. No model is called."""
@@ -246,21 +246,21 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking -v`
 Expected: `ImportError: cannot import name 'asking' from 'council'`.
 
-- [ ] **Step 3: Write `council/asking.py` with the four functions above, and change the three writers**
+- [x] **Step 3: Write `council/asking.py` with the four functions above, and change the three writers**
 
 The module's docstring says what the desk is for, in two sentences. `points()` and `summary()` read the board action `points`.
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking test_engine.MapTests test_engine.CaseDepthTests -v`
 Expected: `OK`. The existing test `test_proposals_without_room_come_back_and_a_question_for_the_owner_goes_to_the_owner` still finds exactly one `owner_request` note.
 
-- [ ] **Step 5: Run the gate and commit**
+- [x] **Step 5: Run the gate and commit**
 
 ```bash
 git add council/asking.py council/engine.py review/test_asking.py
@@ -1373,3 +1373,6 @@ git commit -m "Record the live comparison of the question desk and the method ad
 ## Decisions during implementation
 
 Task 1: `answer` may hold 4000 characters; `input`, `unit`, `sign` and `source` hold at most 300, like `text`.
+Task 2: a point raised with no source is stored with an empty one, so the board's `point` action no longer requires `source`.
+Task 2: looking for a point and adding it are one step under a lock, because needs are worked in threads.
+Task 2: `test_asking.py` imports only what Task 2 uses, so pyflakes adds no line; later tasks add their imports.

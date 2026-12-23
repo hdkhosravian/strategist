@@ -1097,7 +1097,7 @@ def add_point(db, request):
     row = {field: _point_value(field, request.get(field)) for field in POINT_CHANGES if field not in ("needs", "status")}
     status = _point_value("status", request.get("status", "raised"))
     row.update(run=run["id"], needs=_point_value("needs", request.get("needs", [])), status=status,
-               text=_text(request.get("text"), "text", 300), source=_text(request.get("source"), "source", 300),
+               text=_text(request.get("text"), "text", 300), source=_text(request.get("source"), "source", 300) if request.get("source") else "",
                created=_iso(), closed=_closed(status))
     cur = db.execute(f"INSERT INTO points({','.join(row)}) SELECT {','.join('?' * len(row))} "   # one statement: threads
                      "WHERE (SELECT COUNT(*) FROM points WHERE run=?) < ?", (*row.values(), run["id"], MAX_POINTS))

@@ -29,7 +29,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from . import board, calc, committee, desks, persian, prompts, scout, series, web_mcp
+from . import asking, board, calc, committee, desks, persian, prompts, scout, series, web_mcp
 
 TIERS = {"cheap": os.environ.get("COUNCIL_TIER_CHEAP", "claude-code-haiku"),
          "mid": os.environ.get("COUNCIL_TIER_MID", "claude-code-sonnet"),
@@ -479,12 +479,15 @@ class Engine:
                 frame[key] = (_now() + timedelta(days=90)).date().isoformat()
         started = self.b("start", question=question[:4000], resolution=frame["resolution"][:4000], tier=tier,
                          deadline_minutes=minutes)
+        frame["owner_said"] = context[:8000]      # the owner's own words: never part of a step that writes web queries
         self.run_id, self.tier, self.frame, self.question = started["run_id"], tier, frame, question
         self.acquire(self.run_id)
         self.language = language_of(question)
         self.known_blocked = started.get("known_blocked_hosts", [])
         self.lessons = self.past_lessons()
         self.b("analysis", run_id=self.run_id, kind="scout", title="Sharpened question", body=frame)
+        for fact in (frame.get("owner_facts") or [])[:5]:
+            asking.raise_point(self, fact, source="open")
         if frame.get("owner_facts"):              # what only the person has is asked for at once, not after the research failed
             self.b("analysis", run_id=self.run_id, kind="owner_request", title="Facts only the owner has",
                    body="\n".join(f"- {fact}" for fact in frame["owner_facts"][:5]) + f"\nDrop files in {self.inbox()}.")
@@ -732,6 +735,8 @@ class Engine:
         new = [fact.strip()[:300] for fact in facts if isinstance(fact, str) and fact.strip() and not any(_similar(fact, k) for k in known)][:5]
         if new:
             self.frame["owner_facts"] = (known + new)[:8]
+            for fact in new:
+                asking.raise_point(self, fact, source="select")
             self.b("analysis", run_id=self.run_id, kind="owner_request", title="Facts only the owner has",
                    body="\n".join(f"- {fact}" for fact in new) + f"\nDrop files in {self.inbox()}.")
 
@@ -1283,9 +1288,7 @@ class Engine:
             self.note_error("estimate", exc)
         self._log_quiet(need, 4, "method:practitioners", "partial", "method research through search")
         self._log_quiet(need, 7, "method:owner", "partial", "listed as an owner request")
-        self.b("analysis", run_id=self.run_id, kind="owner_request", title=need["title"],
-               body=f"Anything you can supply on: {need['question']} (export, report, screenshot, contact's answer). "
-                    f"Drop files in {self.inbox()}.")
+        asking.supply(self, need)
 
     def keep_verdict(self, need):
         """Return a need to the verdict it had before unfinished extra work. None when it never had one."""
