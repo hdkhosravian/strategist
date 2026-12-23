@@ -172,8 +172,9 @@ def apply(eng) -> list[str]:
         del new[name]
     if not new:
         return []
-    again = eng.reconclude(list(dict.fromkeys(n for p in points(eng) if p["id"] in new.values() for n in p["needs"])))
-    applied.extend(new)
+    needs = {p["id"]: p["needs"] for p in points(eng)}
+    again = eng.reconclude(list(dict.fromkeys(n for point in new.values() for n in needs.get(point, []))))
+    applied.extend(name for name, point in new.items() if not eng.not_reopened.intersection(needs.get(point, [])))
     return again
 
 def _case(eng, title: str) -> tuple[dict, dict, str]:

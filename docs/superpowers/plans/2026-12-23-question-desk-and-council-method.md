@@ -1397,3 +1397,4 @@ Task 5: a named need that was never concluded is concluded from the owner's evid
 Task 5: a revision whose writing step fails or stops leaves the earlier answer and record files and saves `phase="stopped"`; it uses the measured data as saved.
 Task 5: a file of the owner gets its need past the tier's cap (`owner_file`, which the chair's tools cannot send); an answer file without an evidence row is not applied and is read again.
 Task 5: a revision that crashes saves `phase="failed"` with the error.
+Task 5: an owner's answer reopens a need whatever the rework limit (`owner_answer`, which the chair's tools cannot send) and does not add to the run's own count beyond one; a need that cannot be reopened leaves the file unapplied for a later call.

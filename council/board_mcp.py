@@ -12,10 +12,12 @@ RUN = "run_id (from board_start)"
 NEED = "need_id"
 
 
+INTERNAL = ("op", "revision", "owner_file", "owner_answer")     # each skips a rule of the board: only the engine may send them
+
+
 def _tool(action):
     def call(request):
-        # revision and owner_file skip a rule of the board: only the engine may send them
-        return board.handle(action, {k: v for k, v in request.items() if k not in ("op", "revision", "owner_file")})
+        return board.handle(action, {k: v for k, v in request.items() if k not in INTERNAL})
     return call
 
 

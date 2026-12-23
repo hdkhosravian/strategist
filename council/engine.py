@@ -1239,13 +1239,16 @@ class Engine:
         finally:
             db.close()
         told, again = self._told(), []
+        self.not_reopened = set()                  # apply() keeps their answers for a later call
 
         def one(need):
             if not (need["status"] == "working" and need["id"] in told):      # else: a cut-off revision left it reopened
-                out = self.b("rework", run_id=self.run_id, need_id=need["id"], reason=TOLD)
+                self.not_reopened.add(need["id"])
+                out = self.b("rework", run_id=self.run_id, need_id=need["id"], reason=TOLD, owner_answer=True)
                 if not out["reopened"]:
                     self.note_error("answer", ValueError(out["refused"]))
                     return
+                self.not_reopened.discard(need["id"])
             db = board.connect(self.path)
             try:
                 rows = [dict(r) for r in db.execute("SELECT claim, rung, reliability, url, observed, origin, computed FROM evidence "

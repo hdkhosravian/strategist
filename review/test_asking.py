@@ -507,6 +507,40 @@ class AnswerTests(DeskCase):
         eng.read_inbox()
         self.assertEqual(asking.apply(eng), [named["id"]])
 
+    def test_an_answer_reopens_a_need_that_the_review_already_reworked_and_so_does_a_second(self):
+        eng = self.start()
+        named = self.need("cost")
+        db = board.connect()
+        db.execute("UPDATE runs SET tier='quick' WHERE id=?", (eng.run_id,))              # one rework, and the review has used it
+        db.execute("UPDATE needs SET status='answered', answer='a', reworks=1, expectation='e' WHERE id=?", (named["id"],))
+        db.commit()
+        board.handle("evidence", dict(run_id=eng.run_id, need_id=named["id"], claim="Clause 7 ends the lease early", url="https://x.example.org/l",
+                                      origin="Lease", rung=1, reliability="A", credibility="1", opened=True))     # an answered need has its own
+        eng.model = OwnerQuotes()
+        card = self.card(eng, [named["id"]])
+        for choice, judged in ((1, 1), (2, 2)):
+            asking.answer(eng.run_id, [dict(point_id=card, choice=choice)])
+            eng.read_inbox()
+            self.assertEqual(asking.apply(eng), [named["id"]])
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM verdicts WHERE need=?", (named["id"],)).fetchone()[0], judged)
+        self.assertEqual(eng._need_state(named["id"])["reworks"], 1)                      # the owner's answers are not counted
+        db.close()
+
+    def test_an_answer_whose_need_was_not_reopened_is_applied_by_a_later_call(self):
+        eng = self.start()
+        eng.model = OwnerQuotes()
+        named = self.need("cost")
+        card = self.card(eng, [named["id"]])
+        asking.answer(eng.run_id, [dict(point_id=card, choice=2)])
+        eng.read_inbox()
+        real, asked = eng.b, []
+        refuse = lambda action, **r: asked.append(1) or dict(reopened=False, refused="not now") if action == "rework" else real(action, **r)
+        with mock.patch.object(eng, "b", side_effect=refuse):
+            self.assertEqual(asking.apply(eng), [])
+        self.assertEqual((len(asked), eng.progress["answers_applied"]), (1, []))          # not marked, and not tried twice in one call
+        self.assertEqual(asking.apply(eng), [named["id"]])
+        self.assertEqual(eng.progress["answers_applied"], [f"answer-{card}-1.md"])
+
     def test_a_revision_searches_for_no_dispute_whatever_the_guards_say(self):
         eng = self.start()
         eng.progress["revision"] = True
@@ -567,7 +601,7 @@ class RevisionTests(EngineCase):
         eng = engine.Engine(model, state_dir=runs, job_id="job-test000008")
         eng.run("Will there be a war between Iran and the US?", tier="quick", minutes=20)
         db = board.connect()
-        named = db.execute("SELECT id FROM needs WHERE run=? AND kind='need' AND status='answered' AND reworks=0", (eng.run_id,)).fetchone()[0]
+        named = db.execute("SELECT id FROM needs WHERE run=? AND kind='need' AND status='answered'", (eng.run_id,)).fetchone()[0]
         db.execute("UPDATE runs SET status='open' WHERE id=?", (eng.run_id,))
         db.commit()
         for i in range(board.TIERS["quick"]["needs"]):                       # fill the map to the tier's cap

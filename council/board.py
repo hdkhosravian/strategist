@@ -673,16 +673,18 @@ def rework(db, request):
     run = _run(db, request.get("run_id"))
     need = _need(db, run["id"], request.get("need_id"))
     reason = _text(request.get("reason"), "reason", 2000)
-    if need["reworks"] >= _limits(run)["reworks"]:
+    answered = request.get("owner_answer") is True    # the engine says so; the limit is on the run's own reworks, not the owner
+    if not answered and need["reworks"] >= _limits(run)["reworks"]:
         return dict(reopened=False, refused="Rework limit reached for this need. Accept it with its weaknesses "
                                             "stated, or record the weakness as a gap.")
     extra = max(2, need["budget"] // 2)
-    db.execute("UPDATE needs SET status='working', reworks=reworks+1, budget=budget+?, closed=NULL WHERE id=?",
-               (extra, need["id"]))
+    reworks = max(need["reworks"], 1) if answered else need["reworks"] + 1     # at least 1: settle() then restores the earlier verdict
+    db.execute("UPDATE needs SET status='working', reworks=?, budget=budget+?, closed=NULL WHERE id=?",
+               (reworks, extra, need["id"]))
     db.execute("INSERT INTO leads(run,need,text) VALUES(?,?,?)", (run["id"], need["id"], "REWORK: " + reason[:480]))
     db.commit()
     _publish(db, run["id"])
-    return dict(reopened=True, added_budget=extra, reworks=need["reworks"] + 1,
+    return dict(reopened=True, added_budget=extra, reworks=reworks,
                 next="Send the reason to the same analyst with delegate_task action=continue.")
 
 

@@ -341,9 +341,18 @@ class BoardServerTests(unittest.TestCase):
                 "name": "board_finish", "arguments": dict(run_id=run, lessons=["x"], revision=True)}},
                 tools=board_mcp.TOOLS, required=board_mcp.REQUIRED)["result"]
             self.assertFalse(json.loads(reply["content"][0]["text"])["finished"])
-            with mock.patch.object(board, "handle") as handle:       # nor add needs past the cap as a file of the owner
-                board_mcp._tool("add_need")(dict(op="x", run_id=run, owner_file=True, revision=True))
-            handle.assert_called_once_with("add_need", dict(run_id=run))
+            db = board.connect()
+            need = db.execute("SELECT id FROM needs WHERE run=?", (run,)).fetchone()[0]
+            db.execute("UPDATE needs SET reworks=1 WHERE id=?", (need,))           # a quick run allows one
+            db.commit()
+            db.close()
+            reply = mcp_server.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+                "name": "board_rework", "arguments": dict(run_id=run, need_id=need, reason="again", owner_answer=True)}},
+                tools=board_mcp.TOOLS, required=board_mcp.REQUIRED)["result"]
+            self.assertFalse(json.loads(reply["content"][0]["text"])["reopened"])
+            with mock.patch.object(board, "handle") as handle:       # no internal word passes; the analyst's name does
+                board_mcp._tool("add_need")(dict(op="x", run_id=run, owner="analyst-a", owner_file=True, owner_answer=True, revision=True))
+            handle.assert_called_once_with("add_need", dict(run_id=run, owner="analyst-a"))
 
     def test_tools_listed_and_rules_returned_through_mcp(self):
         from council import board_mcp, mcp_server
