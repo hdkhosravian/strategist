@@ -1327,6 +1327,8 @@ class InterruptedRunTests(EngineCase):
         write = lambda **s: (runs / "job-a.engine.json").write_text(json.dumps(dict(run_id="run-a", **s)))
         write(phase="stopped", stopped="refused")
         self.assertIsNone(engine.interrupted(runs))
+        write(phase="stopped", stopped="owner")                    # the owner stopped it: starting the stack does not bring it back
+        self.assertIsNone(engine.interrupted(runs))
         write(phase="researching")
         self.assertEqual(engine.interrupted(runs), ("job-a", "run-a"))
         (runs / "run-a.lock").write_text(str(os.getpid()))

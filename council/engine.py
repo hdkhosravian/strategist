@@ -2267,7 +2267,7 @@ def alive(state_dir, run_id):
 
 def interrupted(state_dir, hours=24):
     """The newest unfinished run of the last `hours` that no process works on, as (job id or None, run id), or None.
-    A run stopped by repeated refusals is left out: continuing it is the owner's decision."""
+    A run stopped by repeated refusals, or stopped by the owner, is left out: continuing it is the owner's decision."""
     seen = set()
     for path in sorted(Path(state_dir).glob("*.engine.json"), key=os.path.getmtime, reverse=True):
         if time.time() - path.stat().st_mtime > hours * 3600:
@@ -2280,7 +2280,7 @@ def interrupted(state_dir, hours=24):
         if not run_id or run_id in seen:
             continue
         seen.add(run_id)
-        if state.get("phase") != "done" and state.get("stopped") != "refused" and not alive(state_dir, run_id):
+        if state.get("phase") != "done" and state.get("stopped") not in ("refused", "owner") and not alive(state_dir, run_id):
             job = path.name.split(".")[0]
             return (job if job.startswith("job-") else None), run_id
     return None
