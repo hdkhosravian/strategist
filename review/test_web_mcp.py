@@ -8,6 +8,7 @@ from council import mcp_server, web_mcp
 
 
 READER = "https://reader.example.net/"
+PUBLIC = [(2, 1, 6, "", ("93.184.216.34", 0))]          # what a resolver answers for a public host
 
 
 def setUpModule():
@@ -284,7 +285,8 @@ class FallbackTests(unittest.TestCase):
             if url.startswith(READER):
                 return url, 200, "text/plain", page.encode(), "utf-8"
             raise web_mcp.FetchFailure("The page could not be fetched: The handshake operation timed out", "transient")
-        with mock.patch.object(web_mcp, "READER", READER), mock.patch.object(web_mcp, "fetch_raw", side_effect=raw):
+        with mock.patch.object(web_mcp, "READER", READER), mock.patch.object(web_mcp, "fetch_raw", side_effect=raw), \
+                mock.patch.object(web_mcp.socket, "getaddrinfo", return_value=PUBLIC):
             out = tool(dict(url="https://far.example.org/gold", run_id=self.run, need_id=self.need, level=1))
             self.assertEqual((out["outcome"], out["route_used"], out["final_url"]), ("success", "reader service on another network", "https://far.example.org/gold"))
             self.assertIn("1,037 tonnes", out["text"])
@@ -307,12 +309,31 @@ class FallbackTests(unittest.TestCase):
                 mock.patch.object(web_mcp, "chrome", return_value=None), mock.patch.object(web_mcp, "wayback_url", return_value=None):
             out = tool(dict(url="https://shut.example.org/p", run_id=self.run, need_id=self.need, level=1))
             self.assertEqual((out["outcome"], calls), ("blocked", ["https://shut.example.org/p"]))      # the site's refusal is respected
-            for local in ("http://intranet/x", "http://10.0.0.5/x", "http://printer.local/x", "ftp://far.example.org/x"):
-                with self.assertRaises(web_mcp.FetchFailure):
-                    web_mcp.relay(local)
+            unknown = OSError("name or service not known")
+            for local, answer in (("http://intranet/x", PUBLIC), ("http://10.0.0.5/x", [(2, 1, 6, "", ("10.0.0.5", 0))]), ("http://printer.local/x", PUBLIC),
+                                  ("http://wiki.corp./x", PUBLIC), ("ftp://far.example.org/x", PUBLIC), ("https://user:secret@far.example.org/x", PUBLIC),
+                                  ("https://jira.company-name.io/x", [(2, 1, 6, "", ("192.168.4.7", 0))]), ("https://not-registered.example.org/x", unknown)):
+                with mock.patch.object(web_mcp.socket, "getaddrinfo", side_effect=answer if isinstance(answer, Exception) else None, return_value=answer):
+                    with self.assertRaises(web_mcp.FetchFailure, msg=local):
+                        web_mcp.relay(local)
             self.assertEqual(len(calls), 1)                                  # nothing was sent for them
+            # A name that does not resolve is not relayed either: nothing shows that it is public.
+            lost = web_mcp.FetchFailure("The host name could not be resolved: unknown", "transient")
+            with mock.patch.object(web_mcp, "fetch_raw", side_effect=lost) as raw_lost:
+                tool(dict(url="https://gone.example.org/p", run_id=self.run, need_id=self.need, level=2))
+            self.assertEqual(raw_lost.call_count, 1)
+            # A host that times out and then answers with a private address is not relayed and not remembered as merely slow.
+            answers = [web_mcp.FetchFailure("The page could not be fetched: The handshake operation timed out", "transient"),
+                       web_mcp.FetchFailure("The host resolves to a private address from this network", "blocked", private=True)]
+            with mock.patch.object(web_mcp, "fetch_raw", side_effect=answers) as turned, mock.patch.object(web_mcp.socket, "getaddrinfo", return_value=PUBLIC):
+                out = tool(dict(url="https://turns.example.org/p", run_id=self.run, need_id=self.need, level=3))
+            self.assertEqual((turned.call_count, out["outcome"], "turns.example.org" in web_mcp._no_retry), (2, "blocked", False))
+            filtered = [(2, 1, 6, "", ("10.10.34.35", 0))]                   # the national filter's answer for a blocked public site
+            with mock.patch.object(web_mcp.socket, "getaddrinfo", return_value=filtered):
+                self.assertTrue(web_mcp._proven_public("far.example.org"))
         refused = "Title: x\n\nURL Source: https://far.example.org/p\n\nWarning: Target URL returned error 403: Forbidden\n\nMarkdown Content:\nno"
-        with mock.patch.object(web_mcp, "READER", READER), mock.patch.object(web_mcp, "fetch_raw", return_value=("u", 200, "text/plain", refused.encode(), "utf-8")):
+        with mock.patch.object(web_mcp, "READER", READER), mock.patch.object(web_mcp, "fetch_raw", return_value=("u", 200, "text/plain", refused.encode(), "utf-8")), \
+                mock.patch.object(web_mcp.socket, "getaddrinfo", return_value=PUBLIC):
             with self.assertRaises(web_mcp.FetchFailure):
                 web_mcp.relay("https://far.example.org/p")
         with mock.patch.object(web_mcp, "fetch_raw") as raw:                 # READER is "" here: the route is off
@@ -362,7 +383,8 @@ class FallbackTests(unittest.TestCase):
             if url.startswith(READER):
                 return url, 200, "text/plain", answer.encode(), "utf-8"
             raise web_mcp.FetchFailure("timed out", "transient")
-        with mock.patch.object(web_mcp, "READER", READER), mock.patch.object(web_mcp, "fetch_raw", side_effect=raw), mock.patch.object(web_mcp, "_archive_down", [0.0]):
+        with mock.patch.object(web_mcp, "READER", READER), mock.patch.object(web_mcp, "fetch_raw", side_effect=raw), mock.patch.object(web_mcp, "_archive_down", [0.0]), \
+                mock.patch.object(web_mcp.socket, "getaddrinfo", return_value=PUBLIC):
             self.assertEqual(web_mcp.wayback_url("https://a.example.org/x"), "https://web.archive.org/web/2026/https://a.example.org/x")
 
     def test_an_archive_that_cannot_be_reached_is_not_asked_again_for_a_while(self):

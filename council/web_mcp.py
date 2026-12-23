@@ -247,6 +247,22 @@ def later_copies(url):
 
 
 READER = os.environ.get("COUNCIL_READER", "https://r.jina.ai/")     # a reader service on another network; "" turns the route off
+PRIVATE_NAMES = (".local", ".localhost", ".localdomain", ".internal", ".intranet", ".private", ".corp", ".lan", ".home", ".home.arpa",
+                 ".test", ".invalid", ".example", ".onion")
+
+
+def _proven_public(host):
+    """Whether a host name is known to belong to the public web: our own resolver answers it with public addresses,
+    or with the national filter's range, which only a filtered public site gets. A name that does not resolve, an
+    internal name or a private address proves nothing, and such an address is not shown to a third party."""
+    host = (host or "").rstrip(".").lower()
+    if "." not in host or host.endswith(PRIVATE_NAMES):
+        return False
+    try:
+        addresses = [ipaddress.ip_address(info[4][0]) for info in socket.getaddrinfo(host, None)]
+    except (OSError, ValueError):
+        return False
+    return bool(addresses) and all(a.is_global or any(a in net for net in FILTER_RANGES) for a in addresses)
 _reader_slots = threading.Semaphore(3)              # the service limits requests without a key
 
 
@@ -255,13 +271,8 @@ def relay(url):
     a refusal by country, a dead line). Only the address of a public page goes to the service. The text comes back as
     the page's own text in plain form, so a quotation is still checked against the page."""
     parts = urlsplit(url)
-    host = parts.hostname or ""
-    try:
-        local = not ipaddress.ip_address(host).is_global
-    except ValueError:
-        local = "." not in host or host.endswith((".local", ".internal", ".lan", ".home", ".localhost"))
-    if not READER or local or parts.scheme not in ("http", "https"):
-        raise FetchFailure("Only a public web address goes to the reader service", "blocked", private=local)
+    if not READER or parts.scheme not in ("http", "https") or parts.username or parts.password or not _proven_public(parts.hostname):
+        raise FetchFailure("Only a public web address goes to the reader service", "blocked", private=True)
     with _reader_slots:
         _, status, _, body, charset = fetch_raw(READER + url)
     text = _decode(body, charset)
@@ -320,8 +331,9 @@ TRACK = {"run_id", "need_id", "level", "expect"}
 _RENDER = contextvars.ContextVar("council_render", default=False)
 _RELAY = contextvars.ContextVar("council_relay", default=False)
 RELAYABLE = {"read_page", "verify_quote", "read_pdf"}
-# The line failed, not the site: a timeout, a broken handshake, a name that the national filter answers.
-NETWORK = re.compile(r"timed out|handshake|reset by peer|WRONG_VERSION_NUMBER|could not be resolved|national DNS filter", re.I)
+# The line failed, not the site: a timeout, a broken handshake, a name that the national filter answers. A name that
+# does not resolve is not in this list: nothing shows that it is a public one.
+NETWORK = re.compile(r"timed out|handshake|reset by peer|WRONG_VERSION_NUMBER|national DNS filter", re.I)
 CHROME_PATHS = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
                 "/Applications/Chromium.app/Contents/MacOS/Chromium",
                 "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
@@ -507,7 +519,9 @@ def tracked(tool, name):
                 if first.outcome == "transient" and SLOW.search(str(first)) and host not in _no_retry:
                     try:
                         return call(dict(plain, url=target)), "second try", str(first)
-                    except FetchFailure:
+                    except FetchFailure as again:
+                        if again.private:           # the name now answers with a private address: that verdict stands
+                            raise again
                         _no_retry.add(host)
                 elif BROWSER_HELPS.search(str(first)) and name in RENDERABLE and chrome():
                     try:
