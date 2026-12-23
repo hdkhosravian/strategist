@@ -1402,7 +1402,7 @@ Task 5: a revision that crashes saves `phase="failed"` with the error.
 Task 5: an owner's answer reopens a need whatever the rework limit (`owner_answer`, which the chair's tools cannot send) and does not add to the run's own count beyond one; a need that cannot be reopened leaves the file unapplied for a later call.
 Task 5: a need concluded on the owner's answer counts the run's `owner://` rows as its own evidence (`close` with `owner_answer`), so an answer can close a gap.
 Task 6: engine_resume keeps reopening a run when force_finished is true (the owner's explicit wish); without it any run with a closing note is refused and engine_answer is named.
-Task 6: engine_answer starts a revision only when the run's newest revision job is not `done` or an answer file is in neither `inbox_seen` nor `answers_applied`.
+Task 6: engine_answer starts a revision only when the run's newest revision job is not `done` or an answer file is in neither `inbox_seen` nor `answers_applied`, or when the stored answer is the note that the writer failed (final review).
 Task 6: a new engine's pid is written to the run's lock at once (engine_resume and engine_answer), so a second call does not start a second process; a revision's first job state already says `revision`.
 Task 6: engine_wait answers at once for a failed job and names engine_answer for a revision that ended early.
 Task 7: a point whose source is `intent` never goes to research, whatever the gate's model says.
@@ -1431,3 +1431,8 @@ Final review: `engine_wait` on a done job names `engine_answer(run_id, answers=[
 Final review: `asking.apply` marks the final case model as stale (`case_stale` in the run's memory file) when it meets an answer for the first time; storing a new final model clears the mark. The ranking follows, because it compares the model's text.
 Final review: a done job returns `open_points`: the closing list in its order, then the other expired and assumed points, ten at most. A `listed` point can be answered, in the owner's own words.
 Final review: a merged point keeps in `sign` the id of the point that stays, so that an owner fact counts as given when that point is answered; `asking.open_facts` is the one place that says which facts are still open.
+Final review: a point made from an input of the case model reads as the input's meaning (its value where the meaning is empty), never with the internal name; the answer on the other side of the threshold carries the model's `decides`. A point already open in the same words takes the input over.
+Final review: an answer leaves a point's rung as it was, so `owner` marks only points that were shown as cards: they alone count for "Asked" and for the limit on cards.
+Final review: when the writer fails in a first run, the text and `engine_wait` name `engine_answer(run_id, answers=[])`; `engine_resume` still refuses a finished run.
+Final review: a run opened before the desk makes no draft case model.
+Final review, known limit: owner facts, points of the intent and inputs of the case model carry no need. An answer to one of them works through the case model, the chair and the writer, not through a need that is concluded again.

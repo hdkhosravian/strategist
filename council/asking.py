@@ -51,7 +51,7 @@ def clean_intent(raw) -> dict | None:
     return dict(found, assumed=[name for name in texts(raw.get("assumed")) if name in found]) if found else None
 
 def raise_point(eng, text: str, kind: str = "fact", needs: tuple = (), source: str = "", input: str | None = None) -> int | None:
-    """Keep one point and return its id. The same question in other words only adds its needs to the first one."""
+    """Keep one point and return its id. The same question in other words only adds its needs and its input to the first one."""
     from .engine import _similar                          # engine imports this module
     text = (text or "").strip()[:300]
     if not text:
@@ -61,9 +61,9 @@ def raise_point(eng, text: str, kind: str = "fact", needs: tuple = (), source: s
             for point in points(eng):
                 other = input and point["input"] not in (None, input)    # two inputs of the case model stay two points
                 if not other and _similar(text, point["text"]):
-                    merged = list(dict.fromkeys([*point["needs"], *needs]))
-                    if merged != point["needs"]:
-                        eng.b("point_update", run_id=eng.run_id, point_id=point["id"], needs=merged)
+                    merged = dict(needs=list(dict.fromkeys([*point["needs"], *needs])), input=point["input"] or input)
+                    if merged != dict(needs=point["needs"], input=point["input"]):
+                        eng.b("point_update", run_id=eng.run_id, point_id=point["id"], **merged)
                     return point["id"]
             return eng.b("point", run_id=eng.run_id, text=text, kind=kind, needs=list(needs), source=source, input=input,
                          status=STATUS.get(kind, "raised"), rung="not_owner" if kind == "world" else None)["point_id"]
@@ -133,12 +133,12 @@ def _quoted(quote: str, texts: list[str]) -> bool:
     letter = "[\\w\u200c]"                                       # the Persian half-space joins one word, it does not end it
     return len(re.findall(f"{letter}+", quote)) >= 2 and any(re.search(f"(?<!{letter}){re.escape(quote)}(?!{letter})", text) for text in texts)
 
-def numeric_options(value: float, flips_at: float, unit: str) -> list[dict]:
+def numeric_options(value: float, flips_at: float, unit: str, decides: str = "") -> list[dict]:
     """The two answers of a number, the assumed side first."""
     side, other = ("below", "above") if value < flips_at else ("above", "below")
     at = f"{calc.show(flips_at)} {unit}".strip()                # a draft may give no unit
     return [dict(label=f"{side} {at} (assumed: {calc.show(value)})", leads_to="the advice as written"),
-            dict(label=f"{other} {at}", leads_to="the advice changes")]
+            dict(label=f"{other} {at}", leads_to="the advice changes" + (f": {decides}" if decides else ""))]
 
 def half_passed(eng) -> bool:
     """A card late in a run is not answered in time."""
@@ -187,7 +187,7 @@ def answer(run_id: str, replies: list[dict]) -> dict:
                 continue
             words = options[choice - 1]["label"]
         _inbox_file(run_id, point_id, f"{point['text']}\nThe owner's answer: {words}\n")
-        board.handle("point_update", dict(run_id=run_id, point_id=point_id, status="answered", rung="owner", answer=words))
+        board.handle("point_update", dict(run_id=run_id, point_id=point_id, status="answered", answer=words))      # the rung still says whether it was a card
         done["answered"].append(point_id)
     return done
 
@@ -221,13 +221,19 @@ def apply(eng) -> list[str]:
             applied.append(name)
     return again
 
-def _case(eng, title: str) -> tuple[dict, dict, str]:
-    """The inputs, swings and unit of a stored case model, by input name."""
+def _case(eng, title: str) -> tuple[dict, dict, str, str]:
+    """The inputs and swings of a stored case model, by input name, its unit, and what its result decides."""
     body = eng.bodies("case_model").get(title) or {}
     request, result = body.get("request", {}), body.get("result", {})
     # A model without a threshold has no point where the advice changes: its numbers are judged like any other point.
     swings = {s["name"]: s for s in result.get("swings", [])} if result.get("threshold") is not None else {}
-    return {i["name"]: i for i in request.get("inputs", [])}, swings, str(request.get("unit") or "")[:40].strip()
+    return ({i["name"]: i for i in request.get("inputs", [])}, swings, str(request.get("unit") or "")[:40].strip(),
+            _fold(request.get("decides") or "")[:300])
+
+def _subject(item: dict) -> str:
+    """An input of the case model in the words of the case: its name is only for the formula."""
+    text = _fold(item["meaning"]) or f"a figure that the calculation takes as {calc.show(float(item['value']))}"
+    return text[:1].upper() + text[1:]
 
 def gate(eng) -> dict:
     """Which waiting points become cards. The model only sorts them; the five tests are applied here, in a fixed order.
@@ -237,10 +243,10 @@ def gate(eng) -> dict:
     if "owner_said" not in eng.frame:                 # opened before the desk: nothing to sort and no model call
         return done
     draft = eng.bodies("case_model").get("Case model draft") or {}
-    inputs, swings, unit = _case(eng, "Case model draft")
+    inputs, swings, unit, decides = _case(eng, "Case model draft")
     for name, item in inputs.items():
         if item["from"] == "assumption":
-            raise_point(eng, f"{name}: {item['meaning']}", source="case_model", input=name)
+            raise_point(eng, _subject(item), source="case_model", input=name)
     every = {p["id"]: p for p in points(eng)}
 
     def show_cards():                                     # every open card of the run: a resumed round keeps the earlier ones
@@ -314,7 +320,7 @@ def gate(eng) -> dict:
                     close(point, "assumed", "same_advice", input=name)
                     continue
                 found = dict(input=name, flips_at=swing["flips_at"], unit=unit or None,
-                             options=numeric_options(float(inputs[name]["value"]), swing["flips_at"], unit))
+                             options=numeric_options(float(inputs[name]["value"]), swing["flips_at"], unit, decides))
             elif _advices(item["options"]) < 2:
                 close(point, "assumed", "same_advice")
                 continue
@@ -360,6 +366,7 @@ def _worth(run_id: str, path=None) -> dict:
 
 def _line(point: dict) -> str:
     text, options = _fold(point["text"]), point["options"] or []
+    text += "" if text[-1:] in ".!?\u061f" else "."
     if len(options) < 2:
         return f"- {text} Not confirmed by you."
     if point["flips_at"] is None:
@@ -408,7 +415,7 @@ def close(eng) -> str:
         eng.b("point_update", run_id=eng.run_id, point_id=point["id"], **changes)
 
     every = points(eng)
-    inputs, swings, unit = _case(eng, "Case model")
+    inputs, swings, unit, decides = _case(eng, "Case model")
     for point in every:
         if point["status"] == "raised" and point["kind"] in OWNER_KINDS:
             change(point, status="assumed", rung="late")
@@ -428,7 +435,7 @@ def close(eng) -> str:
             if not unjudged and (point["status"] == "assumed" or state == ("expired", "late")):
                 found.update(status="assumed", rung="same_advice")
         elif point["status"] != "answered" and not unjudged:  # the answers name the final threshold
-            found["options"] = numeric_options(float(inputs[point["input"]]["value"]), flips_at, unit)
+            found["options"] = numeric_options(float(inputs[point["input"]]["value"]), flips_at, unit, decides)
             # Judged harmless, or never judged by the gate (late and without answers), and it decides after all.
             # Research or a need was to settle it, and the final model still had to assume it.
             if (state == ("assumed", "same_advice") or state == ("assumed", "late") and not point["options"]
@@ -445,14 +452,12 @@ def register(eng) -> list[dict]:
     """The assumptions the decision rests on: the red team's, and each one of the case model that could change the answer."""
     if "owner_said" not in eng.frame:                 # opened before the desk
         return []
-    inputs, swings, unit = _case(eng, "Case model")
+    inputs, swings, unit, _ = _case(eng, "Case model")
     flips = {name: swing["flips_at"] for name, swing in swings.items() if swing["flips_at"] is not None}
     held = {p["input"] for p in points(eng) if p["status"] != "withdrawn"}
     for name, item in inputs.items():
         if item["from"] == "assumption" and name in flips and name not in held:
-            point_id = raise_point(eng, f"{name}: {item['meaning']}", "world", source="case_model", input=name)
-            if point_id:                              # the same words may already stand as a point without the input
-                eng.b("point_update", run_id=eng.run_id, point_id=point_id, input=name)
+            raise_point(eng, _subject(item), "world", source="case_model", input=name)
     attack = (eng.bodies("red_team").get("Red team") or {}).get("attack") or {}
     weakest = str(attack.get("weakest_assumption") or "")[:300]
     from .engine import _similar                      # engine imports this module

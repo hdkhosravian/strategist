@@ -140,7 +140,9 @@ def _alive(runs, run_id):
 
 
 def _answer_waits(runs, run_id):
-    """Whether a revision has something to do: its last one did not end well, or an answer file came after the run read its inbox."""
+    """Whether a revision has something to do: its last one did not end well, the stored answer is the note that the writer
+    failed, or an answer file came after the run read its inbox."""
+    from . import engine
     def load(path):
         try:
             return json.loads(path.read_text(encoding="utf-8"))
@@ -152,6 +154,9 @@ def _answer_waits(runs, run_id):
             if state.get("phase") != "done":
                 return True
             break
+    stored = runs / f"{run_id}.answer.md"
+    if stored.exists() and engine.NOT_WRITTEN in stored.read_text(encoding="utf-8", errors="replace"):
+        return True
     memory = load(runs / f"memory-{run_id}.json")
     read = {*memory.get("inbox_seen", []), *memory.get("answers_applied", [])}
     return any(f.name not in read for f in (runs.parent.parent / "inbox" / run_id).glob("answer-*.md"))
@@ -290,8 +295,8 @@ def engine_wait(request):
         try:
             out["open_points"] = asking.open_points(state["run_id"])
             if _answer_waits(path.parent, state["run_id"]) and not _alive(path.parent, state["run_id"]):
-                out["next"] = (f"An answer of the owner came too late for this text. First give the owner the present answer, as said below, then call "
-                               f"engine_answer(run_id=\"{state['run_id']}\", answers=[]), which writes it again with that answer. " + out["next"])
+                out["next"] = (f"This text is to be written again: an answer of the owner came too late for it, or its writing failed. First give the "
+                               f"owner the present text, as said below, then call engine_answer(run_id=\"{state['run_id']}\", answers=[]). " + out["next"])
         except (KeyError, ValueError):                   # no run, or one that this board does not hold
             pass
     return out
@@ -404,7 +409,8 @@ TOOLS["engine_answer"] = (engine_answer, "Pass the owner's answers to an engine 
                           "point_id = the id from engine_wait: of a card while the run works, from open_points once it is done; and either "
                           "choice = the answer's number, 1 for the first, "
                           "or text = the owner's own words); optional minutes (5 to 120, default 20). A finished run is written "
-                          "again (returns job_id for engine_wait); answers=[] restarts a revision that was cut off. Do what "
+                          "again (returns job_id for engine_wait); answers=[] restarts a revision that was cut off, uses an answer that came too "
+                          "late, or writes an answer whose writing failed. Do what "
                           "next says.")
 REQUIRED["owner_cards"] = ["cards"]
 REQUIRED["engine_answer"] = ["run_id", "answers"]

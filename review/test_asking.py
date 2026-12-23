@@ -127,9 +127,9 @@ class GateTests(DeskCase):
                 "Will the central bank raise rates this quarter?": dict(kind="world"),
                 "Does the owner want to keep the shop at all?": dict(kind="goal"),
                 "Is the owner allowed to sublet?": dict(kind="authority"),
-                "What will the landlord pay for leaving?": dict(same_as="offer: what the landlord pays"),
-                "offer: what the landlord pays": dict(input="offer"),
-                "months: months until the lease ends": dict(input="months")}
+                "What will the landlord pay for leaving?": dict(same_as="What the landlord pays"),
+                "What the landlord pays": dict(input="offer"),
+                "Months until the lease ends": dict(input="months")}
         with mock.patch.object(eng.model, "ask", side_effect=lambda *a, **k: self.judge(eng, said)) as ask:
             done = asking.gate(eng)
         self.assertEqual({p["text"]: (p["status"], p["rung"]) for p in asking.points(eng)}, {
@@ -142,8 +142,8 @@ class GateTests(DeskCase):
             "Does the owner want to keep the shop at all?": ("asked", "owner"),
             "Is the owner allowed to sublet?": ("assumed", "over_budget"),
             "What will the landlord pay for leaving?": ("withdrawn", "merged"),
-            "offer: what the landlord pays": ("asked", "owner"),
-            "months: months until the lease ends": ("assumed", "same_advice")})
+            "What the landlord pays": ("asked", "owner"),
+            "Months until the lease ends": ("assumed", "same_advice")})
         self.assertEqual(ask.call_count, 1)
         self.assertIn("The landlord offered nothing in writing", ask.call_args.args[3])
         offer = next(p for p in asking.points(eng) if p["input"] == "offer")
@@ -226,6 +226,30 @@ class GateTests(DeskCase):
         self.assertEqual([rungs[text] == "research" for text in held + free], [False] * 3 + [True] * 2, rungs)
         self.assertEqual([item["question"] for _, item in eng.backlog], free)
 
+    def test_an_input_that_a_point_already_asks_about_gives_that_point_its_number(self):
+        eng = self.start()
+        first = asking.raise_point(eng, "Months until the lease ends?", source="open")
+        self.assertEqual(asking.raise_point(eng, "Months until the lease ends", source="case_model", input="months"), first)
+        self.assertEqual([p["input"] for p in asking.points(eng)], ["months"])
+
+    def test_an_input_without_a_meaning_is_shown_by_its_value(self):
+        eng = self.start()
+        inputs = [dict(CASE["request"]["inputs"][0], meaning=" "), *CASE["request"]["inputs"][1:]]
+        eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model", body=dict(CASE, request=dict(CASE["request"], inputs=inputs)))
+        self.assertEqual([p["text"] for p in asking.register(eng)], ["A figure that the calculation takes as 300,000,000"])
+
+    def test_a_corrected_assumption_is_not_a_question_that_was_asked(self):
+        eng = self.start()
+        for text in ("Which bank holds the deposit?", "Is subletting allowed?"):
+            point = board.handle("point", dict(run_id=eng.run_id, kind="fact", text=text, needs=[], source="open", status="assumed",
+                                               rung="undoable", options=TWO))["point_id"]
+            asking.answer(eng.run_id, [dict(point_id=point, choice=2)])
+        self.assertIn("Asked 0; answered 2; answers that differed from the assumption 2.", asking.ledger(eng))
+        texts = ["Does the owner want to keep the shop at all?", "How much cash is in reserve?"]
+        for text in texts:
+            asking.raise_point(eng, text)
+        self.assertEqual(len(self.decide(eng, {text: {} for text in texts})["asked"]), 2)       # the two cards of the run are still free
+
     def test_a_point_that_goes_to_research_keeps_the_input_it_stands_for(self):
         eng = self.start()
         eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model draft", body=CASE)
@@ -252,7 +276,7 @@ class GateTests(DeskCase):
         eng = self.start()
         eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model draft",
               body=dict(CASE, request=dict(CASE["request"], unit="")))
-        done = self.decide(eng, {"offer: what the landlord pays": dict(input="offer"), "months: months until the lease ends": dict(input="months")})
+        done = self.decide(eng, {"What the landlord pays": dict(input="offer"), "Months until the lease ends": dict(input="months")})
         offer = next(p for p in asking.points(eng) if p["input"] == "offer")
         self.assertEqual((done["asked"], offer["unit"]), ([offer["id"]], None))
         self.assertEqual([o["label"] for o in offer["options"]], ["above 210,000,000 (assumed: 300,000,000)", "below 210,000,000"])
@@ -335,8 +359,8 @@ class CloseTests(DeskCase):
     def test_the_closing_list_holds_what_can_change_the_answer_and_nothing_else(self):
         eng = self.start()
         self.make(eng, "Does the owner want to keep the shop at all?", "asked", "owner", options=TWO)
-        self.make(eng, "offer: what the landlord pays", "assumed", "same_advice", input="offer")
-        self.make(eng, "months: months until the lease ends", "assumed", "same_advice", input="months")
+        self.make(eng, "What the landlord pays", "assumed", "same_advice", input="offer")
+        self.make(eng, "Months until the lease ends", "assumed", "same_advice", input="months")
         self.make(eng, "Which bank holds the deposit?", "assumed", "undoable", options=TWO)
         self.make(eng, "Is the owner allowed to sublet?", "assumed", "over_budget", options=TWO)
         self.make(eng, "How much cash is in reserve?", "raised", None)
@@ -345,13 +369,13 @@ class CloseTests(DeskCase):
         self.assertEqual(asking.close(eng).splitlines(), [
             "OWNER POINTS, for the closing list of the details, in this order:",
             "- Does the owner want to keep the shop at all? Assumed: keep (assumed). Otherwise: leave.",
-            "- offer: what the landlord pays Assumed: above 210,000,000 toman (assumed: 300,000,000). It changes the answer past 210,000,000 toman.",
+            "- What the landlord pays. Assumed: above 210,000,000 toman (assumed: 300,000,000). It changes the answer past 210,000,000 toman.",
             "- Is the owner allowed to sublet? Assumed: keep (assumed). Otherwise: leave.",
             "- How much cash is in reserve? Not confirmed by you.",
             "- Which bank holds the deposit? Assumed: keep (assumed). Otherwise: leave."])
         states = {p["text"]: (p["status"], p["rung"]) for p in asking.points(eng)}
-        self.assertEqual(states["offer: what the landlord pays"], ("expired", "late"))
-        self.assertEqual(states["months: months until the lease ends"], ("assumed", "same_advice"))
+        self.assertEqual(states["What the landlord pays"], ("expired", "late"))
+        self.assertEqual(states["Months until the lease ends"], ("assumed", "same_advice"))
         self.assertEqual(states["How much cash is in reserve?"], ("assumed", "late"))
         self.assertEqual(asking.lessons(eng), [f"WEAKNESS general {eng.frame['field']} assumed_point_decided"])
         self.assertIn("Assumed points that the final case model showed to decide the answer: 1.", asking.ledger(eng))
@@ -359,7 +383,7 @@ class CloseTests(DeskCase):
 
     def test_closing_again_keeps_an_answer_and_a_blank_unit_leaves_no_space(self):
         eng = self.start()
-        card = self.make(eng, "offer: what the landlord pays", "asked", "owner", input="offer", options=TWO)
+        card = self.make(eng, "What the landlord pays", "asked", "owner", input="offer", options=TWO)
         eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model", body=dict(CASE, request=dict(CASE["request"], unit="")))
         first = asking.close(eng)
         self.assertIn("It changes the answer past 210,000,000.", first)
@@ -416,7 +440,7 @@ class CloseTests(DeskCase):
 
     def test_a_point_the_gate_never_judged_is_moved_up_when_it_decides(self):
         eng = self.start()
-        self.make(eng, "offer: what the landlord pays", "raised", None, input="offer")
+        self.make(eng, "What the landlord pays", "raised", None, input="offer")
         self.case(eng)
         self.assertIn("It changes the answer past 210,000,000 toman.", asking.close(eng))
         self.assertEqual(self.states(eng), [("expired", "late", 210e6, True)])
@@ -428,7 +452,7 @@ class CloseTests(DeskCase):
                                     ("said", "assumption", ("settled", "said")), ("research", "row 1", ("settled", "research"))):
             with self.subTest(rung=rung, source=source):
                 eng = self.start()
-                self.make(eng, "offer: what the landlord pays", "settled", rung, input="offer")
+                self.make(eng, "What the landlord pays", "settled", rung, input="offer")
                 inputs = [dict(CASE["request"]["inputs"][0], **{"from": source}), *CASE["request"]["inputs"][1:]]
                 swings = CASE["result"]["swings"][source != "assumption":]             # the calculator moves only what is assumed
                 eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model",
@@ -483,7 +507,7 @@ class RegisterTests(DeskCase):
         self.assertEqual([p["id"] for p in asking.register(eng)], [world, offer])     # asked again, nothing is raised twice
         text = asking.register_text(register)
         self.assertEqual(text.splitlines()[0], self.HEAD)
-        self.assertIn(f"[{offer}] offer: what the landlord pays (the answer changes past 210,000,000 toman)", text)
+        self.assertIn(f"[{offer}] What the landlord pays (the answer changes past 210,000,000 toman)", text)
         decision = FakeModel().reply(engine.committee.DECISION, "", 1)
         self.assertEqual(engine.committee.uncovered(decision, [world, offer]), [world, offer])
         covered = dict(decision, reverses=[dict(sign="a written offer arrives", threshold="any sum", by="2027-01-10", covers=[offer, 999])])
@@ -565,7 +589,7 @@ class RegisterTests(DeskCase):
 
     def judged(self, eng, rung):
         """A world point as the gate leaves it: it has answers, and the number of the case model it stands for."""
-        point = board.handle("point", dict(run_id=eng.run_id, kind="world", text="offer: what the landlord pays", needs=[], source="case_model",
+        point = board.handle("point", dict(run_id=eng.run_id, kind="world", text="What the landlord pays", needs=[], source="case_model",
                                            input="offer", status="assumed", rung=rung, options=TWO))["point_id"]
         if rung != "same_advice":                           # the gate keeps the draft's flip value on these
             board.handle("point_update", dict(run_id=eng.run_id, point_id=point, flips_at=210e6, unit="toman"))
@@ -585,7 +609,7 @@ class RegisterTests(DeskCase):
                     asking.close(eng)
                     self.assertEqual([(p["status"], p["rung"]) for p in asking.points(eng)], [("assumed", "same_advice")])
                 self.model(eng, 210e6)
-                self.assertIn("offer: what the landlord pays", asking.close(eng))
+                self.assertIn("What the landlord pays", asking.close(eng))
                 self.assertEqual([(p["id"], p["status"], p["rung"]) for p in asking.points(eng)], [(point, "expired", "late")])
                 self.assertIn("showed to decide the answer: 1.", asking.ledger(eng))
                 self.assertEqual(len(asking.lessons(eng)), 1)
@@ -823,6 +847,66 @@ class BetweenTests(EngineCase):
                            (record, "Facts that only the owner has, not given:")):
             line = next(line for line in text.splitlines() if mark in line)
             self.assertEqual((reserve in line, clause in line), (False, True), line)
+
+
+    def test_a_card_on_a_number_speaks_of_the_thing_and_of_what_follows(self):
+        model = SavingModel(researchable=False)
+        eng = self.engine(model)
+        cards = []
+        real = eng.save_state
+        with mock.patch.object(eng, "save_state", side_effect=lambda **more: cards.extend(more.get("cards", [])) or real(**more)):
+            eng.run(self.QUESTION, tier="standard", minutes=60)
+        card = next(c for c in cards if "saving" in c["text"])
+        self.assertEqual(card["text"], "Monthly saving of leaving")
+        self.assertEqual(card["options"], [
+            dict(label="above 45 million (assumed: 50)", leads_to="the advice as written"),
+            dict(label="below 45 million", leads_to="the advice changes: Above zero leaving pays, below zero staying does.")])
+        shown = board_mcp.engine_wait({"job_id": "job-between1", "seconds": 1})
+        self.assertIn("2. below 45 million: the advice changes: Above zero leaving pays, below zero staying does.", str(shown["open_points"]))
+        self.assertIn("- Monthly saving of leaving. Assumed: above 45 million", model.told(engine.ANSWER)[0])
+        for text in (str(shown["open_points"]), asking.ledger(eng), model.told(engine.ANSWER)[0].split("OWNER POINTS")[-1].split("CASE MODEL")[0]):
+            self.assertNotIn("saving: ", text)
+
+    def test_an_answer_that_could_not_be_written_is_written_by_the_way_its_text_names(self):
+        def fail(text):
+            raise engine.EngineError("bad reply")
+        model = SavingModel()
+        model.hooks[id(engine.ANSWER)] = fail
+        eng = self.ran(model)
+        waited = board_mcp.engine_wait({"job_id": "job-between1", "seconds": 1})
+        self.assertIn("this is not the written answer", waited["answer"])
+        self.assertIn("engine_answer with answers=[]", waited["answer"])
+        self.assertNotIn("resume the run", waited["answer"])
+        self.assertIn(f'engine_answer(run_id="{eng.run_id}", answers=[])', waited["next"])
+        with mock.patch("subprocess.Popen") as popen:
+            popen.return_value.pid = 0
+            self.assertIn("job_id", board_mcp.engine_answer({"run_id": eng.run_id, "answers": []}))
+            self.assertIn("--revise", popen.call_args.args[0])
+        eng.lock_path(eng.run_id).unlink()
+        model.hooks.clear()
+        self.assertTrue(self.engine(model, "job-between2").revise(eng.run_id))
+        waited = board_mcp.engine_wait({"job_id": "job-between2", "seconds": 1})
+        self.assertNotIn("not the written answer", waited["answer"])
+        self.assertNotIn("answers=[]", waited["next"])
+
+    def test_a_run_from_before_the_desk_pays_for_no_draft(self):
+        def stop(text):
+            raise engine.EngineStopped("refused", "no more")
+        model = SavingModel()
+        model.hooks[id(engine.NEEDS)] = stop
+        eng = self.engine(model)
+        self.assertIsNone(eng.run(self.QUESTION, tier="standard", minutes=60))
+        db = board.connect()
+        row = db.execute("SELECT id, body FROM analyses WHERE run=? AND kind='scout' ORDER BY id LIMIT 1", (eng.run_id,)).fetchone()
+        frame = json.loads(row["body"])
+        del frame["owner_said"]
+        db.execute("UPDATE analyses SET body=? WHERE id=?", (json.dumps(frame), row["id"]))
+        db.commit()
+        db.close()
+        model = SavingModel()
+        again = self.engine(model, "job-between2")
+        self.assertTrue(again.run(self.QUESTION, tier="standard", minutes=60, run_id=eng.run_id))
+        self.assertEqual((len(model.told(engine.CASE)), list(again.bodies("case_model"))), (1, ["Case model"]))
 
 
 class RunTests(EngineCase):

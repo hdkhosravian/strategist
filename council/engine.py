@@ -70,6 +70,7 @@ ESTIMATORS = (("strong", "the base rate of comparable events, then what is diffe
               ("strong", "each actor's incentives, limits and next dated decision"),
               ("mid", "costly actions and physical indicators, ignoring statements"),
               ("mid", "the strongest case for yes and the strongest case for no, weighed against each other"))
+NOT_WRITTEN = "The final writing step failed, so this is not the written answer."      # the board's tools look for it in a stored answer
 MAX_ROUNDS = {"quick": 1, "standard": 2, "deep": 4}
 RUNG_WEIGHT = {1: 3.0, 2: 2.6, 3: 2.2, 4: 1.8, 5: 1.4, 6: 0.6, 7: 0.3}
 RELIABILITY_WEIGHT = {"A": 1.0, "B": 0.9, "C": 0.75, "D": 0.5, "E": 0.3, "F": 0.5}
@@ -1905,8 +1906,7 @@ class Engine:
             self.note_error("answer", exc)
             self.writer_failed = True
             # No written answer: say so first, so that nobody takes the research notes below for one.
-            text = ("The final writing step failed, so this is not the written answer. Below are the council's research notes; "
-                    "resume the run to have the answer written.\n\n"
+            text = (NOT_WRITTEN + " Below are the council's research notes; the tool engine_answer with answers=[] has the answer written.\n\n"
                     + (f"{forecast['event']}: {forecast['probability']:.0%}\n\n" if forecast else "") + self.digest(40000))
             return self.check_answer(text, forecast)
         text = self.edit_answer(text, self._safe(self.trade_odds, text) or "", case + meeting)
@@ -2161,7 +2161,8 @@ class Engine:
             self.supervise()
             self.work_round()                       # second opinions and reworked needs
             self.examine()
-            if round_number == 1 and self.budget_left() >= 0.15:     # the owner is asked once, on what the first findings leave open
+            # The owner is asked once, on what the first findings leave open. A run from before the desk has no gate to draft for.
+            if round_number == 1 and "owner_said" in self.frame and self.budget_left() >= 0.15:
                 self._safe(self.case_model, True)
                 self._safe(asking.gate, self)
             interim = self.answer_draft()
