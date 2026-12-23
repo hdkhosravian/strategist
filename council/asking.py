@@ -3,7 +3,9 @@ The council settles or assumes what it can, so that the owner is asked little an
 import os
 import re
 import threading
+import unicodedata
 import uuid
+from collections import Counter
 from datetime import datetime
 
 from . import board, calc, persian, prompts, web_mcp
@@ -101,9 +103,18 @@ def check_card(card: dict) -> list[str]:
         problems.append("the answers lead to the same advice")
     return problems
 
+def _script(text: str) -> str | None:
+    """The script of most letters of a text ("ARABIC", "LATIN"), None without letters."""
+    letters = Counter(unicodedata.name(c, "").split(" ")[0] for c in text if c.isalpha())
+    return max(letters, key=letters.get) if letters else None
+
 def _tells(text: str, said: str, question: str) -> bool:
     """Whether a text holds a word, name, code or figure that only the owner used: it must not become a web query.
-    It fails closed; a refused point only goes on to the next tests."""
+    It fails closed; a refused point only goes on to the next tests. Words of two scripts cannot be compared, so a text in
+    another script than any sentence of the owner is refused whole. What still passes: a detail in other words of the same script."""
+    if any(script and script != _script(text) for script in map(_script, re.split(r"[.!?;\n\u061f\u061b]", said))):
+        return True
+
     def tokens(value):
         value = str(value).translate(persian.ARABIC)
         found = set()
@@ -161,7 +172,7 @@ def answer(run_id: str, replies: list[dict]) -> dict:
     for reply in replies:
         point_id, choice, text = reply.get("point_id"), reply.get("choice"), reply.get("text")
         point = every.get(point_id) if type(point_id) is int else None
-        if point is None or point["status"] not in ("asked", "assumed", "expired", "answered"):
+        if point is None or point["status"] not in ("asked", "assumed", "expired", "answered", "listed"):
             done["refused"].append(f"point {point_id}: not a point of this run")
             continue
         options = point["options"] or []
@@ -171,7 +182,8 @@ def answer(run_id: str, replies: list[dict]) -> dict:
             continue
         if choice is not None:
             if type(choice) is not int or not 1 <= choice <= len(options):
-                done["refused"].append(f"point {point_id}: choice must be 1 to {len(options)}")
+                done["refused"].append(f"point {point_id}: " + (f"choice must be 1 to {len(options)}" if options else
+                                                               "it has no numbered answers, give the owner's own words as text"))
                 continue
             words = options[choice - 1]["label"]
         _inbox_file(run_id, point_id, f"{point['text']}\nThe owner's answer: {words}\n")
@@ -197,6 +209,8 @@ def apply(eng) -> list[str]:
         return []
     needs = {p["id"]: p["needs"] for p in points(eng)}
     done = eng.progress.setdefault("answers_done", {})            # by file: the needs that already got its verdict
+    if any(name not in done for name in new):                     # a file that only a need waits for is no news to the case model
+        eng.progress["case_stale"] = True
     todo = {name: [n for n in needs.get(point, []) if n not in done.get(name, []) and eng.answer_tries.get((name, n), 0) < 2]
             for name, point in new.items()}                       # one retry in a process, then the next start
     again = eng.reconclude(list(dict.fromkeys(n for ids in todo.values() for n in ids)))
@@ -277,18 +291,19 @@ def gate(eng) -> dict:
         quote = _norm(item.get("said"))
         name = point["input"] if point["input"] in swings else item.get("input")
         swing = swings.get(name)
+        stands_for = point["input"] or (name if name in inputs else None)       # the close looks there whether it was settled
         if other and other is not point and other["status"] != "withdrawn":
             other["needs"] = list(dict.fromkeys([*other["needs"], *point["needs"]]))
             other["input"] = other["input"] or point["input"]                # the assumption lives on in the point that stays
             eng.b("point_update", run_id=eng.run_id, point_id=other["id"], needs=other["needs"], input=other["input"])
-            close(point, "withdrawn", "merged")
+            close(point, "withdrawn", "merged", sign=str(other["id"]))         # where open_facts() finds the answer
         elif _quoted(quote, own):
             close(point, "settled", "said", answer=item["said"][:4000])
         elif _norm(item.get("found")) in answered:
-            close(point, "settled", "found")
+            close(point, "settled", "found", input=stands_for)
         elif (item["researchable"] and point["source"] != "intent" and eng.owner_material() == 0      # it becomes web queries,
               and not _tells(point["text"], owners, eng.question)):                                  # and the intent is the owner's
-            close(point, "settled", "research")
+            close(point, "settled", "research", input=stands_for)
             research.append(("assumptions", dict(
                 lens="Case inputs", title=point["text"][:150], question=point["text"], serves=eng.frame["resolution"][:500],
                 changes_if="the result of the case model crosses its threshold", decisive=False,
@@ -334,11 +349,11 @@ def gate(eng) -> dict:
 def _fold(text) -> str:
     return " ".join(str(text).split())
 
-def _worth(eng) -> dict:
+def _worth(run_id: str, path=None) -> dict:
     """Each need's weight, whether it is decisive and still a gap, by id."""
-    db = board.connect(eng.path)
+    db = board.connect(path)
     try:
-        rows = db.execute("SELECT id, value, uncertainty, decisive, status FROM needs WHERE run=?", (eng.run_id,)).fetchall()
+        rows = db.execute("SELECT id, value, uncertainty, decisive, status FROM needs WHERE run=?", (run_id,)).fetchall()
     finally:
         db.close()
     return {r["id"]: (r["value"] * r["uncertainty"], bool(r["decisive"]) and r["status"] == "gap") for r in rows}
@@ -352,6 +367,37 @@ def _line(point: dict) -> str:
     else:
         then = f"It changes the answer past {f'{calc.show(point['flips_at'])} {point['unit'] or ''}'.strip()}."
     return f"- {text} Assumed: {_fold(options[0]['label']).rstrip('.')}. {then}"
+
+def _closing(every: list[dict], worth: dict) -> list[dict]:
+    """The points of the closing list in its order: what was asked or decides, what was assumed, then one document."""
+    order = [("expired", "owner"), ("expired", "late"), *(("assumed", rung) for rung in ("over_budget", "late", "bad_card", "undoable"))]
+    shown = [p for state in order for p in every if (p["status"], p["rung"]) == state][:CLOSING_LINES]
+    if len(shown) < CLOSING_LINES:
+        gaps = [(max(worth[n][0] for n in p["needs"] if n in worth and worth[n][1]), p) for p in every
+                if p["status"] == "listed" and any(worth.get(n, (0, False))[1] for n in p["needs"])]
+        if gaps:
+            shown.append(max(gaps, key=lambda g: g[0])[1])
+    return shown
+
+def open_points(run_id: str) -> list[dict]:
+    """What the owner can still answer once the run is done: the closing list, then whatever else was assumed."""
+    every = board.handle("points", dict(run_id=run_id))["points"]
+    shown = _closing(every, _worth(run_id))
+    shown += [p for p in every if p["status"] in ("expired", "assumed") and p not in shown]
+    return [dict(id=p["id"], text=p["text"], answers=[f"{n}. {o['label']}: {o['leads_to']}" for n, o in enumerate(p["options"] or [], 1)])
+            for p in shown[:10]]
+
+def open_facts(eng) -> list[str]:
+    """The facts only the owner has that neither the owner's own words nor an answer have given."""
+    from .engine import _similar                      # engine imports this module
+    every = {p["id"]: p for p in points(eng)}
+
+    def given(point):
+        while point and point["rung"] == "merged":
+            point = every.get(int(point["sign"] or 0))
+        return bool(point) and (point["status"] == "answered" or (point["status"], point["rung"]) == ("settled", "said"))
+    known = [p["text"] for p in every.values() if given(p)]
+    return [fact for fact in eng.frame.get("owner_facts") or [] if not any(_similar(fact[:300], text) for text in known)]
 
 def close(eng) -> str:
     """Give every point its last state and return the writer's closing list. A revision calls it again."""
@@ -384,18 +430,14 @@ def close(eng) -> str:
         elif point["status"] != "answered" and not unjudged:  # the answers name the final threshold
             found["options"] = numeric_options(float(inputs[point["input"]]["value"]), flips_at, unit)
             # Judged harmless, or never judged by the gate (late and without answers), and it decides after all.
-            if state == ("assumed", "same_advice") or state == ("assumed", "late") and not point["options"]:
+            # Research or a need was to settle it, and the final model still had to assume it.
+            if (state == ("assumed", "same_advice") or state == ("assumed", "late") and not point["options"]
+                    or state in (("settled", "research"), ("settled", "found")) and inputs[point["input"]]["from"] == "assumption"):
                 found.update(status="expired", rung="late")
         change(point, **found)
 
-    order = [("expired", "owner"), ("expired", "late"), *(("assumed", rung) for rung in ("over_budget", "late", "bad_card", "undoable"))]
-    lines = [_line(p) for state in order for p in every if (p["status"], p["rung"]) == state][:CLOSING_LINES]
-    if len(lines) < CLOSING_LINES:
-        worth = _worth(eng)
-        gaps = [(max(worth[n][0] for n in p["needs"] if n in worth and worth[n][1]), p) for p in every
-                if p["status"] == "listed" and any(worth.get(n, (0, False))[1] for n in p["needs"])]
-        if gaps:
-            lines.append(f"- A document would settle: {_fold(max(gaps, key=lambda g: g[0])[1]['text'])}")
+    lines = [f"- A document would settle: {_fold(p['text'])}" if p["status"] == "listed" else _line(p)
+             for p in _closing(every, _worth(eng.run_id, eng.path))]
     eng.save_state(cards=[])
     return "OWNER POINTS, for the closing list of the details, in this order:\n" + "\n".join(lines) + "\n" if lines else ""
 
@@ -460,7 +502,7 @@ def ledger(eng) -> str:
                for p in every if p["status"] != "listed")]
     listed = [p for p in every if p["status"] == "listed"]
     if listed:
-        worth = _worth(eng)
+        worth = _worth(eng.run_id, eng.path)
         listed.sort(key=lambda p: -max((worth[n][0] for n in p["needs"] if n in worth), default=0))
         lines += ["Documents that would settle a gap:", *(f"- {_fold(p['text'])}" for p in listed[:3])]
     return "\n".join(lines) + "\n"

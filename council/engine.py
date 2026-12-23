@@ -460,7 +460,7 @@ class Engine:
                 self._write(f"memory-{self.run_id}.json", dict(
                     scores=self.scores, used_urls={k: sorted(v) for k, v in self.used_urls.items()}, prices=self.prices, backlog=self.backlog,
                     inbox_seen=self.progress.get("inbox_seen", []), answers_applied=self.progress.get("answers_applied", []),
-                    answers_done=self.progress.get("answers_done", {})))
+                    answers_done=self.progress.get("answers_done", {}), case_stale=self.progress.get("case_stale", False)))
 
     def _write(self, name, value):
         self._save_text(name, json.dumps(value, ensure_ascii=False))
@@ -1567,22 +1567,24 @@ class Engine:
         """The case as one calculation: its result, its range, and the inputs on which the answer hangs (calc.study).
         Returns text for the chair, the writer and the editor, "" when the case cannot be computed. It holds the owner's
         own figures, so it never joins MEASURED DATA, which reaches steps that write web queries. A draft is what the
-        gate tests the open points against; it is stored under its own title and never stands in for the final one."""
+        gate tests the open points against; it is stored under its own title and never stands in for the final one. Its
+        inputs become points that may be researched, so it is shown nothing that the owner said, supplied or has not given.
+        The final model is made afresh when an answer of the owner came after it was stored."""
         title = "Case model draft" if draft else "Case model"
         saved = self.bodies("case_model").get(title)
-        if saved and not fresh:
+        if saved and not fresh and (draft or not self.progress.get("case_stale")):
             return saved["text"]
         db = board.connect(self.path)
         try:
             rows = [dict(r) for r in db.execute("SELECT claim, rung, reliability, url, observed, origin, computed FROM evidence WHERE run=?", (self.run_id,))]
         finally:
             db.close()
-        rows = [r for r in _best_first(rows) if not r["computed"] and re.search(r"\d", web_mcp.normalize(r["claim"]))][:120]
+        rows = [r for r in _best_first(rows) if not r["computed"] and not (draft and str(r["url"]).startswith("owner://")) and re.search(r"\d", web_mcp.normalize(r["claim"]))][:120]
         rows += [dict(claim=line[:900], url=s["url"]) for s in (self.measured or {}).get("sections", []) for line in s["text"].splitlines()
                  if re.search(r"\d", line)][:60]
-        context = (f"Question: {self.question}\nResolution: {self.frame['resolution']}\nFacts only the person has, not given: "
-                   f"{json.dumps(self.frame.get('owner_facts') or [], ensure_ascii=False)}\n"
-                   f"{'' if draft else self.intent_text()}ROWS:\n"      # a draft's inputs become points that may be researched
+        own = "" if draft else (f"Facts only the person has, not given: {json.dumps(asking.open_facts(self), ensure_ascii=False)}\n"
+                                f"{self.intent_text()}")
+        context = (f"Question: {self.question}\nResolution: {self.frame['resolution']}\n{own}ROWS:\n"
                    + "\n".join(f"row {i}: {r['claim'][:500]}" for i, r in enumerate(rows, 1)))
         again = ""
         for _ in range(2):                         # the calculator refuses what it cannot verify; one correction is allowed
@@ -1617,6 +1619,8 @@ class Engine:
             lines.append("Assumed, not found in any source: " + "; ".join(result["assumed"]) + ".")
         text = "\n".join(lines) + "\n"
         self.b("analysis", run_id=self.run_id, kind="case_model", title=title, body=dict(request=request, result=result, text=text))
+        if not draft:
+            self.save_state(case_stale=False)
         return text
 
     def probe(self, lens, title, question, queries, owner, expectation, titles=None):
@@ -1877,7 +1881,7 @@ class Engine:
         market = (forecast or {}).get("market")
         if market and abs(market["implied"] - market["own"]) >= 0.1:
             number += prompts.ANSWER_MARKET.format(implied=market["implied"], by=market["by"], own=market["own"])
-        facts = self.frame.get("owner_facts") or []
+        facts = asking.open_facts(self)
         # The desk's own points replace that list, also when none of them is to be shown.
         desk = "owner_said" in self.frame and any(p["kind"] in asking.OWNER_KINDS for p in asking.points(self))
         team = meeting and not meeting.startswith("OPTIONS, TESTED")     # the tested options can stand without a meeting
@@ -2374,6 +2378,7 @@ class Engine:
             self.progress["inbox_seen"] = list(memory.get("inbox_seen") or [])       # files of the owner that were read already
             self.progress["answers_applied"] = list(memory.get("answers_applied") or [])
             self.progress["answers_done"] = dict(memory.get("answers_done") or {})
+            self.progress["case_stale"] = bool(memory.get("case_stale"))
         except (OSError, ValueError, KeyError):
             pass                                  # a run from before this file existed
         self.memory_unread = False
@@ -2446,7 +2451,7 @@ class Engine:
                   f"- Questions without an answer: {len(gaps)} of {len(needs)}", *(f"  - {show(n['title'])}: {show(json.loads(n['gap']).get('would_close') if n['gap'] else 'no reason recorded')[:300]}" for n in gaps),
                   f"- Answers with low confidence: {len(low)} of {len(needs)}", *(f"  - {show(n['title'])}" for n in low[:25]),
                   f"- Sites that refused: {', '.join(blocked[:30]) or 'none'}",
-                  f"- Facts that only the owner has, not given: {show(self.frame.get('owner_facts') or [])}",
+                  f"- Facts that only the owner has, not given: {show(asking.open_facts(self))}",
                   f"- Steps that failed: {show(self.errors[-10:]) if self.errors else 'none'}", "",
                   "## The questions that were researched", *(f"- {show(n['title'])} [{n['status']}, {n['confidence'] or '-'}, {n['operator'] or '-'}]" for n in needs), ""]
         return "\n".join([*lines, asking.ledger(self)])

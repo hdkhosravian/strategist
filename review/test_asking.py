@@ -5,7 +5,7 @@ from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
-from council import asking, board, engine, web_mcp
+from council import asking, board, board_mcp, engine, web_mcp
 from test_engine import PAGE, EngineCase, FakeModel
 
 TWO = [dict(label="keep (assumed)", leads_to="stay"), dict(label="exit", leads_to="leave")]
@@ -226,6 +226,28 @@ class GateTests(DeskCase):
         self.assertEqual([rungs[text] == "research" for text in held + free], [False] * 3 + [True] * 2, rungs)
         self.assertEqual([item["question"] for _, item in eng.backlog], free)
 
+    def test_a_point_that_goes_to_research_keeps_the_input_it_stands_for(self):
+        eng = self.start()
+        eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model draft", body=CASE)
+        text = "Which sum do owners pay tenants for an early exit?"
+        asking.raise_point(eng, text)
+        self.decide(eng, {text: dict(researchable=True, input="offer")})
+        point = next(p for p in asking.points(eng) if p["text"] == text)
+        self.assertEqual((point["rung"], point["input"]), ("research", "offer"))
+
+    def test_a_fact_is_open_until_it_is_answered_or_was_said(self):
+        eng = self.start("The deposit is held by the city bank.")
+        facts = ["Which bank holds the deposit?", "How much cash is in reserve?", "What is kept for bad months?", "Is subletting allowed?"]
+        eng.frame["owner_facts"] = facts
+        for fact in facts[:3]:                                                  # the last one never became a point
+            asking.raise_point(eng, fact)
+        self.assertEqual(asking.open_facts(eng), facts)
+        self.decide(eng, {facts[0]: dict(said="held by the city bank"), facts[1]: {}, facts[2]: dict(same_as=facts[1])})
+        self.assertEqual(asking.open_facts(eng), facts[1:])
+        card = next(p["id"] for p in asking.points(eng) if p["text"] == facts[1])
+        asking.answer(eng.run_id, [dict(point_id=card, text="Six months of costs.")])
+        self.assertEqual(asking.open_facts(eng), facts[3:])                     # the merged one was answered with it
+
     def test_a_draft_without_a_unit_does_not_stop_the_gate(self):
         eng = self.start()
         eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model draft",
@@ -245,16 +267,27 @@ class GateTests(DeskCase):
         self.assertEqual([rungs[t] == "said" for t in (short, part, whole)], [False, False, True], rungs)
 
     def test_no_word_that_only_the_owner_used_is_searched(self):
-        said = ("Karimi owns the building, Al Noor manages it under file QXB-CD. I run a flower shop. "
-                "صاحب ملک آقای رضایی است.")
-        for text in ("Is Karimi known for disputes?",                         # one surname
-                     "Is Al Noor a known agent?",                             # a two-letter word and a name
-                     "What does the code qxb-cd stand for?",                  # an alphanumeric code
-                     "Which licence covers a shop that sells each flower?",   # the words in another order
-                     "آیا رضایی خوش\u200cنام است؟"):                        # a Persian name
+        english = "Karimi owns the building, Al Noor manages it under file QXB-CD. I run a flower shop."
+        persian = "صاحب ملک آقای رضایی است."
+        for text, said in (("Is Karimi known for disputes?", english),                         # one surname
+                           ("Is Al Noor a known agent?", english),                             # a two-letter word and a name
+                           ("What does the code qxb-cd stand for?", english),                  # an alphanumeric code
+                           ("Which licence covers a shop that sells each flower?", english),   # the words in another order
+                           ("آیا رضایی خوش\u200cنام است؟", persian)):                        # a Persian name
             self.assertTrue(asking._tells(text, said, "Stay or leave?"), text)
-        for text in ("What is the usual notice period in such leases?", "دوره\u200cی معمول اطلاع قبلی چقدر است؟"):
+        for text, said in (("What is the usual notice period in such leases?", english), ("دوره\u200cی معمول اطلاع قبلی چقدر است؟", persian)):
             self.assertFalse(asking._tells(text, said, "Stay or leave?"), text)
+
+    def test_a_text_in_another_script_than_any_sentence_of_the_owner_is_not_searched(self):
+        english, persian = "What is the usual notice period in such leases?", "دوره\u200cی معمول اطلاع قبلی چقدر است؟"
+        debt = "به برادرم بدهکارم"
+        long = "I want to keep a small flower shop open for five more years without any loan. "
+        for text, said, refused in ((english, debt, True), (persian, "I owe my brother money.", True),
+                                    (english, long + debt, True),                 # an English intent does not hide a Persian sentence
+                                    (english, f"{long}\n{debt}\n{long}", True),
+                                    (persian, debt + " و با Excel حساب کرده\u200cام", False),     # a foreign word is no sentence
+                                    (english, "", False), (english, "۴۰۰", False)):               # no letters, no script
+            self.assertEqual(asking._tells(text, said, "Stay or leave?"), refused, (text, said))
 
     def test_a_figure_or_name_is_found_in_joined_and_split_form(self):
         for joined, split in (("45m", "45 million"), ("۴۵میلیون", "45 میلیون"), ("40k", "40 k"), ("رضاییها", "رضایی\u200cها")):
@@ -389,6 +422,21 @@ class CloseTests(DeskCase):
         self.assertEqual(self.states(eng), [("expired", "late", 210e6, True)])
         self.assertEqual(len(asking.lessons(eng)), 1)
         self.assertIn("showed to decide the answer: 1.", asking.ledger(eng))
+
+    def test_a_settled_input_that_is_still_assumed_and_decides_is_told(self):
+        for rung, source, state in (("research", "assumption", ("expired", "late")), ("found", "assumption", ("expired", "late")),
+                                    ("said", "assumption", ("settled", "said")), ("research", "row 1", ("settled", "research"))):
+            with self.subTest(rung=rung, source=source):
+                eng = self.start()
+                self.make(eng, "offer: what the landlord pays", "settled", rung, input="offer")
+                inputs = [dict(CASE["request"]["inputs"][0], **{"from": source}), *CASE["request"]["inputs"][1:]]
+                swings = CASE["result"]["swings"][source != "assumption":]             # the calculator moves only what is assumed
+                eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model",
+                      body=dict(CASE, request=dict(CASE["request"], inputs=inputs), result=dict(CASE["result"], swings=swings)))
+                told = asking.close(eng)
+                self.assertEqual([(p["status"], p["rung"]) for p in asking.points(eng)], [state])
+                self.assertEqual("210,000,000" in told, state[0] == "expired")
+                self.assertEqual([p["input"] for p in asking.register(eng)], ["offer"] * (state[0] == "expired"))
 
     def test_a_threshold_that_the_final_model_drops_is_cleared(self):
         eng = self.start()
@@ -600,6 +648,181 @@ class RegisterTests(DeskCase):
         self.assertNotIn("changes past", asking.register_text(asking.register(eng)))
         self.model(eng, 300e6)
         self.assertIn("changes past 300,000,000 toman", asking.register_text(asking.register(eng)))
+
+
+class SavingModel(FakeModel):
+    """A case that hangs on one assumed input: the saving is taken as 50 and the answer changes at 45."""
+    CASE = dict(possible=True, outcome="monthly gain of leaving", unit="million", formula="saving - rent", threshold=0.0,
+                decides="Above zero leaving pays, below zero staying does.", inputs=[
+                    dict(name="saving", value=50.0, low=40.0, high=60.0, meaning="monthly saving of leaving", why="usual", **{"from": "assumption"}),
+                    dict(name="rent", value=45.0, meaning="present rent", **{"from": "question"})])
+    FACT = "What amount is still owed to the brother under the family loan?"
+
+    def __init__(self, facts=(FACT,), **judged):
+        super().__init__()
+        self.facts, self.judged = list(facts), dict(dict(kind="fact", researchable=True, undoable=False, options=TWO), **judged)
+        self.seen, self.hooks = [], {}                  # hooks: what happens when a step of this schema is asked
+
+    def ask(self, tier, task, schema, context=""):
+        self.seen.append((schema, f"{task}\n{context}"))
+        self.hooks.get(id(schema), lambda text: None)(context)
+        if schema is asking.GATE:
+            waiting = context.split("POINTS:\n")[1].split("\nANSWERED NEEDS:")[0].splitlines()
+            return dict(points=[dict(self.judged, id=int(line.split(" | ")[0])) for line in waiting])
+        if schema is engine.CASE:
+            saving = dict(self.CASE["inputs"][0], value=52.0 if "The owner answered" in context else 50.0)
+            return dict(self.CASE, inputs=[saving, self.CASE["inputs"][1]])
+        return super().ask(tier, task, schema, context)
+
+    def reply(self, schema, task, n):
+        reply = super().reply(schema, task, n)
+        return dict(reply, is_forecast=False, owner_facts=self.facts) if schema is engine.SHARPEN else reply
+
+    def told(self, *schemas):
+        return [text for schema, text in self.seen if any(schema is s for s in schemas)]
+
+
+class BetweenTests(EngineCase):
+    """What gets lost between the desk, the case model, a stopped run and the chair's tools: whole runs only."""
+    QUESTION = "I pay 45 million a month. Stay or leave?"
+
+    def engine(self, model, job="job-between1"):
+        return engine.Engine(model, path=str(self.db), state_dir=self.db.parent / "runs", job_id=job)
+
+    def ran(self, model=None, job="job-between1", **more):
+        eng = self.engine(model or SavingModel(), job)
+        self.assertTrue(eng.run(self.QUESTION, tier="standard", minutes=60, **more))
+        return eng
+
+    def test_a_detail_of_the_owner_reaches_no_search_in_another_language(self):
+        for context, rung in (("۴۰۰ میلیون به برادرم بدهکارم.", False), ("My lease ends in March.", True)):
+            with self.subTest(context=context):
+                model = SavingModel()
+                eng = self.ran(model, context=context)
+                point = next(p for p in asking.points(eng) if p["text"] == model.FACT)
+                self.assertEqual(point["rung"] == "research", rung)
+                planned = [text for text in model.told(engine.PLAN, engine.NEEDS, engine.SELECT) if "family loan" in text]
+                self.assertEqual(bool(planned), rung)
+                draft, final = model.told(engine.CASE)
+                self.assertNotIn("family loan", draft)                 # its inputs become points that may be researched
+                self.assertIn("family loan", final)
+
+    def test_the_draft_case_model_reads_no_row_of_the_owner(self):
+        eng = self.engine(SavingModel())
+        eng.open(self.QUESTION, "standard", 60)
+        point = asking.points(eng)[0]["id"]
+        eng.b("point_update", run_id=eng.run_id, point_id=point, status="asked")
+        asking.answer(eng.run_id, [dict(point_id=point, text="It is 777 million.")])
+        eng.read_inbox()
+        eng.model.seen.clear()
+        eng.case_model(draft=True, fresh=True)
+        eng.case_model(fresh=True)
+        self.assertEqual(["777" in text for text in eng.model.told(engine.CASE)], [False, True])
+
+    def test_an_assumption_that_research_did_not_settle_is_told_and_counted(self):
+        model = SavingModel()
+        eng = self.ran(model)
+        saving = next(p for p in asking.points(eng) if p["input"] == "saving")
+        self.assertEqual((saving["status"], saving["rung"], saving["flips_at"]), ("expired", "late", 45.0))
+        self.assertIn("It changes the answer past 45 million.", model.told(engine.ANSWER)[0])
+        self.assertIn(f"[{saving['id']}]", model.told(engine.committee.DECISION)[0])
+        db = board.connect()
+        lessons = [r[0] for r in db.execute("SELECT text FROM lessons")]
+        db.close()
+        self.assertTrue([text for text in lessons if "assumed_point_decided" in text], lessons)
+
+    def test_an_answer_of_the_closing_phase_is_named_until_it_is_used(self):
+        model = SavingModel(researchable=False)
+        eng = self.engine(model)
+        model.hooks[id(engine.ANSWER)] = lambda text: asking.answer(eng.run_id, [dict(
+            point_id=next(p["id"] for p in asking.points(eng) if p["input"] == "saving"), text="It is 55 million.")])
+        self.assertTrue(eng.run(self.QUESTION, tier="standard", minutes=60))
+        waited = board_mcp.engine_wait({"job_id": "job-between1", "seconds": 1})
+        self.assertIn(f'engine_answer(run_id="{eng.run_id}", answers=[])', waited["next"])
+        self.assertTrue(waited["answer"])
+        model.hooks.clear()
+        self.assertTrue(self.engine(model, "job-between2").revise(eng.run_id))
+        for job in ("job-between1", "job-between2"):
+            self.assertNotIn("answers=[]", board_mcp.engine_wait({"job_id": job, "seconds": 1})["next"])
+
+    def test_a_resumed_run_computes_the_case_again_only_for_a_new_answer(self):
+        def stop(text):
+            raise engine.EngineStopped("refused", "no more")
+
+        def resume(run_id, **hooks):
+            model = SavingModel(researchable=False)
+            model.hooks = {id(getattr(engine, name, None) or getattr(engine.committee, name)): hook for name, hook in hooks.items()}
+            eng = self.engine(model, "job-between2")
+            return eng, model, eng.run(self.QUESTION, tier="standard", minutes=60, run_id=run_id)
+        eng, _, answer = resume(None, DECISION=stop)
+        self.assertIsNone(answer)
+        old = eng.bodies("case_model")["Case model"]["text"]
+        _, model, _ = resume(eng.run_id, DECISION=stop)
+        self.assertEqual((model.told(engine.CASE), model.told(engine.RANK)), ([], []))      # nothing new was said: nothing is paid again
+        point = next(p for p in asking.points(eng) if p["source"] == "open")
+        self.assertEqual(asking.answer(eng.run_id, [dict(point_id=point["id"], text="It is 777 million.")])["answered"], [point["id"]])
+        _, model, _ = resume(eng.run_id, CASE=stop)                                          # cut again before the new model is stored
+        self.assertEqual(len(model.told(engine.CASE)), 1)
+        eng, model, answer = resume(eng.run_id)
+        self.assertTrue(answer)
+        new = eng.bodies("case_model")["Case model"]["text"]
+        self.assertNotEqual(new, old)
+        self.assertEqual((len(model.told(engine.CASE)), len(model.told(engine.RANK))), (1, 3))
+        self.assertEqual(eng.bodies("options")["Ranking"]["case"], new)
+        self.assertIn(new, model.told(engine.committee.DECISION)[0])
+        self.assertFalse(json.loads((self.db.parent / "runs" / f"memory-{eng.run_id}.json").read_text())["case_stale"])
+
+    def test_the_owner_can_answer_what_the_closing_list_shows(self):
+        model = SavingModel()
+        eng = self.engine(model)
+
+        def gap(text):                                   # a decisive need that ends as a gap, just before the list is built
+            if not asking.points(eng, "listed"):
+                need = board.handle("add_need", dict(run_id=eng.run_id, title="Clause 7", question="What does clause 7 of the lease say?", serves="s",
+                                                     changes_if="c", decisive=True, value=0.9, uncertainty=0.9))["need_id"]
+                db = board.connect()
+                db.execute("UPDATE needs SET status='gap' WHERE id=?", (need,))
+                db.commit()
+                db.close()
+                asking.supply(eng, dict(id=need, question="What does clause 7 of the lease say?"))
+        model.hooks[id(engine.INTEGRATE)] = gap
+        self.assertTrue(eng.run(self.QUESTION, tier="standard", minutes=60))
+        told = model.told(engine.ANSWER)[0].split("OWNER POINTS")[-1].splitlines()[1:]
+        shown = [line for line in told[:asking.CLOSING_LINES] if line.startswith("- ")]
+        waited = board_mcp.engine_wait({"job_id": "job-between1", "seconds": 1})
+        self.assertEqual(waited["cards"], [])
+        listed = waited["open_points"]
+        self.assertLessEqual(len(listed), 10)
+        for line, point in zip(shown, listed):
+            self.assertIn(point["text"], line)
+        saving = next(p for p in listed if p["answers"])
+        self.assertEqual([a[:3] for a in saving["answers"]], ["1. ", "2. "])
+        clause = next(p for p in listed if "clause 7" in p["text"])
+        self.assertLess(listed.index(clause), len(shown))
+        self.assertIn("posture stays", [p["text"] for p in listed][len(shown):])           # an assumed point that the list did not show
+        with mock.patch("subprocess.Popen") as popen:
+            popen.return_value.pid = 0
+            done = board_mcp.engine_answer({"run_id": eng.run_id, "answers": [dict(point_id=clause["id"], choice=1), dict(point_id=saving["id"], choice=2)]})
+            self.assertEqual((done["answered"], len(done["refused"])), ([saving["id"]], 1))
+            self.assertIn("own words", done["refused"][0])
+            done = board_mcp.engine_answer({"run_id": eng.run_id, "answers": [dict(point_id=clause["id"], text="Either side may leave.")]})
+        self.assertEqual((done["answered"], done["refused"]), ([clause["id"]], []))
+        for tool in ("engine_wait", "engine_answer"):
+            self.assertIn("open_points", board_mcp.TOOLS[tool][1])
+
+    def test_an_answered_fact_is_no_longer_called_missing(self):
+        reserve, clause = "How much cash is in reserve?", "What does clause 7 of the lease say?"
+        eng = self.ran(SavingModel([reserve, clause], researchable=False))
+        points = {p["text"]: p["id"] for p in asking.points(eng)}
+        asking.answer(eng.run_id, [dict(point_id=points[reserve], text="Six months of costs.")])
+        model = SavingModel()
+        self.assertTrue(self.engine(model, "job-between2").revise(eng.run_id))
+        case, written = model.told(engine.CASE)[0], model.told(engine.ANSWER)[0]
+        record = (self.db.parent / "runs" / f"{eng.run_id}.record.md").read_text(encoding="utf-8")
+        for text, mark in ((case, "Facts only the person has, not given:"), (written, "OWNER FACTS, not given:"),
+                           (record, "Facts that only the owner has, not given:")):
+            line = next(line for line in text.splitlines() if mark in line)
+            self.assertEqual((reserve in line, clause in line), (False, True), line)
 
 
 class RunTests(EngineCase):

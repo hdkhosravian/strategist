@@ -1381,7 +1381,7 @@ Task 3: a draft case model without a threshold has no value at which the advice 
 Task 3: the reply's kind is stored on every judged point; a kind the board does not know leaves the old one and ends as `not_owner`.
 Task 3: the number format of the case model moved to `calc.show`, so the card and the case model share it.
 Task 3: the gate's research items go to the front of the backlog, because the second wave offers its first thirty and drops the rest.
-Task 3: a point goes to research only when no word, name, code or figure of its text stands in the owner's context, unless the question has it too or it is a function word (`asking.COMMON_WORDS`); over-refusing is accepted, the point goes on to the next tests.
+Task 3: a point goes to research only when no word, name, code or figure of its text stands in the owner's context, unless the question has it too or it is a function word (`asking.COMMON_WORDS`); over-refusing is accepted, the point goes on to the next tests. Words can only be compared within one script, so a point in another script than any sentence of what the owner said (owner_said and the intent) is refused whole (final review). Not caught: a detail reworded in the same script, or a few words of another script inside a longer sentence, when the gate's model also wrongly calls the point researchable.
 Task 3: an owner's quote settles a point only when it has at least two words and stands as whole words.
 Task 4: an input point's answers are rewritten from the final case model (unless already answered), so the closing line never names the draft's threshold.
 Task 4: a point the gate never judged, when the final case model gives its input a threshold, becomes `expired`, `late` with numeric answers and counts for the lesson; without a threshold it reads "Not confirmed by you".
@@ -1406,7 +1406,7 @@ Task 6: engine_answer starts a revision only when the run's newest revision job 
 Task 6: a new engine's pid is written to the run's lock at once (engine_resume and engine_answer), so a second call does not start a second process; a revision's first job state already says `revision`.
 Task 6: engine_wait answers at once for a failed job and names engine_answer for a revision that ended early.
 Task 7: a point whose source is `intent` never goes to research, whatever the gate's model says.
-Task 7: the case model sees the intent only in its final run, not as a draft, because the draft's inputs become points that may be researched.
+Task 7: the case model sees the intent only in its final run, not as a draft, because the draft's inputs become points that may be researched. For the same reason the draft gets neither the open owner facts nor rows of the owner's files and answers (final review).
 Task 7: for the research test the intent's values count as the owner's words, beside `owner_said`; the list under `assumed` holds field names and does not count.
 Task 7: an assumed field with an empty value raises no point; values are put on one line.
 Task 7: the schema takes `intent` as any value and `asking.clean_intent` keeps only the filled fields before the frame is stored, so a gap in it cannot refuse the frame; the field names and their types are told to the model by the prompt alone.
@@ -1426,3 +1426,8 @@ Task 10: the blind answer's board is board_text(blind=True): no red-team analysi
 Task 11: an address counts as a ground when the whole of it, `http(s)` or `owner://`, stands in what the seat was shown; scheme and host case, one trailing slash, closing punctuation and Persian words run on after a Latin address are ignored. An owner's file name may hold spaces and ends at an extension that `read_inbox` takes.
 Task 11: the sign test of the blind answer reads `counted_stances`, the stances behind the counted figures; `stances` stays what the seats said last.
 Task 12: a board that is missing or lacks `runs` or `analyses` replays as an empty list; a gap note counts as its question alone, without the fixed wording around it; every stored run gets a line, also one with no request.
+Final review: a point settled by `research` or `found` whose input the final case model still assumes, with a flip value, becomes `expired`, `late`, like one judged `same_advice`; such a point keeps the input that the gate's model named, so that the close can find it. One settled by the owner's own words stays settled.
+Final review: `engine_wait` on a done job names `engine_answer(run_id, answers=[])` when an answer of the owner is not in the text yet and no engine works the run.
+Final review: `asking.apply` marks the final case model as stale (`case_stale` in the run's memory file) when it meets an answer for the first time; storing a new final model clears the mark. The ranking follows, because it compares the model's text.
+Final review: a done job returns `open_points`: the closing list in its order, then the other expired and assumed points, ten at most. A `listed` point can be answered, in the owner's own words.
+Final review: a merged point keeps in `sign` the id of the point that stays, so that an owner fact counts as given when that point is answered; `asking.open_facts` is the one place that says which facts are still open.
