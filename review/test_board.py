@@ -375,7 +375,7 @@ class BoardServerTests(unittest.TestCase):
             listed = mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
                                        tools=board_mcp.TOOLS, required=board_mcp.REQUIRED, server="council-board")
             names = {t["name"] for t in listed["result"]["tools"]}
-            self.assertEqual(names, set(board_mcp.SPECS) | {"engine_start", "engine_wait", "engine_resume", "engine_jobs"})
+            self.assertEqual(names, set(board_mcp.SPECS) | {"engine_start", "engine_wait", "engine_resume", "engine_jobs", "engine_answer", "owner_cards"})
             with self.assertRaises(ValueError):
                 board_mcp.engine_resume({"run_id": "run-doesnotexist"})
             with self.assertRaises(ValueError):
@@ -395,6 +395,74 @@ class BoardServerTests(unittest.TestCase):
             bad = call("board_add_need", dict(run_id=started["run_id"], title="t"))
             self.assertTrue(bad["isError"])
             self.assertIn("Expected", bad["content"][0]["text"])
+
+
+class DeskToolTests(unittest.TestCase):
+    def test_cards_are_checked_and_an_answer_goes_where_the_run_is(self):
+        from council import board_mcp, engine
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"COUNCIL_BOARD_DB": tmp + "/board/b.sqlite3"}):
+            two = [dict(label="keep (assumed)", leads_to="stay"), dict(label="exit", leads_to="leave")]
+            card = dict(text="Do you want to keep the shop at all?", options=two)
+            shown = board_mcp.owner_cards({"cards": [card, dict(card, text="Is subletting allowed to you?")]})
+            self.assertEqual(shown["cards"], 2)
+            self.assertIn("1. Do you want to keep the shop at all?\n   a) keep (assumed): stay\n   b) exit: leave", shown["show"])
+            with self.assertRaisesRegex(ValueError, "at most 3 cards"):
+                board_mcp.owner_cards({"cards": [card] * 4})
+            with self.assertRaisesRegex(ValueError, "card 2: the answers lead to the same advice"):
+                board_mcp.owner_cards({"cards": [card, dict(card, options=[two[0], dict(label="later", leads_to="stay")])]})
+            with self.assertRaisesRegex(ValueError, "asked not to be questioned"):
+                board_mcp.owner_cards({"cards": [card], "questions": "never"})
+            self.assertEqual(board_mcp.owner_cards({"cards": [card] * 5, "questions": "more"})["cards"], 5)
+            with self.assertRaisesRegex(ValueError, "questions must be never, vital or more"):
+                board_mcp.engine_start({"question": "Stay or leave the shop?", "questions": "often"})
+            run = board.handle("start", dict(question="Stay or leave the shop?", resolution="r", tier="quick"))["run_id"]
+            point = board.handle("point", dict(run_id=run, kind="goal", text=card["text"], needs=[], source="open", status="asked", rung="owner",
+                                               options=two))["point_id"]
+            runs = Path(tmp) / "board" / "runs"
+            runs.mkdir(parents=True, exist_ok=True)
+            # A stopped job keeps its cards, and engine_wait answers at once for it.
+            (runs / "job-abc123.engine.json").write_text(json.dumps({"phase": "stopped", "run_id": run, "cards": [dict(id=point, text=card["text"], options=two)]}))
+            waited = board_mcp.engine_wait({"job_id": "job-abc123", "seconds": 1})
+            self.assertEqual(([c["id"] for c in waited["cards"]], waited["points"]["for_owner"]), ([point], 1))
+            with mock.patch("subprocess.Popen") as popen:
+                unfinished = board_mcp.engine_answer({"run_id": run, "answers": [dict(point_id=point, choice=2)]})
+                self.assertEqual((unfinished["answered"], popen.called), ([point], False))
+                self.assertIn("engine_resume", unfinished["next"])
+                with mock.patch.object(engine, "alive", return_value=True):
+                    self.assertIn("next round", board_mcp.engine_answer({"run_id": run, "answers": [dict(point_id=point, choice=1)]})["next"])
+                db = board.connect()
+                db.execute("UPDATE runs SET status='finished', closing_note='saturated' WHERE id=?", (run,))
+                db.commit()
+                db.close()
+                revised = board_mcp.engine_answer({"run_id": run, "answers": [dict(point_id=point, text="Keep it until March.")]})
+                self.assertTrue(revised["job_id"].startswith("job-"))
+                self.assertEqual(popen.call_args.args[0][3:7], ["council.engine", "--revise", run, "--minutes"])
+                refused = board_mcp.engine_answer({"run_id": run, "answers": [dict(point_id=999, text="x")]})
+                self.assertEqual((refused["answered"], popen.call_count), ([], 1))
+
+    def test_a_cut_off_revision_is_restarted_once_and_not_resumed(self):
+        from council import board_mcp
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"COUNCIL_BOARD_DB": tmp + "/board/b.sqlite3"}):
+            run = board.handle("start", dict(question="Stay or leave the shop?", resolution="r", tier="quick"))["run_id"]
+            point = board.handle("point", dict(run_id=run, kind="goal", text="Keep it?", needs=[], source="open", status="asked",
+                                               rung="owner", options=[dict(label="a", leads_to="x"), dict(label="b", leads_to="y")]))["point_id"]
+            db = board.connect()
+            db.execute("UPDATE runs SET status='open', closing_note='saturated' WHERE id=?", (run,))
+            db.commit()
+            db.close()
+            with self.assertRaisesRegex(ValueError, "engine_answer"):
+                board_mcp.engine_resume({"run_id": run})
+            for bad in ("12", ["12"], [{"point_id": "twelve"}], [{"choice": 1}], [{"point_id": True}]):
+                with self.assertRaisesRegex(ValueError, "answers must be a list"):
+                    board_mcp.engine_answer({"run_id": run, "answers": bad})
+            with mock.patch("subprocess.Popen") as popen:
+                popen.return_value.pid = os.getpid()                    # a child that is alive
+                first = board_mcp.engine_answer({"run_id": run, "answers": []})
+                self.assertIn("job_id", first)
+                second = board_mcp.engine_answer({"run_id": run, "answers": [dict(point_id=str(point), choice=1)]})
+                self.assertEqual((second["answered"], "job_id" in second, popen.call_count), ([point], False, 1))
+            state = json.loads((Path(tmp) / "board" / "runs" / f"{first['job_id']}.engine.json").read_text())
+            self.assertTrue(state["revision"])          # a revision that dies at once is not resumed as research
 
 
 class LensTests(unittest.TestCase):

@@ -70,3 +70,9 @@ class BoardLineTests(unittest.TestCase):
         self.assertIn("3 needs: 1 answered, 1 in progress, 1 gaps", line)
         self.assertIn("attempts 12/900", line)
         self.assertIn("myfxbook.com", line)
+
+    def test_board_line_shows_what_the_desk_did(self):
+        counts = dict(raised=9, settled=4, assumed=3, listed=1, for_owner=1, answered=0)
+        self.assertIn("questions: 9 raised, 4 settled without you, 3 assumed, 1 for you", relay.board_line({"needs": {}, "points": counts}))
+        self.assertNotIn("questions", relay.board_line({"needs": {}, "points": dict(counts, raised=0)}))
+        self.assertNotIn("questions", relay.board_line({"needs": {}}))

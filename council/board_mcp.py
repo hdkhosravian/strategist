@@ -6,7 +6,7 @@ routes, circuit breakers, budgets, evidence strength, stop rule) are enforced by
 import json
 from pathlib import Path
 
-from . import board, mcp_server
+from . import asking, board, mcp_server
 
 RUN = "run_id (from board_start)"
 NEED = "need_id"
@@ -130,9 +130,63 @@ TOOLS = {name: (_tool(action), text) for name, (action, _, text) in SPECS.items(
 REQUIRED = {name: fields for name, (_, fields, _) in SPECS.items()}
 
 
+def _start(state, *args):
+    """Start an engine process under a new job id. The lock of a known run takes the child's pid at once, so a second call
+    that comes before the child is up still sees an engine on the run."""
+    import subprocess, sys, uuid
+    job = "job-" + uuid.uuid4().hex[:10]
+    runs = board._db_path().parent / "runs"
+    runs.mkdir(parents=True, exist_ok=True)
+    (runs / f"{job}.engine.json").write_text(json.dumps(state), encoding="utf-8")
+    with open(runs / f"{job}.engine.log", "ab") as log:
+        child = subprocess.Popen([sys.executable, "-B", "-m", "council.engine", *args, "--job", job], stdout=log, stderr=log,
+                                 stdin=subprocess.DEVNULL, start_new_session=True)
+    if state.get("run_id"):
+        # shortcut: two server processes within the same milliseconds could both pass alive(); take a file lock if that shows.
+        (runs / f"{state['run_id']}.lock").write_text(str(child.pid))
+    return job
+
+
+def _run_row(run_id):
+    """The status and closing note of a run; a run that has finished once keeps its note."""
+    db = board.connect()
+    try:
+        return tuple(db.execute("SELECT status, closing_note FROM runs WHERE id=?", (run_id,)).fetchone())
+    finally:
+        db.close()
+
+
+def owner_cards(request):
+    """Check the chair's question cards and return the text to show the owner."""
+    cards, mode = request.get("cards"), request.get("questions", "vital")
+    if mode not in asking.MODES:
+        raise ValueError("questions must be never, vital or more")
+    if mode == "never":
+        raise ValueError("The owner asked not to be questioned: state the assumptions and proceed.")
+    if not isinstance(cards, list) or not cards:
+        raise ValueError('cards must be a list of {"text": question, "options": [{"label": answer, "leads_to": advice}]}')
+    limit = asking.MORE["start"] if mode == "more" else asking.START_CARDS
+    if len(cards) > limit:
+        raise ValueError(f"at most {limit} cards")
+    problems, shown = [], []
+    for number, card in enumerate(cards, 1):
+        text, options = (card.get("text"), card.get("options")) if isinstance(card, dict) else (None, None)
+        if not isinstance(text, str) or not text.strip() or not isinstance(options, list) or not all(isinstance(o, dict) for o in options):
+            problems.append(f"card {number}: give text (the question) and options (a list of label and leads_to)")
+            continue
+        found = asking.check_card(card)
+        problems += [f"card {number}: {problem}" for problem in found]
+        if not found:
+            shown.append("\n".join([f"{number}. {text}"] + [f"   {chr(97 + i)}) {o['label']}: {o['leads_to']}" for i, o in enumerate(options)]))
+    if problems:
+        raise ValueError("; ".join(problems))
+    return dict(cards=len(cards), show="\n\n".join(shown + ['Reply with the letters, or with "proceed" to run on the assumptions.']),
+                next="Show `show` to the owner in their language. When they answer or say proceed, call engine_start with their "
+                     "answers and your assumptions as context.")
+
+
 def engine_start(request):
     """Start the deep-investigation engine as a background job and return its job id at once."""
-    import subprocess, sys, uuid
     question = request.get("question")
     if not isinstance(question, str) or not 5 <= len(question) <= 4000:
         raise ValueError("question must be 5 to 4000 characters")
@@ -145,14 +199,11 @@ def engine_start(request):
     context = request.get("context", "")
     if not isinstance(context, str) or len(context) > 8000:
         raise ValueError("context must be text of at most 8000 characters (owner answers, assumptions)")
-    job = "job-" + uuid.uuid4().hex[:10]
-    runs = board._db_path().parent / "runs"
-    runs.mkdir(parents=True, exist_ok=True)
-    (runs / f"{job}.engine.json").write_text('{"phase": "starting"}', encoding="utf-8")
-    log = open(runs / f"{job}.engine.log", "ab")
-    subprocess.Popen([sys.executable, "-B", "-m", "council.engine", question, "--tier", tier, "--minutes", str(minutes),
-                      "--context", context, "--job", job], stdout=log, stderr=log, stdin=subprocess.DEVNULL,
-                     start_new_session=True)
+    questions = request.get("questions", "vital")
+    if questions not in asking.MODES:
+        raise ValueError("questions must be never, vital or more")
+    job = _start(dict(phase="starting"), question, "--tier", tier, "--minutes", str(minutes), "--context", context,
+                 "--questions", questions)
     return dict(job_id=job, next="Call engine_wait with this job_id until phase is done; the board's live progress "
                                  "is visible in the chat meanwhile.")
 
@@ -175,7 +226,7 @@ def engine_wait(request):
             state = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             state = {"phase": "unknown"}
-        if state.get("phase") in ("done", "stopped") or state.get("resume_at") or time.time() >= deadline:
+        if state.get("phase") in ("done", "stopped", "failed") or state.get("resume_at") or time.time() >= deadline:
             break
         time.sleep(5)
     out = dict(job_id=job, **{k: state.get(k) for k in ("phase", "round", "run_id", "resolution", "needs",
@@ -187,8 +238,13 @@ def engine_wait(request):
         out["next"] = "The model is unavailable until resume_at. The engine continues by itself; tell the owner and stop waiting."
     elif state.get("run_id") and state.get("phase") not in ("done", "starting") and not engine.alive(path.parent, state["run_id"]):
         out["next"] = "The engine process ended early. Call engine_resume(run_id) to continue where it left off."
+    if state.get("revision") and state.get("phase") != "done" and (state.get("phase") in ("stopped", "failed") or
+                                                                   not engine.alive(path.parent, state["run_id"])):
+        out["next"] = "The revision ended early; the owner's answers are kept. engine_answer(run_id, answers=[]) starts it again."
     if state.get("run_id"):
         try:
+            out["cards"] = state.get("cards", [])
+            out["points"] = board.handle("points", {"run_id": state["run_id"]})["counts"]
             status = board.handle("status", {"run_id": state["run_id"]})
             out["board"] = dict(needs=status["needs"], can_stop=status["can_stop"], blockers=status["stop_blockers"][:6],
                                 attempts=status["attempts_used"], blocked_hosts=status["blocked_hosts"][:10])
@@ -208,32 +264,58 @@ def engine_wait(request):
 
 def engine_resume(request):
     """Continue a stopped engine run where it left off (after a usage limit, a login, a restart or a crash)."""
-    import subprocess, sys, uuid
     run_id = request.get("run_id")
     if not isinstance(run_id, str) or not run_id.startswith("run-") or not run_id[4:].isalnum():
         raise ValueError("run_id must be a board run id such as run-0123456789")
     from . import engine
-    state = board.handle("status", {"run_id": run_id})          # fails early for an unknown run
-    db = board.connect()
-    try:
-        finished = db.execute("SELECT status FROM runs WHERE id=?", (run_id,)).fetchone()[0] == "finished"
-    finally:
-        db.close()
-    if finished and request.get("force_finished") is not True:
-        raise ValueError("This run is finished. Pass force_finished true only if the owner asked to reopen it.")
+    board.handle("status", {"run_id": run_id})          # fails early for an unknown run
+    status, note = _run_row(run_id)
+    if request.get("force_finished") is not True:
+        if status == "finished":
+            raise ValueError("This run is finished. To pass on an answer of the owner use engine_answer. Pass force_finished "
+                             "true only if the owner asked to reopen it.")
+        if note is not None:          # a revision that was cut off leaves the run open; resuming would research it again
+            raise ValueError("This run has finished once. Use engine_answer (with answers=[] to restart a cut-off revision).")
     if engine.alive(board._db_path().parent / "runs", run_id):
         raise ValueError("An engine is already working this run; use engine_wait or engine_jobs instead.")
-    del state
     minutes = request.get("minutes", 30)
     if type(minutes) is not int or not 5 <= minutes <= 600:
         raise ValueError("minutes must be a whole number from 5 to 600")
-    job = "job-" + uuid.uuid4().hex[:10]
-    runs = board._db_path().parent / "runs"
-    (runs / f"{job}.engine.json").write_text(json.dumps({"phase": "starting", "run_id": run_id}), encoding="utf-8")
-    log = open(runs / f"{job}.engine.log", "ab")
-    subprocess.Popen([sys.executable, "-B", "-m", "council.engine", "--resume", run_id, "--minutes", str(minutes),
-                      "--job", job], stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
+    job = _start(dict(phase="starting", run_id=run_id), "--resume", run_id, "--minutes", str(minutes))
     return dict(job_id=job, run_id=run_id, next="Call engine_wait with this job_id until phase is done.")
+
+
+def engine_answer(request):
+    """Pass the owner's answers to a run, and revise the answer of a run that has finished."""
+    from . import engine
+    run_id, answers = request.get("run_id"), request.get("answers")
+    if not isinstance(run_id, str) or not run_id.startswith("run-") or not run_id[4:].isalnum():
+        raise ValueError("run_id must be a board run id such as run-0123456789")
+    example = 'answers must be a list such as [{"point_id": 12, "choice": 1}] or [{"point_id": 12, "text": "the owner\'s words"}]'
+    if not isinstance(answers, list) or not all(isinstance(a, dict) for a in answers):
+        raise ValueError(example)
+    replies = []
+    for reply in answers:
+        point = reply.get("point_id")
+        if isinstance(point, str) and point.strip().isdecimal():
+            point = int(point)
+        if type(point) is not int:
+            raise ValueError(example)
+        replies.append(dict(reply, point_id=point))
+    minutes = request.get("minutes", 20)
+    if type(minutes) is not int or not 5 <= minutes <= 120:
+        raise ValueError("minutes must be a whole number from 5 to 120")
+    done = asking.answer(run_id, replies)                 # raises for an unknown run
+    _, note = _run_row(run_id)
+    if replies and not done["answered"]:
+        return dict(done, next="Nothing was saved or started. Correct the answers named in refused and call again.")
+    if engine.alive(board._db_path().parent / "runs", run_id):
+        return dict(done, next="An engine is working this run: it reads the answer at its next round. If the run had already "
+                               "finished once, call engine_answer(run_id, answers=[]) after engine_wait says done.")
+    if note is None:
+        return dict(done, next="The run is not finished and no engine works it: call engine_resume(run_id).")
+    job = _start(dict(phase="starting", run_id=run_id, revision=True), "--revise", run_id, "--minutes", str(minutes))
+    return dict(done, job_id=job, next="Call engine_wait with this job_id until phase is done, then give the owner the new answer.")
 
 
 def engine_jobs(request):
@@ -262,19 +344,32 @@ def engine_jobs(request):
 TOOLS["engine_resume"] = (engine_resume, "Continue a stopped engine run where it left off (same board, finished needs "
                           "kept, deadline extended by minutes, call budget carried over). Fields: run_id, optional "
                           "minutes (default 30), force_finished (true only if the owner asked to reopen a finished "
-                          "run). Refused while another engine works the run. Returns a new job_id for engine_wait.")
+                          "run). Refused while another engine works the run. A run that has finished once is refused: use engine_answer. Returns a new job_id for engine_wait.")
 TOOLS["engine_jobs"] = (engine_jobs, "List recent engine jobs (job id, phase, run id, pause state, question), newest "
                         "first. Use it to find a job after an interrupted chat.")
 REQUIRED["engine_resume"] = ["run_id"]
 REQUIRED["engine_jobs"] = []
 TOOLS["engine_start"] = (engine_start, "Run a deep investigation with the engine (the loop runs in code; the model "
                          "fills small checked steps, robust even for weaker models). Fields: question, optional tier "
-                         "(default deep), minutes (default by tier: 20, 90 or 240), context (owner answers and stated assumptions). Returns "
-                         "job_id immediately.")
+                         "(default deep), minutes (default by tier: 20, 90 or 240), context (owner answers and stated assumptions), questions never|vital|more (the "
+                         "owner's wish about being asked, default vital). Returns job_id immediately.")
 TOOLS["engine_wait"] = (engine_wait, "Wait for an engine job (job_id, optional seconds up to 280) and get its progress; "
-                        "when phase is done the result carries the answer. Call repeatedly until done.")
+                        "cards are the open questions for the owner and points counts them; when phase is done the result carries the "
+                        "answer. Call repeatedly until done.")
 REQUIRED["engine_start"] = ["question"]
 REQUIRED["engine_wait"] = ["job_id"]
+
+TOOLS["owner_cards"] = (owner_cards, "Check your question cards before you ask the owner. Fields: cards (list, at most 3; "
+                        "each has text = one question, and options = 2 to 4 answers, each with label = the answer and leads_to "
+                        "= the advice it leads to; the first answer is your own assumption); optional questions never|vital|more "
+                        "(the owner's wish, default vital). Returns show: the text to give the owner.")
+TOOLS["engine_answer"] = (engine_answer, "Pass the owner's answers to an engine run. Fields: run_id; answers (list, each with "
+                          "point_id = the card's id from engine_wait, and either choice = the answer's number, 1 for the first, "
+                          "or text = the owner's own words); optional minutes (5 to 120, default 20). A finished run is written "
+                          "again (returns job_id for engine_wait); answers=[] restarts a revision that was cut off. Do what "
+                          "next says.")
+REQUIRED["owner_cards"] = ["cards"]
+REQUIRED["engine_answer"] = ["run_id", "answers"]
 
 if __name__ == "__main__":
     mcp_server.main(tools=TOOLS, required=REQUIRED, server="council-board")

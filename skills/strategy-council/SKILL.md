@@ -37,7 +37,7 @@ Use Hermes `skill_view(name="strategy-council", file_path="references/discovery.
 
 ## Run the minimum sufficient process
 
-For a consequential decision the minimum sufficient process is the full council in [Method](references/method.md). Researching only the literal topic of the question is a failure: map the wider system, the alternatives and the other parties first, staff the team from that map, and pass the coverage gate before answering.
+For a consequential decision the minimum sufficient process is the full council in [Method](references/method.md). Questions for the owner are built with `owner_cards`; a deep run starts with `engine_start`, and the owner's answers to it go back with `engine_answer`. Researching only the literal topic of the question is a failure: map the wider system, the alternatives and the other parties first, staff the team from that map, and pass the coverage gate before answering.
 
 - Separate **searching for options** from **choosing one**. For open problems, find the source of friction before proposing solutions. Preserve an alternative based on a different mechanism until the evidence rules it out.
 - Establish a provisional answer or an explicit unknown. Parallelize independent investigations only on approved routes. For interdependent actions, one planner owns the timeline. Another analyst should independently reconstruct the most dangerous step. With one model, label the work as such. Never present role-play as independent confirmation.

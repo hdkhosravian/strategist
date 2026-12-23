@@ -146,10 +146,13 @@ def board_line(state):
     needs = state.get("needs", {}).values()
     count = lambda *names: sum(1 for n in needs if n.get("status") in names)
     blocked = state.get("blocked") or []
+    points = state.get("points") or {}
+    desk = (f" · questions: {points['raised']} raised, {points['settled']} settled without you, {points['assumed']} assumed, "
+            f"{points['for_owner']} for you") if points.get("raised", 0) > 0 else ""
     return (f"**Board** · {len(state.get('needs', {}))} needs: {count('answered')} answered, "
             f"{count('working', 'open', 'second_opinion')} in progress, {count('gap', 'unreachable')} gaps · "
             f"attempts {state.get('attempts', 0)}/{state.get('limit', 0)}"
-            + (f" · blocked: {', '.join(blocked[:6])}" if blocked else ""))
+            + (f" · blocked: {', '.join(blocked[:6])}" if blocked else "") + desk)
 
 
 class Watcher:
