@@ -455,6 +455,10 @@ class DeskToolTests(unittest.TestCase):
             for bad in ("12", ["12"], [{"point_id": "twelve"}], [{"choice": 1}], [{"point_id": True}]):
                 with self.assertRaisesRegex(ValueError, "answers must be a list"):
                     board_mcp.engine_answer({"run_id": run, "answers": bad})
+            runs = Path(tmp) / "board" / "runs"
+            runs.mkdir(parents=True, exist_ok=True)
+            (runs / "job-cut.engine.json").write_text(json.dumps({"phase": "revising", "run_id": run, "revision": True}))
+            self.assertIn("engine_answer", board_mcp.engine_jobs({})["note"])
             with mock.patch("subprocess.Popen") as popen:
                 popen.return_value.pid = os.getpid()                    # a child that is alive
                 first = board_mcp.engine_answer({"run_id": run, "answers": []})
@@ -463,6 +467,47 @@ class DeskToolTests(unittest.TestCase):
                 self.assertEqual((second["answered"], "job_id" in second, popen.call_count), ([point], False, 1))
             state = json.loads((Path(tmp) / "board" / "runs" / f"{first['job_id']}.engine.json").read_text())
             self.assertTrue(state["revision"])          # a revision that dies at once is not resumed as research
+
+    def test_a_revision_starts_only_when_an_answer_waits_for_it(self):
+        from council import board_mcp
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"COUNCIL_BOARD_DB": tmp + "/board/b.sqlite3"}):
+            run = board.handle("start", dict(question="Stay or leave the shop?", resolution="r", tier="quick"))["run_id"]
+            db = board.connect()
+            db.execute("UPDATE runs SET status='finished', closing_note='saturated' WHERE id=?", (run,))
+            db.commit()
+            db.close()
+            runs, inbox = Path(tmp) / "board" / "runs", Path(tmp) / "inbox" / run
+            runs.mkdir(parents=True, exist_ok=True)
+            inbox.mkdir(parents=True)
+            (inbox / "answer-1-1.md").write_text("yes")
+            (runs / f"memory-{run}.json").write_text(json.dumps({"inbox_seen": ["answer-1-1.md"], "answers_applied": ["answer-1-1.md"]}))
+            (runs / "job-old.engine.json").write_text(json.dumps({"phase": "done", "run_id": run, "revision": True}))
+            with mock.patch("subprocess.Popen") as popen:
+                popen.return_value.pid = os.getpid()
+                idle = board_mcp.engine_answer({"run_id": run, "answers": []})
+                self.assertEqual(("job_id" in idle, popen.called), (False, False))
+                self.assertIn("already in the answer", idle["next"])
+                (inbox / "answer-1-2.md").write_text("no")             # arrived while a revision ran
+                self.assertIn("job_id", board_mcp.engine_answer({"run_id": run, "answers": []}))
+
+    def test_a_child_that_died_at_once_does_not_hold_the_run(self):
+        import subprocess, sys, time
+        from council import board_mcp
+        real, children = subprocess.Popen, []
+
+        def dies(*args, **kwargs):
+            children.append(real([sys.executable, "-c", "pass"], stdout=subprocess.PIPE))
+            return children[-1]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"COUNCIL_BOARD_DB": tmp + "/board/b.sqlite3"}):
+            run = board.handle("start", dict(question="Stay or leave the shop?", resolution="r", tier="quick"))["run_id"]
+            with mock.patch("subprocess.Popen", dies):
+                board_mcp.engine_resume({"run_id": run})
+                children[0].stdout.read()                              # the end of its output: it has exited, nobody reaped it
+                time.sleep(0.5)
+                self.assertIn("job_id", board_mcp.engine_resume({"run_id": run}))
+            for child in children:
+                child.stdout.close()
+                child.wait()
 
 
 class LensTests(unittest.TestCase):

@@ -1402,6 +1402,6 @@ Task 5: a revision that crashes saves `phase="failed"` with the error.
 Task 5: an owner's answer reopens a need whatever the rework limit (`owner_answer`, which the chair's tools cannot send) and does not add to the run's own count beyond one; a need that cannot be reopened leaves the file unapplied for a later call.
 Task 5: a need concluded on the owner's answer counts the run's `owner://` rows as its own evidence (`close` with `owner_answer`), so an answer can close a gap.
 Task 6: engine_resume keeps reopening a run when force_finished is true (the owner's explicit wish); without it any run with a closing note is refused and engine_answer is named.
-Task 6: engine_answer with an empty list starts a revision for any run with a closing note that no engine works, also one whose last revision ended well.
+Task 6: engine_answer starts a revision only when the run's newest revision job is not `done` or an answer file is in neither `inbox_seen` nor `answers_applied`.
 Task 6: a new engine's pid is written to the run's lock at once (engine_resume and engine_answer), so a second call does not start a second process; a revision's first job state already says `revision`.
 Task 6: engine_wait answers at once for a failed job and names engine_answer for a revision that ended early.

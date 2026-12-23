@@ -130,6 +130,33 @@ TOOLS = {name: (_tool(action), text) for name, (action, _, text) in SPECS.items(
 REQUIRED = {name: fields for name, (_, fields, _) in SPECS.items()}
 
 
+_children = []      # engines this server started: polled so that a dead one does not stay a zombie that alive() counts
+
+
+def _alive(runs, run_id):
+    from . import engine
+    _children[:] = [child for child in _children if child.poll() is None]
+    return engine.alive(runs, run_id)
+
+
+def _answer_waits(runs, run_id):
+    """Whether a revision has something to do: its last one did not end well, or an answer file came after the run read its inbox."""
+    def load(path):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+    for path in sorted(runs.glob("*.engine.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        state = load(path)
+        if state.get("run_id") == run_id and state.get("revision"):
+            if state.get("phase") != "done":
+                return True
+            break
+    memory = load(runs / f"memory-{run_id}.json")
+    read = {*memory.get("inbox_seen", []), *memory.get("answers_applied", [])}
+    return any(f.name not in read for f in (runs.parent.parent / "inbox" / run_id).glob("answer-*.md"))
+
+
 def _start(state, *args):
     """Start an engine process under a new job id. The lock of a known run takes the child's pid at once, so a second call
     that comes before the child is up still sees an engine on the run."""
@@ -141,6 +168,7 @@ def _start(state, *args):
     with open(runs / f"{job}.engine.log", "ab") as log:
         child = subprocess.Popen([sys.executable, "-B", "-m", "council.engine", *args, "--job", job], stdout=log, stderr=log,
                                  stdin=subprocess.DEVNULL, start_new_session=True)
+    _children.append(child)
     if state.get("run_id"):
         # shortcut: two server processes within the same milliseconds could both pass alive(); take a file lock if that shows.
         (runs / f"{state['run_id']}.lock").write_text(str(child.pid))
@@ -211,7 +239,6 @@ def engine_start(request):
 def engine_wait(request):
     """Wait up to `seconds` for a job, then report its progress, and the answer when it is done."""
     import time
-    from . import engine
     job = request.get("job_id")
     if not isinstance(job, str) or not job.startswith("job-") or not job[4:].isalnum():
         raise ValueError("job_id must come from engine_start")
@@ -236,10 +263,10 @@ def engine_wait(request):
         out["next"] = "Tell the owner why it stopped. Finished work is kept; engine_resume(run_id) continues it."
     elif state.get("resume_at"):
         out["next"] = "The model is unavailable until resume_at. The engine continues by itself; tell the owner and stop waiting."
-    elif state.get("run_id") and state.get("phase") not in ("done", "starting") and not engine.alive(path.parent, state["run_id"]):
+    elif state.get("run_id") and state.get("phase") not in ("done", "starting") and not _alive(path.parent, state["run_id"]):
         out["next"] = "The engine process ended early. Call engine_resume(run_id) to continue where it left off."
     if state.get("revision") and state.get("phase") != "done" and (state.get("phase") in ("stopped", "failed") or
-                                                                   not engine.alive(path.parent, state["run_id"])):
+                                                                   not _alive(path.parent, state["run_id"])):
         out["next"] = "The revision ended early; the owner's answers are kept. engine_answer(run_id, answers=[]) starts it again."
     if state.get("run_id"):
         try:
@@ -267,7 +294,6 @@ def engine_resume(request):
     run_id = request.get("run_id")
     if not isinstance(run_id, str) or not run_id.startswith("run-") or not run_id[4:].isalnum():
         raise ValueError("run_id must be a board run id such as run-0123456789")
-    from . import engine
     board.handle("status", {"run_id": run_id})          # fails early for an unknown run
     status, note = _run_row(run_id)
     if request.get("force_finished") is not True:
@@ -276,7 +302,7 @@ def engine_resume(request):
                              "true only if the owner asked to reopen it.")
         if note is not None:          # a revision that was cut off leaves the run open; resuming would research it again
             raise ValueError("This run has finished once. Use engine_answer (with answers=[] to restart a cut-off revision).")
-    if engine.alive(board._db_path().parent / "runs", run_id):
+    if _alive(board._db_path().parent / "runs", run_id):
         raise ValueError("An engine is already working this run; use engine_wait or engine_jobs instead.")
     minutes = request.get("minutes", 30)
     if type(minutes) is not int or not 5 <= minutes <= 600:
@@ -287,7 +313,6 @@ def engine_resume(request):
 
 def engine_answer(request):
     """Pass the owner's answers to a run, and revise the answer of a run that has finished."""
-    from . import engine
     run_id, answers = request.get("run_id"), request.get("answers")
     if not isinstance(run_id, str) or not run_id.startswith("run-") or not run_id[4:].isalnum():
         raise ValueError("run_id must be a board run id such as run-0123456789")
@@ -309,11 +334,14 @@ def engine_answer(request):
     _, note = _run_row(run_id)
     if replies and not done["answered"]:
         return dict(done, next="Nothing was saved or started. Correct the answers named in refused and call again.")
-    if engine.alive(board._db_path().parent / "runs", run_id):
+    runs = board._db_path().parent / "runs"
+    if _alive(runs, run_id):
         return dict(done, next="An engine is working this run: it reads the answer at its next round. If the run had already "
                                "finished once, call engine_answer(run_id, answers=[]) after engine_wait says done.")
     if note is None:
         return dict(done, next="The run is not finished and no engine works it: call engine_resume(run_id).")
+    if not _answer_waits(runs, run_id):
+        return dict(done, next="Every answer is already in the answer: nothing to start.")
     job = _start(dict(phase="starting", run_id=run_id, revision=True), "--revise", run_id, "--minutes", str(minutes))
     return dict(done, job_id=job, next="Call engine_wait with this job_id until phase is done, then give the owner the new answer.")
 
@@ -336,9 +364,9 @@ def engine_jobs(request):
                 pass
         rows.append(dict(job_id=path.name.split(".")[0], phase=state.get("phase"), run_id=state.get("run_id"),
                          paused=state.get("paused"), resume_at=state.get("resume_at"), stopped=state.get("stopped"),
-                         question=question))
+                         revision=state.get("revision"), question=question))
     return dict(jobs=rows, note="A job whose phase is not done and whose process stopped can be continued with "
-                                "engine_resume(run_id).")
+                                "engine_resume(run_id); one marked revision is continued with engine_answer(run_id, answers=[]).")
 
 
 TOOLS["engine_resume"] = (engine_resume, "Continue a stopped engine run where it left off (same board, finished needs "
@@ -363,7 +391,8 @@ TOOLS["owner_cards"] = (owner_cards, "Check your question cards before you ask t
                         "each has text = one question, and options = 2 to 4 answers, each with label = the answer and leads_to "
                         "= the advice it leads to; the first answer is your own assumption); optional questions never|vital|more "
                         "(the owner's wish, default vital). Returns show: the text to give the owner.")
-TOOLS["engine_answer"] = (engine_answer, "Pass the owner's answers to an engine run. Fields: run_id; answers (list, each with "
+TOOLS["engine_answer"] = (engine_answer, "Pass the owner's answers to an engine run. Only for what the owner wrote in this chat; "
+                          "never answer a card yourself. Fields: run_id; answers (list, each with "
                           "point_id = the card's id from engine_wait, and either choice = the answer's number, 1 for the first, "
                           "or text = the owner's own words); optional minutes (5 to 120, default 20). A finished run is written "
                           "again (returns job_id for engine_wait); answers=[] restarts a revision that was cut off. Do what "

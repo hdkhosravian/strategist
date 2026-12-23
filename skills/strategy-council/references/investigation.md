@@ -23,7 +23,7 @@ Never answer stage 1 from memory. Run one quick research pass of your own (and a
 1. The sharpened question: what exactly counts as the answer and by when (for a war question: which actors, what level of force, acknowledged by whom, before which date). If the owner's words allow several readings, name them and pick the most useful one as the default.
 2. The draft map of angles: the lenses you will open, grouped, with the operator that produced each (see below), so the owner can add or remove lenses.
 3. Your day-one answer, clearly labelled as provisional.
-4. Three to five questions only the owner can answer, each with what its answer changes. Offer to proceed on stated assumptions.
+4. At most three question cards, often none, built with `owner_cards`: questions only the owner can answer, each with what its answer changes. Offer to proceed on stated assumptions.
 
 Do not open the board in stage 1. Open it when the owner answers or says proceed.
 
