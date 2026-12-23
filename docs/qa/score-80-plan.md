@@ -371,3 +371,21 @@ What is still not done, and cannot be without the owner:
 - Hosts that cannot be reached from this network (wikipedia.org and archive.org among them) stay unreachable in the browser too.
 - Limits that stand: no data desk for legal texts (a legal question in Iran gets the currency and inflation figures and the open-data pulls); COMEX futures volume is not read; the actor desks still cost eight calls; a lens opened by the second wave is not expanded from the inside; US force posture has no measured source.
 
+### Ninth round (2026-12-23): the tests run, and Persian written to a standard
+
+The owner lifted the limit on tests and asked that the persian-writing skill (MIT licence, https://github.com/ali2000hos/persian-writing) be used for the quality of Persian, in the agent and elsewhere.
+
+**Tests.** The whole suite ran for the first time since round two: 75 groups, 606 tests, all pass; the gateway's 25 tests pass. The 58 tests written during the pause passed on their first run, after the faults of round eight had been fixed by reading.
+
+**Persian.** Three places write Persian for the owner: the engine's writer, its editors, and the chair in the chat.
+
+| Where | What changed |
+|---|---|
+| The writer's brief (`prompts.PERSIAN`) | The register is named (formal but human), with the verbs to use and the phrases that mark Persian as bureaucratic or machine-made; the rules for half-spaces, Persian letters and digits, punctuation, dashes and the ezafe; no line of Persian begins with a Latin word |
+| After the answer is written and checked (`Engine.polish`, `council/persian.py`) | The skill's cleaner fixes the typography that code can fix. Its linter and a list of tells find the sentences that need a rewrite; one call of the strong model returns exact replacements. Code refuses a replacement, and a cleaning pass, that changes a figure or a link. A line that has to begin with a Latin name, such as an entry of the source list, gets an invisible right-to-left mark so that the screen lays it out from the right |
+| The chair (`skills/strategy-council/references/persian.md`, `hermes/SOUL.md`) | A reference with the same rules, read before the chair writes Persian |
+
+The skill is read from where it is installed (`~/.claude/skills/persian-writing`, or the path in `COUNCIL_PERSIAN_SKILL`). Without it the engine keeps a small built-in pass and its own list of tells. Tried on the four stored answers: every figure and every link survives; the old kidney answer has nine passages for the editor and 27 lines that needed a direction mark, the gold answer none and two.
+
+A correction of the second editor may now delete text: the reply check used to reject an empty replacement, although the editor's brief allows it.
+

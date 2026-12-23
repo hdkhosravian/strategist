@@ -29,7 +29,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from . import board, calc, committee, desks, prompts, scout, series, web_mcp
+from . import board, calc, committee, desks, persian, prompts, scout, series, web_mcp
 
 TIERS = {"cheap": os.environ.get("COUNCIL_TIER_CHEAP", "claude-code-haiku"),
          "mid": os.environ.get("COUNCIL_TIER_MID", "claude-code-sonnet"),
@@ -358,7 +358,7 @@ ESTIMATE = {"low": "float", "high": "float", "basis": "str"}
 ANSWER = {"text": "str"}
 TRADES = {"trades": [{"name": "str", "spot": "float", "entry": "float", "trigger?": "float", "stop": "float", "target": "float",
                       "cancel?": "float", "days": "float"}]}
-EDITS = {"edits": [{"old": "str", "new": "str", "why": "str"}]}
+EDITS = {"edits": [{"old": "str", "new": "any", "why": "str"}]}     # new may be empty: a correction that deletes
 
 
 # --- the engine --------------------------------------------------------------------------------------------
@@ -1685,7 +1685,27 @@ class Engine:
             self.note_error("answer", exc)
             text = (f"{forecast['event']}: {forecast['probability']:.0%}\n\n" if forecast else "") + self.digest(40000)
             return self.check_answer(text, forecast)
-        return self.check_answer(self.edit_answer(text, self._safe(self.trade_odds, text) or "", case + meeting), forecast)
+        text = self.check_answer(self.edit_answer(text, self._safe(self.trade_odds, text) or "", case + meeting), forecast)
+        return self._safe(self.polish, text) or text
+
+    def polish(self, text):
+        """The Persian of the answer. Code fixes the typography; sentences that read as bureaucratic or machine-made go
+        to a model once, as exact replacements, and code refuses one that changes a figure or a link."""
+        if self.language != "fa":
+            return text
+        text = persian.tidy(text)
+        found = persian.issues(text)
+        if not found:
+            return persian.mark_direction(text)
+        edits = self.model.ask("strong", prompts.PERSIAN_EDIT.format(rules=prompts.PERSIAN), EDITS, "FINDINGS:\n" + "\n".join(
+            f"- {item['passage'][:200]} | {item['why'][:200]}" for item in found) + f"\nANSWER:\n{text}")["edits"]
+        done = 0
+        for change in edits[:40]:
+            old, new = change["old"], change["new"]
+            if isinstance(new, str) and old.strip() and text.count(old) == 1 and persian.same_facts(old, new):
+                text, done = text.replace(old, new), done + 1
+        self.b("analysis", run_id=self.run_id, kind="answer_edit", title="Persian style", body=dict(flagged=len(found), asked=len(edits), done=done))
+        return persian.mark_direction(persian.tidy(text))
 
     def trade_odds(self, text):
         """Odds of every trade the answer proposes, computed from a price history this run has read."""
@@ -1730,7 +1750,7 @@ class Engine:
             return text
         done = []
         for change in edits[:25]:
-            if change["old"].strip() and text.count(change["old"]) == 1:
+            if change["old"].strip() and text.count(change["old"]) == 1 and isinstance(change["new"], str):
                 text = text.replace(change["old"], change["new"])
                 done.append(change)
         self.b("analysis", run_id=self.run_id, kind="answer_edit", title="Answer edited",

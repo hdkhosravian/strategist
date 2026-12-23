@@ -901,6 +901,29 @@ class CaseDepthTests(EngineCase):
         with mock.patch.object(eng, "read_inbox", side_effect=OSError("unreadable file")):
             self.assertIsNone(eng._safe(eng.read_inbox))                               # as _run calls it: the run goes on
 
+    def test_the_persian_of_an_answer_is_polished_without_touching_its_facts(self):
+        eng = self.start()
+        eng.language = "fa"
+        text = "قیمت طلا ۴٬۱۲۵ دلار می‌باشد ([منبع](https://a.example.org/x)). لازم به ذکر است که حجم ۳ روز کم بود."
+        edits = dict(edits=[dict(old="دلار می‌باشد", new="دلار است", why="copula"),
+                            dict(old="لازم به ذکر است که حجم ۳ روز کم بود", new="حجم ۵ روز کم بود", why="changes a figure"),
+                            dict(old="not in the text", new="x", why="absent"), dict(old="قیمت طلا", new=None, why="no text")])
+        with mock.patch.object(eng.model, "ask", return_value=edits) as ask:
+            out = eng.polish(text)
+        self.assertIn("دلار است", out)
+        self.assertIn("حجم ۳ روز کم بود", out)                                        # a replacement that changes a figure is refused
+        self.assertIn("https://a.example.org/x", out)
+        self.assertIn("copula inflation", ask.call_args.args[3])                       # the findings reach the editor
+        self.assertIn("Write the Persian of a careful Iranian analyst", ask.call_args.args[1])
+        with mock.patch.object(eng.model, "ask") as quiet:
+            self.assertEqual(eng.polish("قیمت طلا ۴٬۱۲۵ دلار است."), "قیمت طلا ۴٬۱۲۵ دلار است.")     # clean text costs no call
+            eng.language = "en"
+            self.assertEqual(eng.polish("The price is 4,125 — not more."), "The price is 4,125 — not more.")
+        quiet.assert_not_called()
+        with mock.patch.object(eng.model, "ask", side_effect=engine.EngineError("refused")):
+            eng.language = "fa"
+            self.assertIsNone(eng._safe(eng.polish, text))                             # write_answer then keeps the unpolished text
+
     def test_the_case_is_computed_and_shows_where_the_answer_changes(self):
         eng = self.start()
         eng.frame["owner_facts"] = ["What does the landlord offer for leaving?"]

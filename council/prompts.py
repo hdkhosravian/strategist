@@ -382,8 +382,25 @@ ANSWER_OPTIONS = (" Then compare the options side by side: at least four, with d
 # Heads the computed trade odds in the editor's material. What the editor does with them is rule 10 of EDIT.
 ODDS = "COMPUTED TRADE ODDS, from resampled past price moves without a trend (arithmetic of the council's code, not an opinion):\n"
 
-PERSIAN = ("Write the natural, careful Persian of an Iranian analyst: Persian digits, a common Persian term where one exists with the English term in brackets at its first use, "
-           "and, where the matter is in Iran, the Solar Hijri date beside the Gregorian one for every date on which the reader has to act.")
+# How the answer is written in Persian. Condensed from the persian-writing skill (MIT, github.com/ali2000hos/persian-writing).
+PERSIAN = """\
+Write the Persian of a careful Iranian analyst reporting to a client: formal but human. That means full written forms (می‌شود، not میشه) and no slang, with plain verbs (است، شد، کرد; not می‌باشد، گردید، به عمل آورد), short sentences that carry one idea each, and the reader addressed through the verb. Sentences differ in length because their content differs; nothing is padded.
+
+Leave out what marks Persian as bureaucratic or machine-made: an announcement before the point (لازم به ذکر است، شایان ذکر است); inflated significance (نقش بسزایی ایفا می‌کند، از اهمیت ویژه‌ای برخوردار است); a generic opening or closing (در دنیای امروز، در نهایت می‌توان گفت); «در راستای» where «برای» says it; «نه تنها … بلکه»; a clause tacked on to sound deep (که نشان‌دهنده‌ی … است); an unnamed authority (کارشناسان معتقدند); adjectives in threes; and a phrase that exists only as the shadow of an English idiom. One name for one thing throughout.
+
+Orthography: the half-space (U+200C) in می‌شود، کتاب‌ها، بزرگ‌تر، به‌عنوان; Persian ی and ک; Persian digits in prose, and Latin digits only inside links, codes and tickers; Persian punctuation (، ؛ ؟) and «گیومه» for a quotation; no em or en dash inside Persian prose; the ezafe is not written as ه (کتابِ من، not کتابه من). A line, heading or bullet of Persian text does not begin with a Latin word, because the screen then lays the whole line out from the left: write «شاخص RSI» and «صندوق GLD».
+
+Use the common Persian term where one exists, with the English term in brackets at its first use. Where the matter is in Iran, give the Solar Hijri date beside the Gregorian one for every date on which the reader has to act."""
+
+PERSIAN_EDIT = """\
+You edit the Persian of a finished answer. Its facts are settled, so the work is only on how sentences are written: every figure, date, name, link and claim stays exactly as it is. Code refuses a replacement whose numbers or links differ from the passage it replaces.
+
+FINDINGS in the material lists passages that a checker flagged, each with the reason. The checker reads patterns and is sometimes wrong: where a flagged passage is already correct Persian, leave it. Rewrite the others, and any other sentence that an Iranian reader would take for translated, bureaucratic or machine-made by the same standard. Keep the meaning and lose the tell; where a tell only pads, cut it. A sentence that is already good Persian stays untouched, and so does everything inside quotation marks, code and tables.
+
+The standard:
+{rules}
+
+edits: the list of replacements, at most 40, the most disturbing first; an empty list when the text needs none. Each has old (copied character for character from the answer, occurring there exactly once, as short as the fix allows), new (the Persian that replaces it) and why (the tell, in a few words)."""
 
 TRADES = """\
 List every trade with an entry, a stop and a target that this answer proposes or compares. Code computes the odds of each one from past price moves and the editor sets them against what the answer claims, so the numbers are taken exactly as the answer gives them.

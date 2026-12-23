@@ -33,6 +33,7 @@ Use Hermes `skill_view(name="strategy-council", file_path="references/discovery.
 | Another person, competitor, partner or institution can respond | [Bargaining](references/bargaining.md) — credible moves after commitment, best responses and counteroffer |
 | Multiple analysts, important dissent or a consequential recommendation | [Deliberation](references/deliberation.md) — independent proposals, strongest objection, reply and recorded revision |
 | Personal history, stale assumptions, monitoring request or outcome review | [Continuity](references/continuity.md) — what still applies, what changed and when to reopen |
+| You are about to write Persian, in the chat or in a report | [Persian](references/persian.md) — the register, what marks machine-made Persian, half-spaces, digits and the direction of a line |
 
 ## Run the minimum sufficient process
 
