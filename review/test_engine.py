@@ -1042,6 +1042,16 @@ class CaseDepthTests(EngineCase):
         eng = self.start()
         text = "ببینید [اینجا](javascript:alert(1)) و [برگه](owner://sheet.txt) و ![نمودار](data:image/png;base64,AAAA) و [محلی](file:///etc/passwd)."
         self.assertEqual(eng.check_answer(text, None), "ببینید اینجا و [برگه](owner://sheet.txt) و نمودار و محلی.")
+        # Nested and rebuilt links, a second bracket, an upper-case scheme, a reference definition and an autolink.
+        hostile = ("[a]([b](javascript:x)) [c](java[d](e)script:y) [[f]](vbscript:z) [g]( data:text/html,q) [وب](HTTP://unknown.example.org/p)\n"
+                   "![تصویر](Https://unknown.example.org/i.png) و https[](x:)://unknown.example.org/q\n"
+                   "[ref]: javascript:alert(1)\n[متن][ref] و <javascript:alert(2)> و [یادداشت]: این یک توضیح است")
+        out = eng.check_answer(hostile, None)
+        self.assertNotRegex(out, r"\]\(\s*(?!https?://|owner://)\S")                          # no inline link to anything else is left
+        self.assertNotRegex(out, r"(?m)^\s*\[[^\]]+\]:\s*(?!https?://|owner://)\S")            # nor a reference definition
+        self.assertNotIn("<javascript", out)
+        self.assertNotIn("unknown.example.org", out)                                          # an unknown web link goes, whatever its spelling
+        self.assertIn("این یک توضیح است", out)                                                 # text is kept
 
     def test_a_source_address_with_brackets_is_kept(self):
         eng = self.start()

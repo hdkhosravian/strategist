@@ -1769,11 +1769,17 @@ class Engine:
         finally:
             db.close()
         known |= {_page_key(s["url"]) for s in (self.measured or {}).get("sections", [])}
-        unknown = sorted({url for url in committee.LINK.findall(text) if _page_key(url.rstrip(".,;")) not in known})
-        for url in unknown:
-            text = re.sub(r"\[([^\]]*)\]\(" + re.escape(url) + r"\)", r"\1", text).replace(url, "")
-        # A link target of any other kind (a script, a local file) is taken out as well; the owner's own files keep theirs.
-        text = re.sub(r"!?\[([^\]]*)\]\(\s*(?!https?://|owner://)(?:[^()]|\([^()]*\))*\)", r"\1", text, flags=re.I)
+        removed = set()
+        for _ in range(8):          # to a fixed point: taking one thing out can leave the parts of another link behind
+            before = text
+            # First every link that is not a web address goes, then one spelling of the scheme, then the check of each web address.
+            text = re.sub(r"https?://", lambda m: m[0].lower(), _plain_links(text), flags=re.I)
+            for url in sorted({url for url in committee.LINK.findall(text) if _page_key(url.rstrip(".,;")) not in known}):
+                text = re.sub(r"\[([^\]]*)\]\(" + re.escape(url) + r"\)", r"\1", text).replace(url, "")
+                removed.add(url)
+            if text == before:
+                break
+        unknown = sorted(removed)
         missing = bool(forecast) and f"{forecast['probability'] * 100:.0f}" not in web_mcp.normalize(text)
         if missing:
             text = f"**{forecast['probability']:.0%}** · {forecast['event']}\n\n{text}"
@@ -2082,6 +2088,24 @@ def _observed(row):
 
 def _newest(rows):
     return max(map(_observed, rows), default="")
+
+
+ALLOWED = r"(?!https?://|owner://)"       # a web address, or a file of the owner
+_OTHER_LINK = re.compile(r"!?\[([^\[\]]*)\]\(\s*" + ALLOWED + r"(?:[^()]|\([^()]*\))*\)")
+
+
+def _plain_links(text):
+    """Take out every link whose target is neither a web address nor a file of the owner: a script, a local file, an
+    embedded image. The text of the link stays. Repeated until nothing changes, because taking one link out can leave the
+    parts of another; what still looks like a link after that is broken apart."""
+    for _ in range(20):
+        cleaned = _OTHER_LINK.sub(r"\1", text)
+        if cleaned == text:
+            break
+        text = cleaned
+    text = re.sub(r"\]\(\s*" + ALLOWED, "] (", text)                                        # inline: ]( must touch to be a link
+    text = re.sub(r"(?m)^(\s*\[[^\]]+\]):(\s*)" + ALLOWED + r"(?=\S)", r"\1 :\2", text)       # a reference definition
+    return re.sub(r"<(?!https?://)([a-zA-Z][a-zA-Z0-9+.-]*:[^>\s]*)>", r"\1", text)          # an autolink
 
 
 def _private(need):
