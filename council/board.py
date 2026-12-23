@@ -921,9 +921,14 @@ def use_lead(db, request):
 
 def finish(db, request):
     run = _run(db, request.get("run_id"))
-    state = _status(db, run)
-    if not state["can_stop"]:
-        return dict(finished=False, refused=state["stop_blockers"])
+    if request.get("revision"):      # a revision adds no research, so the stop that held before still holds
+        if run["closing_note"] is None:
+            raise ValueError("only a run that has finished can be finished by a revision")
+        state = dict(stop_reason=run["closing_note"])
+    else:
+        state = _status(db, run)
+        if not state["can_stop"]:
+            return dict(finished=False, refused=state["stop_blockers"])
     lessons = request.get("lessons") or []
     if not isinstance(lessons, list) or not lessons:
         raise ValueError("lessons must list what worked, what failed and which sources or routes to prefer next time")

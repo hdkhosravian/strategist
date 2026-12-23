@@ -1,7 +1,9 @@
 """The question desk: everything that could go to the owner comes through this one door and is kept as a point, once.
 The council settles or assumes what it can, so that the owner is asked little and gives documents only where they count."""
+import os
 import re
 import threading
+import uuid
 from datetime import datetime
 
 from . import board, calc, persian, prompts, web_mcp
@@ -114,6 +116,57 @@ def half_passed(eng) -> bool:
     created, deadline = datetime.fromisoformat(created), datetime.fromisoformat(deadline)
     return board._now() - created > (deadline - created) / 2
 
+def _inbox_file(run_id: str, point_id: int, text: str) -> None:
+    """Written whole under a free number: the engine never reads half an answer, and two answers never share a file."""
+    folder = board._db_path().parent.parent / "inbox" / run_id
+    folder.mkdir(parents=True, exist_ok=True)
+    temp = folder / f"{uuid.uuid4().hex}.tmp"                    # read_inbox takes no .tmp file
+    temp.write_text(text, encoding="utf-8")
+    number = 1
+    while True:
+        try:
+            os.link(temp, folder / f"answer-{point_id}-{number}.md")     # fails where replace would overwrite
+            break
+        except FileExistsError:
+            number += 1
+    temp.unlink()
+
+def answer(run_id: str, replies: list[dict]) -> dict:
+    """Take the owner's answers, during a run or after it. Each goes into the run's inbox, under the owner's own lens."""
+    every = {p["id"]: p for p in board.handle("points", dict(run_id=run_id))["points"]}       # raises for an unknown run
+    done = dict(answered=[], refused=[])
+    for reply in replies:
+        point_id, choice, text = reply.get("point_id"), reply.get("choice"), reply.get("text")
+        point = every.get(point_id) if type(point_id) is int else None
+        if point is None or point["status"] not in ("asked", "assumed", "expired", "answered"):
+            done["refused"].append(f"point {point_id}: not a point of this run")
+            continue
+        options = point["options"] or []
+        words = text.strip() if isinstance(text, str) else ""
+        if (choice is None) == (text is None) or (choice is None and not 0 < len(words) <= 2000):
+            done["refused"].append(f"point {point_id}: give choice or text")
+            continue
+        if choice is not None:
+            if type(choice) is not int or not 1 <= choice <= len(options):
+                done["refused"].append(f"point {point_id}: choice must be 1 to {len(options)}")
+                continue
+            words = options[choice - 1]["label"]
+        _inbox_file(run_id, point_id, f"{point['text']}\nThe owner's answer: {words}\n")
+        board.handle("point_update", dict(run_id=run_id, point_id=point_id, status="answered", rung="owner", answer=words))
+        done["answered"].append(point_id)
+    return done
+
+def apply(eng) -> list[str]:
+    """Conclude again the needs of the points whose answers the run has read; an answer is applied once."""
+    applied = eng.progress.setdefault("answers_applied", [])
+    new = {name: int(found[1]) for name in eng.progress.get("inbox_seen", [])
+           if name not in applied and (found := re.fullmatch(r"answer-(\d+)-\d+\.md", name))}
+    if not new:
+        return []
+    again = eng.reconclude(list(dict.fromkeys(n for p in points(eng) if p["id"] in new.values() for n in p["needs"])))
+    applied.extend(new)
+    return again
+
 def _case(eng, title: str) -> tuple[dict, dict, str]:
     """The inputs, swings and unit of a stored case model, by input name."""
     body = eng.bodies("case_model").get(title) or {}
@@ -127,6 +180,8 @@ def gate(eng) -> dict:
     It reads the owner's own words, so nothing of this call but a point's text goes on to research."""
     from .engine import EngineError                       # engine imports this module
     done = dict(asked=[], assumed=[], settled=[])
+    if "owner_said" not in eng.frame:                 # opened before the desk: nothing to sort and no model call
+        return done
     draft = eng.bodies("case_model").get("Case model draft") or {}
     inputs, swings, unit = _case(eng, "Case model draft")
     for name, item in inputs.items():

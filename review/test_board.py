@@ -307,6 +307,21 @@ class BoardTests(unittest.TestCase):
             self.call("point", run_id=run, kind="fact", text="One more fact", needs=[], source="estimate")
 
 
+    def test_only_a_revision_of_a_run_that_finished_once_skips_the_stop_rule(self):
+        run, _, _ = self.run_with_need()                                       # a decisive need is open: the stop rule refuses
+        self.assertFalse(self.call("finish", run_id=run, lessons=["x"])["finished"])
+        with self.assertRaisesRegex(ValueError, "only a run that has finished can be finished by a revision"):
+            self.call("finish", run_id=run, lessons=["x"], revision=True)
+        db = board.connect(self.path)
+        db.execute("UPDATE runs SET closing_note='saturated' WHERE id=?", (run,))
+        db.commit()
+        db.close()
+        self.assertFalse(self.call("finish", run_id=run, lessons=["x"])["finished"])          # without the word, the rule stands
+        self.assertEqual(self.call("finish", run_id=run, lessons=["x"], revision=True), dict(finished=True, stop_reason="saturated"))
+        db = board.connect(self.path)
+        self.assertEqual(tuple(db.execute("SELECT status, closing_note FROM runs WHERE id=?", (run,)).fetchone()), ("finished", "saturated"))
+        db.close()
+
 if __name__ == "__main__":
     unittest.main()
 

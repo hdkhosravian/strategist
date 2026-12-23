@@ -642,7 +642,7 @@ def apply(eng) -> list[str]                                 # the ids of the nee
   - `engine.interrupted()` leaves out a job whose state holds `revision`: a revision that was cut off is not continued as research when the stack starts. The owner's answer stays in the inbox, and the next `engine_answer` starts the revision again.
   - In `_run()`: `self._safe(asking.apply, self)` right after `self._safe(self.read_inbox)`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 class AnswerTests(DeskCase):
@@ -749,19 +749,19 @@ In `review/test_board.py`, class `BoardTests`:
         db.close()
 ```
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.AnswerTests test_asking.RevisionTests test_board.BoardTests -v`
 Expected: `AttributeError: module 'council.asking' has no attribute 'answer'`, `AttributeError: 'Engine' object has no attribute 'revise'`, and in the board test no `ValueError` is raised.
 
-- [ ] **Step 3: Write `answer`, `apply`, `reconclude`, `revise`, the board's `revision` and the four small changes in the engine**
+- [x] **Step 3: Write `answer`, `apply`, `reconclude`, `revise`, the board's `revision` and the four small changes in the engine**
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking test_engine test_board -v`
 Expected: `OK`.
 
-- [ ] **Step 5: Run the gate and commit**
+- [x] **Step 5: Run the gate and commit**
 
 ```bash
 git add council/asking.py council/board.py council/engine.py review/test_asking.py review/test_board.py
@@ -1389,3 +1389,9 @@ Task 4: a threshold that the final case model no longer has is cleared with its 
 Task 4: a run opened before the desk has no closing list, record section or lesson from it; a run with points of an owner kind and nothing to show gets no list of owner facts either.
 Task 4: only whole words and separator parts of the question are free for research; the digit and letter runs inside a word only detect.
 Task 4: "differed" counts the answered points that have answers and whose answer is not the first of them.
+Task 5: a reply to a point in any other state, or with no integer id, is refused as "not a point of this run"; both choice and text, blank text or over 2,000 characters as "give choice or text".
+Task 5: a need that was concluded with an answer (marked by its rework lead, which is used at once) is left out of every public board text, and the red team and the disputes treat it like owner material.
+Task 5: an answer counts as applied also when the board refuses a rework or the verdict call fails; the need keeps its earlier verdict and the failure is noted.
+Task 5: a need that a stopped answer left reopened is concluded without a second rework, and an inbox file whose reading was stopped is read again.
+Task 5: a named need that was never concluded is concluded from the owner's evidence alone, without research.
+Task 5: a revision whose writing step fails or stops leaves the earlier answer and record files and saves `phase="stopped"`; it uses the measured data as saved.

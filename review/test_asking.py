@@ -1,10 +1,11 @@
 """The question desk: what may reach the owner, and what the council settles or assumes itself. No model is called."""
+import json
 import unittest
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
-from council import asking, board, engine
+from council import asking, board, engine, web_mcp
 from test_engine import PAGE, EngineCase, FakeModel
 
 TWO = [dict(label="keep (assumed)", leads_to="stay"), dict(label="exit", leads_to="leave")]
@@ -433,6 +434,123 @@ class RunTests(EngineCase):
         self.assertEqual([(p["status"], p["rung"]) for p in asking.points(eng) if p["source"] == "open"], [("assumed", "late")])
         record = (Path(self.tmp.name) / "runs" / f"{eng.run_id}.record.md").read_text(encoding="utf-8")
         self.assertIn("## What was asked, assumed and settled", record)
+
+
+
+class AnswerTests(DeskCase):
+    def card(self, eng, needs=()):
+        return board.handle("point", dict(run_id=eng.run_id, kind="goal", text="Does the owner want to keep the shop at all?", needs=list(needs),
+                                          source="open", status="asked", rung="owner", options=TWO))["point_id"]
+
+    def test_an_answer_is_written_to_the_inbox_and_a_wrong_one_is_refused(self):
+        eng = self.start()
+        card = self.card(eng)
+        other = board.handle("start", dict(question="Another question?", resolution="r", tier="quick"))["run_id"]
+        foreign = board.handle("point", dict(run_id=other, kind="goal", text="Sell or hold?", needs=[], source="open"))["point_id"]
+        done = asking.answer(eng.run_id, [dict(point_id=card, choice=2), dict(point_id=foreign, text="hold"), dict(point_id=card, choice=3), dict(point_id=card)])
+        self.assertEqual(done, dict(answered=[card], refused=[f"point {foreign}: not a point of this run", f"point {card}: choice must be 1 to 2",
+                                                              f"point {card}: give choice or text"]))
+        self.assertEqual([p.name for p in eng.inbox().iterdir()], [f"answer-{card}-1.md"])
+        self.assertEqual((eng.inbox() / f"answer-{card}-1.md").read_text(encoding="utf-8"), "Does the owner want to keep the shop at all?\nThe owner's answer: exit\n")
+        asking.answer(eng.run_id, [dict(point_id=card, text="Keep it, but only until March.")])
+        point = asking.points(eng, "answered")[0]
+        self.assertEqual((point["answer"], point["rung"]), ("Keep it, but only until March.", "owner"))
+        self.assertIn(f"answer-{card}-2.md", [p.name for p in eng.inbox().iterdir()])
+
+    def test_an_answer_reaches_only_the_needs_it_names_and_never_a_search(self):
+        eng = self.start()
+        named, untouched = self.need("cost"), self.need("notice")
+        asking.answer(eng.run_id, [dict(point_id=self.card(eng, [named["id"]]), choice=2)])
+        searches = web_mcp.search_web.call_count + web_mcp.fetch.call_count
+        eng.read_inbox()
+        self.assertEqual((asking.apply(eng), asking.apply(eng)), ([named["id"]], []))           # an answer is applied once
+        self.assertEqual(web_mcp.search_web.call_count + web_mcp.fetch.call_count, searches)
+        db = board.connect()
+        judged = {r[0] for r in db.execute("SELECT need FROM verdicts WHERE run=?", (eng.run_id,))}
+        leads = db.execute("SELECT COUNT(*) FROM leads WHERE run=? AND need=? AND text NOT LIKE 'REWORK:%'", (eng.run_id, named["id"])).fetchone()[0]
+        db.close()
+        self.assertIn(named["id"], judged)
+        self.assertNotIn(untouched["id"], judged)
+        self.assertEqual(leads, 0)                                                              # a lead would be researched on the web
+        self.assertNotIn("cost [", eng.digest(public=True))                                    # the verdict heard the owner
+        self.assertNotIn("## cost [", eng.board_text(public=True))
+        self.assertIn("## cost [", eng.board_text())
+        eng.save_state()
+        memory = json.loads((Path(eng.state_dir) / f"memory-{eng.run_id}.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(memory["answers_applied"]), 1)
+
+
+class RevisionTests(EngineCase):
+    def test_a_late_answer_rewrites_the_answer_without_new_research(self):
+        model = FakeModel()
+        eng = engine.Engine(model=model, state_dir=Path(self.tmp.name) / "runs", job_id="job-test000003")
+        real = model.reply
+        sharpen = dict(real(engine.SHARPEN, "", 0), owner_facts=["How much cash is in reserve?"])
+        with mock.patch.object(model, "reply", side_effect=lambda schema, task, n: sharpen if schema is engine.SHARPEN else real(schema, task, n)):
+            eng.run("Will there be a war between Iran and the US?", tier="deep", minutes=60)
+        point = next(p["id"] for p in asking.points(eng) if p["source"] == "open")
+        asking.answer(eng.run_id, [dict(point_id=point, text="Six months of costs.")])
+        seen, searches = [], web_mcp.search_web.call_count + web_mcp.fetch.call_count
+        again = engine.Engine(model=model, state_dir=Path(self.tmp.name) / "runs", job_id="job-test000004")
+        with mock.patch.object(model, "reply", side_effect=lambda schema, task, n: seen.append(schema) or real(schema, task, n)):
+            self.assertTrue(again.revise(eng.run_id))
+        for schema in (engine.PLAN, engine.NEEDS, engine.FORECAST, engine.REDTEAM, engine.committee.PAPER):
+            self.assertNotIn(schema, seen)
+        for schema in (engine.CASE, engine.committee.DECISION, engine.ANSWER):
+            self.assertIn(schema, seen)
+        self.assertEqual(web_mcp.search_web.call_count + web_mcp.fetch.call_count, searches)
+        db = board.connect()
+        forecasts = db.execute("SELECT COUNT(*) FROM forecasts WHERE run=?", (eng.run_id,)).fetchone()[0]
+        status = db.execute("SELECT status FROM runs WHERE id=?", (eng.run_id,)).fetchone()[0]
+        db.close()
+        self.assertEqual((forecasts, status), (1, "finished"))
+        self.assertEqual(asking.points(again, "answered")[0]["answer"], "Six months of costs.")
+        self.assertEqual(json.loads((Path(self.tmp.name) / "runs" / "job-test000004.engine.json").read_text())["phase"], "done")
+
+    def test_a_revision_that_stops_at_the_writer_keeps_the_earlier_answer_and_frees_the_run(self):
+        runs = Path(self.tmp.name) / "runs"
+        eng = engine.Engine(FakeModel(), state_dir=runs, job_id="job-test000005")
+        eng.run("Will there be a war between Iran and the US?", tier="quick", minutes=20)
+        written = (runs / f"{eng.run_id}.answer.md").read_text(encoding="utf-8")
+        model = FakeModel()
+        real = model.reply
+        for n, failure in enumerate((engine.EngineStopped("refused", "no more"), engine.EngineError("bad reply"))):
+            def reply(schema, task, count):
+                if schema is engine.ANSWER:
+                    raise failure
+                return real(schema, task, count)
+            again = engine.Engine(model, state_dir=runs, job_id=f"job-test00000{6 + n}")
+            with mock.patch.object(model, "reply", side_effect=reply):
+                self.assertIsNone(again.revise(eng.run_id))
+            self.assertEqual((runs / f"{eng.run_id}.answer.md").read_text(encoding="utf-8"), written)
+            self.assertFalse(again.lock_path(eng.run_id).exists())
+            self.assertIsNone(engine.interrupted(runs))
+
+    def test_a_run_that_never_finished_is_not_revised(self):
+        eng = engine.Engine(FakeModel(), path=str(self.db), state_dir=self.tmp.name)
+        eng.open("The rent is 45 million a month. Stay or leave?", "standard", 60)
+        eng.release()
+        deadline = board.handle("status", dict(run_id=eng.run_id))["deadline"]
+        with self.assertRaisesRegex(engine.EngineError, "only a run that has finished can be revised"):
+            engine.Engine(FakeModel(), path=str(self.db), state_dir=self.tmp.name).revise(eng.run_id)
+        self.assertEqual(board.handle("status", dict(run_id=eng.run_id))["deadline"], deadline)      # nothing was reopened or extended
+
+    def test_an_interrupted_revision_is_not_resumed_as_research(self):
+        runs = Path(self.tmp.name) / "runs"
+        runs.mkdir()
+        (runs / "job-rev0000001.engine.json").write_text(json.dumps(dict(phase="revising", revision=True, run_id="run-0000000001")))
+        self.assertIsNone(engine.interrupted(runs))
+        (runs / "job-res0000001.engine.json").write_text(json.dumps(dict(phase="researching", run_id="run-0000000002")))
+        self.assertEqual(engine.interrupted(runs), ("job-res0000001", "run-0000000002"))
+
+class OldRunTests(DeskCase):
+    def test_a_run_opened_before_the_desk_is_not_gated(self):
+        eng = self.start()
+        del eng.frame["owner_said"]
+        asking.raise_point(eng, "Does the owner want to keep the shop at all?", "goal")
+        with mock.patch.object(eng.model, "ask") as ask:
+            self.assertEqual(asking.gate(eng), dict(asked=[], assumed=[], settled=[]))
+        ask.assert_not_called()
 
 
 if __name__ == "__main__":
