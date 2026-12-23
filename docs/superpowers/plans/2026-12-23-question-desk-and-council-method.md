@@ -1409,3 +1409,4 @@ Task 7: a point whose source is `intent` never goes to research, whatever the ga
 Task 7: the case model sees the intent only in its final run, not as a draft, because the draft's inputs become points that may be researched.
 Task 7: for the research test the intent's values count as the owner's words, beside `owner_said`; the list under `assumed` holds field names and does not count.
 Task 7: an assumed field with an empty value raises no point; values are put on one line.
+Task 7: the schema takes `intent` as any value and `asking.clean_intent` keeps only the filled fields before the frame is stored, so a gap in it cannot refuse the frame; the field names and their types are told to the model by the prompt alone.

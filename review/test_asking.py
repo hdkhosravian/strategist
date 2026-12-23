@@ -842,7 +842,6 @@ class IntentTests(DeskCase):
                          [("risk", "How much risk you accept: no loan", "intent"), ("goal", "How you would measure success: rent under 30% of sales", "intent")])
         self.assertIn("objective: keep the shop for five more years", eng.intent_text())
         self.assertIn("Assumed, not stated by the owner: risk, success\n", eng.intent_text())
-        self.assertNotIn("keep the shop for five", eng.board_text(public=True) + eng.digest(public=True) + eng.measured_text())
         with mock.patch.object(eng.model, "ask", wraps=eng.model.ask) as ask:
             room = engine.committee.meet(eng, engine.committee.staff([], "geopolitics"))
             engine.committee.decide(eng, room, None, None, None)
@@ -855,6 +854,38 @@ class IntentTests(DeskCase):
         self.assertIn("how it serves the stated objective", ask.call_args_list[0].args[1])
         del eng.frame["intent"]                                               # a run from before this field
         self.assertEqual(eng.intent_text(), "")
+
+    def test_no_planner_and_no_search_sees_the_intent(self):
+        class Marked(FakeModel):
+            def reply(self, schema, task, n):
+                reply = super().reply(schema, task, n)
+                return dict(reply, intent=dict(IntentTests.INTENT, objective="keep zanzibar", risk="no zanzibar loan")) if schema is engine.SHARPEN else reply
+        eng = engine.Engine(Marked(), path=str(self.db), state_dir=self.tmp.name)
+        with mock.patch.object(eng.model, "ask", wraps=eng.model.ask) as ask:
+            eng.run("Stay or leave?", tier="standard", minutes=60)
+        seen = {id(c.args[2]) for c in ask.call_args_list if "zanzibar" in " ".join(map(str, (c.args[1], *c.args[3:])))}
+        writes_no_query = (asking.GATE, engine.CASE, engine.committee.DECISION, engine.ANSWER, engine.REVIEW)
+        self.assertEqual([c.args[1][:80] for c in ask.call_args_list if id(c.args[2]) in seen and c.args[2] not in writes_no_query], [])
+        self.assertIn(id(engine.committee.DECISION), seen)                    # the marker did travel, where it may
+        self.assertTrue(web_mcp.search_web.call_args_list)
+        self.assertNotIn("zanzibar", str(web_mcp.search_web.call_args_list))
+
+    def test_a_partly_empty_or_odd_intent_still_opens_the_run(self):
+        some = dict(objective="keep the shop", success="", keep=["the staff", "", 3], risk=None, irreversible=["x"], assumed="risk")
+        cases = [({}, None, ""), (None, None, ""), ("to stay", None, ""), (["a"], None, ""), (dict(objective="  "), None, ""),
+                 (some, dict(objective="keep the shop", keep=["the staff"], assumed=[]), "objective: keep the shop\nmust keep: the staff\n"),
+                 (dict(keep="the staff", assumed=["keep", "risk", ["x"]]), dict(keep=["the staff"], assumed=["keep"]),
+                  "must keep: the staff\nAssumed, not stated by the owner: keep\n")]
+        for given, kept, lines in cases:
+            with self.subTest(given=given):
+                reply = dict(FakeModel().reply(engine.SHARPEN, "", 1), intent=given)
+                self.assertEqual(engine.check(engine.SHARPEN, reply), [])
+                eng = engine.Engine(FakeModel(), path=str(self.db), state_dir=self.tmp.name)
+                with mock.patch.object(eng.model, "ask", return_value=reply):
+                    eng.open("Stay or leave?", "standard", 60)
+                self.assertEqual(eng.frame.get("intent"), kept)
+                self.assertEqual(eng.intent_text(), "OWNER'S INTENT:\n" + lines if lines else "")
+                self.assertEqual(len(asking.points(eng)), len((kept or {}).get("assumed", [])))
 
     def test_the_gate_sends_neither_an_intent_point_nor_an_intent_word_to_research(self):
         eng = self.start(intent=self.INTENT)

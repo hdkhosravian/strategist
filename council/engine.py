@@ -330,8 +330,7 @@ class Model:
 SHARPEN = {"resolution": "str", "horizon_end": "str", "field": "str", "also?": "str", "is_forecast": "bool",
            "event": "str", "event_by": "str", "paths": ["str"], "actors": ["str"],
            "hypotheses": ["str"], "terms_en": ["str"], "terms_fa?": ["str"], "readings?": ["str"], "owner_facts?": ["str"],
-           "intent?": {"objective": "str", "success": "str", "keep": ["str"], "risk": "str", "default": "str", "irreversible": "str",
-                       "assumed": ["str"]}}
+           "intent?": "any"}      # asking.clean_intent takes what is filled: a gap in this field must not cost the frame
 SCOUT = {"pulls": [{"service": "str", "subject": "str", "detail?": "str", "why": "str"}]}
 CASE = {"possible": "bool", "outcome": "str", "unit": "str", "formula": "str", "threshold?": "float", "decides": "str",
         "inputs": [{"name": "str", "value": "float", "low?": "float", "high?": "float", "from": "str", "why?": "str", "meaning": "str"}]}
@@ -489,6 +488,7 @@ class Engine:
                 datetime.fromisoformat(frame[key])
             except ValueError:
                 frame[key] = (_now() + timedelta(days=90)).date().isoformat()
+        frame["intent"] = asking.clean_intent(frame.get("intent"))
         started = self.b("start", question=question[:4000], resolution=frame["resolution"][:4000], tier=tier,
                          deadline_minutes=minutes)
         frame["owner_said"] = context[:8000]      # the owner's own words: never part of a step that writes web queries
@@ -503,10 +503,8 @@ class Engine:
             asking.raise_point(self, fact, source="open")
         intent = frame.get("intent") or {}
         for name in intent.get("assumed", []):      # what the owner did not say is a point to settle, assume or ask
-            value = asking.intent_value(intent, name) if name in asking.INTENT else ""
-            if value:
-                _, kind, label = asking.INTENT[name]
-                asking.raise_point(self, f"{label}: {value}", kind, source="intent")
+            _, kind, label = asking.INTENT[name]
+            asking.raise_point(self, f"{label}: {asking.intent_value(intent, name)}", kind, source="intent")
         if frame.get("owner_facts"):              # what only the person has is asked for at once, not after the research failed
             self.b("analysis", run_id=self.run_id, kind="owner_request", title="Facts only the owner has",
                    body="\n".join(f"- {fact}" for fact in frame["owner_facts"][:5]) + f"\nDrop files in {self.inbox()}.")
@@ -518,10 +516,9 @@ class Engine:
         intent = self.frame.get("intent")
         if not intent:
             return ""
-        lines = ["OWNER'S INTENT:", *(f"{title}: {asking.intent_value(intent, name)}" for name, (title, _, _) in asking.INTENT.items())]
-        assumed = [name for name in intent.get("assumed", []) if name in asking.INTENT]
-        if assumed:
-            lines.append(f"Assumed, not stated by the owner: {', '.join(assumed)}")
+        lines = ["OWNER'S INTENT:", *(f"{title}: {asking.intent_value(intent, name)}" for name, (title, _, _) in asking.INTENT.items() if name in intent)]
+        if intent.get("assumed"):
+            lines.append(f"Assumed, not stated by the owner: {', '.join(intent['assumed'])}")
         return "\n".join(lines) + "\n"
 
     # 2. expansion

@@ -37,6 +37,17 @@ def intent_value(intent: dict, name: str) -> str:
     value = intent.get(name) or ""
     return " ".join(("; ".join(map(str, value)) if isinstance(value, list) else str(value)).split())
 
+def clean_intent(raw) -> dict | None:
+    """The filled fields of the model's intent, or None. Whatever else it sent is dropped, never a reason to refuse the frame."""
+    if not isinstance(raw, dict):
+        return None
+    def texts(value):
+        return [item.strip() for item in (value if isinstance(value, list) else [value]) if isinstance(item, str) and item.strip()]
+    found = {name: texts(raw.get(name)) if name == "keep" else raw[name].strip() if isinstance(raw.get(name), str) else ""
+             for name in INTENT}
+    found = {name: value for name, value in found.items() if value}
+    return dict(found, assumed=[name for name in texts(raw.get("assumed")) if name in found]) if found else None
+
 def raise_point(eng, text: str, kind: str = "fact", needs: tuple = (), source: str = "", input: str | None = None) -> int | None:
     """Keep one point and return its id. The same question in other words only adds its needs to the first one."""
     from .engine import _similar                          # engine imports this module
