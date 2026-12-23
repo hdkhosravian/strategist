@@ -38,7 +38,7 @@ OBJECTION = {"to": "str", "objection": "str", "evidence": "str", "would_settle":
 FINAL = {"position": "str", "stance": "int", "probability?": "float", "answer": "str", "moved_by": "str", "stop?": "str"}
 DECISION = {"decision": "str", "size": "str", "common_view": "str", "our_view": "str", "edge": "str", "has_edge": "bool",
             "dissent": {"seat": "str", "argument": "str", "why_not": "str"},
-            "reverses": [{"sign": "str", "threshold": "str", "by": "str"}], "unknown": "str"}
+            "reverses": [{"sign": "str", "threshold": "str", "by": "str", "covers?": ["int"]}], "unknown": "str"}
 
 
 def house(field):
@@ -209,25 +209,54 @@ def summary(room):
     return "\n".join(f"- {seat}: {room['finals'].get(seat, paper)['position']}" for seat, paper in room["papers"].items())
 
 
-def decide(eng, room, forecast, integration, red, case=""):
-    """Step 6: the chair."""
+def uncovered(decision, ids):
+    """The registered assumptions that no sign would show failing."""
+    covered = {i for sign in decision["reverses"] for i in sign.get("covers") or []}
+    return [i for i in ids if i not in covered]
+
+
+def decide(eng, room, forecast, integration, red, case="", register=()):
+    """Step 6: the chair. Where a registered assumption gets no sign, the chair is asked once more."""
+    from . import asking                                     # asking reaches this module through persian
+    from .engine import EngineError                          # engine imports this module
     h = house_for(eng)
-    decision = eng.model.ask("strong", prompts.DECISION.format(institution=h["institution"], rule=h["rule"], asks=" ".join(h["asks"])), DECISION,
-                             _context(eng) + eng.intent_text() + f"{case}VOTE, counted: {json.dumps(room['vote'], ensure_ascii=False)}\nFORECAST: {json.dumps(forecast, ensure_ascii=False)}\n"
-                             f"PAPERS: {json.dumps(room['papers'], ensure_ascii=False)}\nOBJECTIONS: {json.dumps(room['objections'], ensure_ascii=False)}\n"
-                             f"ANSWERS: {json.dumps(room['finals'], ensure_ascii=False)}\nRED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\n"
-                             f"INTEGRATION: {json.dumps(integration, ensure_ascii=False)[:12000]}")
-    decision = limit(decision, room["vote"])
+    context = (_context(eng) + eng.intent_text() + case + (asking.register_text(register) if register else "")
+               + f"VOTE, counted: {json.dumps(room['vote'], ensure_ascii=False)}\nFORECAST: {json.dumps(forecast, ensure_ascii=False)}\n"
+               f"PAPERS: {json.dumps(room['papers'], ensure_ascii=False)}\nOBJECTIONS: {json.dumps(room['objections'], ensure_ascii=False)}\n"
+               f"ANSWERS: {json.dumps(room['finals'], ensure_ascii=False)}\nRED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\n"
+               f"INTEGRATION: {json.dumps(integration, ensure_ascii=False)[:12000]}")
+
+    def ask(again=""):
+        return eng.model.ask("strong", prompts.DECISION.format(institution=h["institution"], rule=h["rule"], asks=" ".join(h["asks"]), again=again),
+                             DECISION, context)
+    decision, ids = ask(), [p["id"] for p in register]
+    left = uncovered(decision, ids)
+    if left:
+        try:
+            second = ask(f"\n\nA first draft left assumptions without a sign: no sign covers the assumptions {', '.join(map(str, left))}. "
+                         "Add a sign for each, or say under unknown that none can be observed in time.")
+            missing = uncovered(second, ids)
+            # A second draft that lost something is dropped whole: the first one was a good decision.
+            if second["decision"].strip() and len(missing) <= len(left) and (second["reverses"] or not decision["reverses"]):
+                decision, left = second, missing
+        except EngineError as exc:
+            eng.note_error("signs", exc)
+    decision = limit({k: v for k, v in decision.items() if k != "unsigned"}, room["vote"])      # only code says what is unsigned
+    if left:
+        decision["unsigned"] = left
     eng.b("analysis", run_id=eng.run_id, kind="decision", title="Decision of the meeting", body=dict(decision, vote=room["vote"]))
     return decision
 
 
-def as_text(room, decision):
+def as_text(room, decision, register=()):
     """For the writer and the editor."""
     if not room:
         return ""
     views = [dict(angle=seat, **{k: paper[k] for k in ("number", "others_assume", "differs", "wrong_if", "wrong_by")}, evidence=paper["evidence"][:5],
                   **{k: room["finals"].get(seat, paper).get(k) for k in ("position", "stance", "probability")}) for seat, paper in room["papers"].items()]
-    return (f"DECISION: {json.dumps(decision, ensure_ascii=False)}\nVOTE: {json.dumps(room['vote'], ensure_ascii=False)}\n"
+    from . import asking
+    unsigned = [p for p in register if p["id"] in (decision or {}).get("unsigned", ())]
+    named = "UNSIGNED ASSUMPTIONS, by the numbers under unsigned:\n" + asking.register_lines(unsigned) if unsigned else ""
+    return (f"DECISION: {json.dumps(decision, ensure_ascii=False)}\n{named}VOTE: {json.dumps(room['vote'], ensure_ascii=False)}\n"
             f"SEPARATE VIEWS, each written from other evidence: {json.dumps(views, ensure_ascii=False)}\n"
             f"OBJECTIONS: {json.dumps(room['objections'], ensure_ascii=False)}\n")

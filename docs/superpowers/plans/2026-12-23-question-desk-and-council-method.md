@@ -1072,7 +1072,7 @@ def decide(eng, room, forecast, integration, red, case="", register=())     # co
   - In `_run()` and in `revise()`: `register = self._safe(asking.register, self) or []` after the red team (in a revision, after its saved body is read) and before `committee.decide`, which gets it.
   - `prompts.ANSWER_UNSIGNED`, exact text, appended to the writer's `stand` part when the meeting text holds `"unsigned"`: `" Where DECISION lists unsigned assumptions, the answer says for each that no early sign of its failure was found."`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 class RegisterTests(DeskCase):
@@ -1111,19 +1111,19 @@ Add to `RunTests.test_a_whole_run_asks_the_gate_once_and_goes_on`:
         self.assertEqual([(p["text"], p["status"], p["rung"]) for p in asking.points(eng) if p["source"] == "red_team"], [("posture stays", "assumed", "not_owner")])
 ```
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.RegisterTests test_asking.RunTests -v`
 Expected: `AttributeError: module 'council.asking' has no attribute 'register'`.
 
-- [ ] **Step 3: Write the register, the cover check and the two prompt additions**
+- [x] **Step 3: Write the register, the cover check and the two prompt additions**
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking test_prompts test_engine test_desks -v`
 Expected: `OK`. The existing calls `committee.decide(eng, room, None, None, None)` make one call, as before.
 
-- [ ] **Step 5: Run the gate and commit**
+- [x] **Step 5: Run the gate and commit**
 
 ```bash
 git add council/asking.py council/committee.py council/engine.py council/prompts.py review/test_asking.py
@@ -1417,3 +1417,7 @@ Task 8: tested options without a meeting do not turn on the writer's parts about
 Task 8: when the call that rules the conditions fails, every option counts as open and is still ranked; a later resume does not repeat it.
 Task 8: each ruling's evidence (one line, at most 300 characters) is saved with the ranking and shown on the option's line.
 Task 8: a revision adds one line after the reused table: the ranking was made before the owner's new answer, and a changed condition has to be named.
+Task 9: asking.close runs before the register and the chair (in _run and in revise), so that every point has its last state; close never changes the status of a world point, which therefore never turns into a closing-list question.
+Task 9: register() adds nothing on a run opened before the desk, and counts a flip value only when the current case model has it (a fresh model in a revision may drop an input).
+Task 9: two points with different case-model inputs are never merged as "the same words", and a point that the gate merges away hands its input to the point that stays.
+Task 9: the writer gets the unsigned assumptions as text under DECISION, not only as numbers; a second draft is kept only if it has a verdict, keeps signs and leaves no more uncovered than the first; an "unsigned" sent by the chair is dropped.

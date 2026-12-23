@@ -421,6 +421,101 @@ class CloseTests(DeskCase):
         ask.assert_not_called()
 
 
+class RegisterTests(DeskCase):
+    HEAD = "ASSUMPTIONS THE DECISION RESTS ON, each needs a sign in reverses that covers its number:"
+
+    def test_every_assumption_the_decision_rests_on_needs_a_sign(self):
+        eng = self.start()
+        world = asking.raise_point(eng, "posture stays", "world", source="red_team")
+        asking.raise_point(eng, "How much cash is in reserve?")                # waits for the owner: not in the register
+        eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model", body=CASE)
+        register = asking.register(eng)
+        offer = next(p["id"] for p in asking.points(eng) if p["input"] == "offer")
+        self.assertEqual([p["id"] for p in register], [world, offer])
+        self.assertEqual([p["id"] for p in asking.register(eng)], [world, offer])     # asked again, nothing is raised twice
+        text = asking.register_text(register)
+        self.assertEqual(text.splitlines()[0], self.HEAD)
+        self.assertIn(f"[{offer}] offer: what the landlord pays (the answer changes past 210,000,000 toman)", text)
+        decision = FakeModel().reply(engine.committee.DECISION, "", 1)
+        self.assertEqual(engine.committee.uncovered(decision, [world, offer]), [world, offer])
+        covered = dict(decision, reverses=[dict(sign="a written offer arrives", threshold="any sum", by="2027-01-10", covers=[offer, 999])])
+        room = engine.committee.meet(eng, engine.committee.staff([], "geopolitics"))
+        with mock.patch.object(eng.model, "ask", side_effect=[decision, covered]) as ask:
+            made = engine.committee.decide(eng, room, None, None, None, register=register)
+        self.assertEqual(ask.call_count, 2)
+        self.assertIn("ASSUMPTIONS THE DECISION RESTS ON", ask.call_args_list[0].args[3])
+        self.assertIn(f"no sign covers the assumptions {world}, {offer}", ask.call_args_list[1].args[1])
+        self.assertEqual(made["unsigned"], [world])
+        with mock.patch.object(eng.model, "ask", side_effect=[covered]) as ask:
+            self.assertNotIn("unsigned", engine.committee.decide(eng, room, None, None, None, register=[p for p in register if p["id"] == offer]))
+        meeting = engine.committee.as_text(room, made, register)
+        self.assertIn(f"[{world}] posture stays", meeting)                 # the writer is told which, not only a number
+        with mock.patch.object(eng.model, "ask", side_effect=[dict(text="answer"), dict(edits=[])]) as ask:
+            eng.write_answer(None, None, None, engine.committee.as_text(room, made))
+        self.assertIn("no early sign of its failure was found", ask.call_args_list[0].args[1])
+
+    def test_a_weak_second_draft_does_not_replace_the_first(self):
+        eng = self.start()
+        first = asking.raise_point(eng, "posture stays", "world", source="red_team")
+        second = asking.raise_point(eng, "the lease is renewed", "world", source="red_team")
+        register = asking.register(eng)
+        room = engine.committee.meet(eng, engine.committee.staff([], "geopolitics"))
+        sign = lambda *ids: [dict(sign="s", threshold="t", by="2027-01-10", covers=list(ids))]
+        draft = dict(FakeModel().reply(engine.committee.DECISION, "", 1), reverses=sign(first), unsigned=["made up"])
+        for again in (engine.EngineError("down"), dict(draft, decision=" "), dict(draft, reverses=sign(999)),
+                      dict(draft, reverses=[dict(sign="s", threshold="t", by="2027-01-10")])):
+            with self.subTest(again=again), mock.patch.object(eng.model, "ask", side_effect=[draft, again]) as ask:
+                made = engine.committee.decide(eng, room, None, None, None, register=register)
+                self.assertEqual((ask.call_count, made["decision"], made["reverses"], made["unsigned"]), (2, "wait", sign(first), [second]))
+        with mock.patch.object(eng.model, "ask", return_value=draft) as ask:
+            self.assertNotIn("unsigned", engine.committee.decide(eng, room, None, None, None))   # nothing registered: one call
+        self.assertEqual(ask.call_count, 1)
+
+    def test_a_point_of_the_register_is_never_asked_listed_or_researched(self):
+        eng = self.start()
+        eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model", body=CASE)
+        offer = asking.register(eng)[0]["id"]
+        flat = dict(CASE, result=dict(CASE["result"], swings=[dict(CASE["result"]["swings"][0], flips_at=None)]))
+        for body in (flat, CASE):                 # a later model loses the flip value and finds it again
+            eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model", body=body)
+            self.assertEqual(asking.close(eng), "")
+            point = next(p for p in asking.points(eng) if p["id"] == offer)
+            self.assertEqual((point["status"], point["rung"]), ("assumed", "not_owner"))
+        self.assertEqual((asking.points(eng, "asked"), eng.backlog), ([], []))
+        eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model", body=flat)
+        asking.close(eng)
+        self.assertEqual(asking.register(eng), [])              # the current model no longer turns on it
+
+    def test_a_full_run_of_points_and_alike_inputs_break_nothing(self):
+        eng = self.start()
+        alike = [dict(CASE["request"]["inputs"][0], name=name, meaning="what the landlord pays to the shop in year " + name) for name in ("one", "two")]
+        swings = [dict(CASE["result"]["swings"][0], name=name) for name in ("one", "two")]
+        eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model",
+              body=dict(CASE, request=dict(CASE["request"], inputs=alike), result=dict(CASE["result"], swings=swings)))
+        self.assertEqual([p["input"] for p in asking.register(eng)], ["one", "two"])
+        for i in range(38):
+            asking.raise_point(eng, f"Fact number {i} about the lease")
+        eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model", body=CASE)
+        self.assertEqual(asking.register(eng), [])
+        self.assertEqual(len(asking.points(eng)), 40)
+
+    def test_a_merged_input_stays_in_the_register(self):
+        eng = self.start()
+        eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model draft", body=CASE)
+        kept = asking.raise_point(eng, "What will the landlord pay?", source="open")
+        eng.frame["questions"] = "never"
+
+        def gate(tier, prompt, schema, context):
+            ids = {p["input"]: p["id"] for p in asking.points(eng) if p["input"]}
+            plain = dict(kind="fact", researchable=False, undoable=False, options=TWO)
+            return dict(points=[dict(plain, id=ids["offer"], same_as=kept), dict(plain, id=kept)])
+        with mock.patch.object(eng.model, "ask", side_effect=gate):
+            asking.gate(eng)
+        eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model", body=CASE)
+        asking.close(eng)
+        self.assertEqual([p["id"] for p in asking.register(eng)], [kept])
+
+
 class RunTests(EngineCase):
     def test_a_whole_run_asks_the_gate_once_and_goes_on(self):
         model = FakeModel()
@@ -434,6 +529,9 @@ class RunTests(EngineCase):
         self.assertEqual([(p["status"], p["rung"]) for p in asking.points(eng) if p["source"] == "open"], [("assumed", "late")])
         record = (Path(self.tmp.name) / "runs" / f"{eng.run_id}.record.md").read_text(encoding="utf-8")
         self.assertIn("## What was asked, assumed and settled", record)
+        self.assertEqual([(p["text"], p["status"], p["rung"]) for p in asking.points(eng) if p["source"] == "red_team"], [("posture stays", "assumed", "not_owner")])
+        self.assertEqual(seen.count(engine.committee.DECISION), 2)          # the chair gave no sign, so it is asked once more
+        self.assertIn("unsigned", eng.bodies("decision")["Decision of the meeting"])
 
 
 
@@ -725,6 +823,8 @@ class RevisionTests(EngineCase):
             self.assertNotIn(schema, seen)
         for schema in (engine.CASE, engine.committee.DECISION, engine.ANSWER):
             self.assertIn(schema, seen)
+        self.assertEqual(seen.count(engine.committee.DECISION), 2)          # the register reaches the chair in a revision too
+        self.assertEqual(asking.points(again, "asked") + asking.points(again, "raised"), [])
         self.assertEqual(web_mcp.search_web.call_count + web_mcp.fetch.call_count, searches)
         db = board.connect()
         forecasts = db.execute("SELECT COUNT(*) FROM forecasts WHERE run=?", (eng.run_id,)).fetchone()[0]
@@ -867,6 +967,9 @@ class IntentTests(DeskCase):
         writes_no_query = (asking.GATE, engine.CASE, engine.committee.DECISION, engine.ANSWER, engine.REVIEW)
         self.assertEqual([c.args[1][:80] for c in ask.call_args_list if id(c.args[2]) in seen and c.args[2] not in writes_no_query], [])
         self.assertIn(id(engine.committee.DECISION), seen)                    # the marker did travel, where it may
+        register = [c.args[2] for c in ask.call_args_list if "ASSUMPTIONS THE DECISION RESTS ON" in " ".join(map(str, c.args[3:]))]
+        self.assertEqual({id(schema) for schema in register}, {id(engine.committee.DECISION)})   # it can hold the owner's figures
+        self.assertNotIn("ASSUMPTIONS THE DECISION", str(web_mcp.search_web.call_args_list) + eng.board_text(public=True) + eng.digest(public=True))
         self.assertTrue(web_mcp.search_web.call_args_list)
         self.assertNotIn("zanzibar", str(web_mcp.search_web.call_args_list))
 

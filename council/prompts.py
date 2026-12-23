@@ -398,6 +398,8 @@ ANSWER_MARKET = (" The market gives {implied:.0%} by {by}; the estimates here gi
 ANSWER_STAND = (" Say what most people, the price or the standard advice assume here (common_view), and whether this answer differs from it and on "
                 "which evidence (our_view, edge). When DECISION has no edge, say plainly that the usual view stands. The size of the step is the one "
                 "in DECISION, in plain words.")
+ANSWER_UNSIGNED = " Where DECISION lists unsigned assumptions, the answer says for each that no early sign of its failure was found."
+
 ANSWER_FACTS = (" End the details with a short list, headed as a request to the reader: the facts that only the reader has and that would change the "
                 "answer (OWNER FACTS), each with the value at which it matters where the CASE MODEL gives one.")
 ANSWER_POINTS = (" End the details with a short list, headed as a request to the reader, built from OWNER POINTS and in their order: first what "
@@ -561,8 +563,8 @@ This house puts these questions to every decision: {asks} The decision has to ho
 - edge: the evidence that makes the difference credible, and why the others have not used it.
 - has_edge: false when the common view explains the evidence as well. The decision then follows the common view.
 - dissent: the strongest view that lost: seat, argument with its evidence, and why_not.
-- reverses: 2 to 5 observable signs that turn the decision round, each with sign, threshold and by (a date).
-- unknown: what nobody in the room could show, and how much it matters."""
+- reverses: 2 to 5 observable signs that turn the decision round, each with sign, threshold and by (a date). Under covers give the numbers of the listed assumptions that this sign would show failing.
+- unknown: what nobody in the room could show, and how much it matters.{again}"""
 
 GATE = """\
 You sort the open points of a case for a person who wants to be asked only what is vital. Each line under POINTS is an id and a point that could go to that person. The council's code decides what happens to each one; you only describe it.

@@ -57,7 +57,8 @@ def raise_point(eng, text: str, kind: str = "fact", needs: tuple = (), source: s
     try:
         with _door:
             for point in points(eng):
-                if _similar(text, point["text"]):
+                other = input and point["input"] not in (None, input)    # two inputs of the case model stay two points
+                if not other and _similar(text, point["text"]):
                     merged = list(dict.fromkeys([*point["needs"], *needs]))
                     if merged != point["needs"]:
                         eng.b("point_update", run_id=eng.run_id, point_id=point["id"], needs=merged)
@@ -278,7 +279,8 @@ def gate(eng) -> dict:
         swing = swings.get(name)
         if other and other is not point and other["status"] != "withdrawn":
             other["needs"] = list(dict.fromkeys([*other["needs"], *point["needs"]]))
-            eng.b("point_update", run_id=eng.run_id, point_id=other["id"], needs=other["needs"])
+            other["input"] = other["input"] or point["input"]                # the assumption lives on in the point that stays
+            eng.b("point_update", run_id=eng.run_id, point_id=other["id"], needs=other["needs"], input=other["input"])
             close(point, "withdrawn", "merged")
         elif _quoted(quote, own):
             close(point, "settled", "said", answer=item["said"][:4000])
@@ -370,17 +372,18 @@ def close(eng) -> str:
         if not swing:
             continue
         flips_at, state = swing["flips_at"], (point["status"], point["rung"])
+        owners = point["kind"] != "world"         # the world is not the owner's to answer: it never turns into a question
         found = dict(flips_at=flips_at, unit=unit or None)
         if flips_at is None:
             if point["flips_at"] is None or point["status"] == "answered":
                 continue
             found["options"] = None                           # an earlier model's threshold: this one has none
-            if point["status"] == "assumed" or state == ("expired", "late"):
+            if owners and (point["status"] == "assumed" or state == ("expired", "late")):
                 found.update(status="assumed", rung="same_advice")
         elif point["status"] != "answered":                   # the answers name the final threshold
             found["options"] = numeric_options(float(inputs[point["input"]]["value"]), flips_at, unit)
             # Judged harmless, or never judged by the gate (late and without answers), and it decides after all.
-            if state == ("assumed", "same_advice") or state == ("assumed", "late") and not point["options"]:
+            if owners and (state == ("assumed", "same_advice") or state == ("assumed", "late") and not point["options"]):
                 found.update(status="expired", rung="late")
         change(point, **found)
 
@@ -394,6 +397,45 @@ def close(eng) -> str:
             lines.append(f"- A document would settle: {_fold(max(gaps, key=lambda g: g[0])[1]['text'])}")
     eng.save_state(cards=[])
     return "OWNER POINTS, for the closing list of the details, in this order:\n" + "\n".join(lines) + "\n" if lines else ""
+
+def register(eng) -> list[dict]:
+    """The assumptions the decision rests on: the red team's, and each one of the case model that could change the answer."""
+    if "owner_said" not in eng.frame:                 # opened before the desk
+        return []
+    inputs, swings, unit = _case(eng, "Case model")
+    flips = {name: swing["flips_at"] for name, swing in swings.items() if swing["flips_at"] is not None}
+    held = {p["input"] for p in points(eng) if p["status"] != "withdrawn"}
+    for name, item in inputs.items():
+        if item["from"] == "assumption" and name in flips and name not in held:
+            point_id = raise_point(eng, f"{name}: {item['meaning']}", "world", source="case_model", input=name)
+            if point_id:                              # the same words may already stand as a point without the input
+                eng.b("point_update", run_id=eng.run_id, point_id=point_id, input=name)
+    attack = (eng.bodies("red_team").get("Red team") or {}).get("attack") or {}
+    weakest = str(attack.get("weakest_assumption") or "")[:300]
+    from .engine import _similar                      # engine imports this module
+    found = []
+    for point in points(eng):
+        if point["input"] in flips:
+            value = dict(flips_at=flips[point["input"]], unit=unit or None)
+            point.update(value)
+            eng.b("point_update", run_id=eng.run_id, point_id=point["id"], **value)
+        # An earlier point in the same words keeps its own source.
+        red = point["source"] == "red_team" or _similar(weakest, point["text"])
+        if point["status"] in ("assumed", "expired") and (red or point["input"] in flips):
+            found.append(point)
+    return found
+
+def register_lines(points: list[dict]) -> str:
+    """One line a point, with the value at which the answer changes."""
+    lines = []
+    for point in points:
+        past = "" if point["flips_at"] is None else f" (the answer changes past {f'{calc.show(point['flips_at'])} {point['unit'] or ''}'.strip()})"
+        lines.append(f"[{point['id']}] {_fold(point['text'])}{past}")
+    return "".join(f"{line}\n" for line in lines)
+
+def register_text(points: list[dict]) -> str:
+    """For the chair alone: a line can hold the owner's figures."""
+    return "ASSUMPTIONS THE DECISION RESTS ON, each needs a sign in reverses that covers its number:\n" + register_lines(points)
 
 def ledger(eng) -> str:
     """The record's account of what was asked and what was not, with the test that closed each point."""

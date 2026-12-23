@@ -1703,6 +1703,7 @@ class Engine:
         except EngineError as exc:
             self.note_error("red team", exc)
             return None
+        asking.raise_point(self, attack["weakest_assumption"], "world", source="red_team")      # nobody asks the owner about the world
         # After a stop the first attempt is already on the board, and this one still needs its own search.
         earlier = self._count("AND title LIKE 'Red team: %'")
         title = "Red team: evidence against the leading conclusion" + (f" (attempt {earlier + 1})" if earlier else "")
@@ -1857,6 +1858,7 @@ class Engine:
         desk = "owner_said" in self.frame and any(p["kind"] in asking.OWNER_KINDS for p in asking.points(self))
         team = meeting and not meeting.startswith("OPTIONS, TESTED")     # the tested options can stand without a meeting
         stand = prompts.ANSWER_STAND if team else ""
+        stand += prompts.ANSWER_UNSIGNED if '"unsigned"' in meeting else ""
         outline = "\n".join(f"- {part}" for part in committee.house_for(self)["report"])
         views = (prompts.ANSWER_VIEWS if team else "") + (prompts.ANSWER_CASE if case else "")
         intent = self.intent_text()
@@ -2175,10 +2177,11 @@ class Engine:
         red = self.red_team(committee.summary(room)[:6000] if room else self.answer_draft()[:3000])
         forecast = self.forecast(red)                # its estimators do not see the seats' figures: two independent numbers
         integration = self.integrate(scorecard, hypotheses, forecast)
-        decision = self._safe(committee.decide, self, room, forecast, integration, red, case + tested) if room else None
         self.tidy()                                  # the red team may have added a need and a lens
-        points = self._safe(asking.close, self) or ""
-        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision) + tested, case, points)
+        points = self._safe(asking.close, self) or ""                  # first: it gives the register's points their last state
+        register = self._safe(asking.register, self) or []
+        decision = self._safe(committee.decide, self, room, forecast, integration, red, case + tested, register) if room else None
+        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision, register) + tested, case, points)
         self.b("snapshot", run_id=self.run_id, answer=answer[:40000])
         self._save_text(f"{self.run_id}.answer.md", answer)
         # What the answer leaves out on purpose is kept: how it was reached, and where the research was weak.
@@ -2253,9 +2256,10 @@ class Engine:
         forecast = self.bodies("forecast_inputs").get("Independent estimates of the key event")
         integration = self.bodies("integrator").get("Integration and deception check")
         red = self.bodies("red_team").get("Red team")
-        decision = self._safe(committee.decide, self, room, forecast, integration, red, case + tested) if room else None
         points = self._safe(asking.close, self) or ""
-        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision) + tested, case, points)
+        register = self._safe(asking.register, self) or []
+        decision = self._safe(committee.decide, self, room, forecast, integration, red, case + tested, register) if room else None
+        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision, register) + tested, case, points)
         if self.writer_failed:                       # the research notes must not replace an answer that was written
             raise EngineStopped("model", "The final writing step failed; the earlier answer is kept.")
         self.b("snapshot", run_id=self.run_id, answer=answer[:40000])
