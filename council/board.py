@@ -50,6 +50,12 @@ OPERATORS = (     # each has to run once at the root before a run may stop as sa
 )
 # Applied to what was found, never to the bare question. A need or a pass may name one; the stop rule does not ask for
 # them, so a chair who works a run by hand still needs the twelve above and no more.
+POINT_KINDS = ("goal", "limit", "risk", "fact", "authority", "world", "supply")
+POINT_STATUSES = ("raised", "settled", "assumed", "listed", "asked", "answered", "expired", "withdrawn")
+POINT_RUNGS = ("merged", "said", "found", "research", "same_advice", "undoable", "not_owner", "over_budget", "late",
+               "bad_card", "owner")
+POINT_CHANGES = ("kind", "needs", "options", "input", "flips_at", "unit", "sign", "status", "rung", "answer")
+MAX_POINTS = 40      # per run: what could go to the owner stays a short list
 DEPTH_OPERATORS = ("assumptions", "second_order", "other_professions", "interfaces", "hidden_variable", "analogy")
 TIERS = {   # needs, attempts per need (ceiling), attempts per run, reworks per need, deadline minutes
     "quick": dict(needs=10, need_attempts=5, run_attempts=50, reworks=1, minutes=20, root_needs=3),
@@ -93,6 +99,9 @@ CREATE TABLE IF NOT EXISTS hosts (host TEXT PRIMARY KEY, blocks INTEGER DEFAULT 
 CREATE TABLE IF NOT EXISTS route_memory (id INTEGER PRIMARY KEY, words TEXT, level INTEGER, signature TEXT,
   host TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS lessons (id INTEGER PRIMARY KEY, run TEXT, words TEXT, text TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS points (id INTEGER PRIMARY KEY, run TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
+  needs TEXT NOT NULL DEFAULT '[]', options TEXT, input TEXT, flips_at REAL, unit TEXT, sign TEXT, source TEXT,
+  status TEXT NOT NULL DEFAULT 'raised', rung TEXT, answer TEXT, created TEXT NOT NULL, closed TEXT);
 """
 
 
@@ -1040,6 +1049,96 @@ def _markdown(db, run):
     return "\n".join(lines)
 
 
+def _point_value(field, value):
+    """One column of a point, checked and put in the form the table stores."""
+    if field in ("kind", "status", "rung"):
+        allowed = dict(kind=POINT_KINDS, status=POINT_STATUSES, rung=POINT_RUNGS)[field]
+        if value in allowed or (field == "rung" and value is None):
+            return value
+        raise ValueError(f"{field} must be one of {', '.join(allowed)}")
+    if field == "needs":
+        if not isinstance(value, list) or not all(isinstance(n, str) for n in value):
+            raise ValueError("needs must be a list of need ids")
+        return json.dumps(value)
+    if value is None:
+        return None
+    if field == "options":
+        if not isinstance(value, list):
+            raise ValueError("options must be a list")
+        return json.dumps(value, ensure_ascii=False)
+    if field == "flips_at":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("flips_at must be a number")
+        return float(value)
+    return _text(value, field, 4000 if field == "answer" else 300)
+
+
+def _point(row):
+    point = dict(row)
+    point["needs"] = json.loads(point["needs"])
+    point["options"] = json.loads(point["options"]) if point["options"] else None
+    return point
+
+
+def _closed(status):
+    return None if status in ("raised", "asked") else _iso()
+
+
+def point_counts(db, run_id):
+    by = dict(db.execute("SELECT status, COUNT(*) FROM points WHERE run=? GROUP BY status", (run_id,)).fetchall())
+    return dict(raised=sum(by.values()), settled=by.get("settled", 0) + by.get("withdrawn", 0),
+                assumed=by.get("assumed", 0), listed=by.get("listed", 0),
+                for_owner=by.get("asked", 0) + by.get("expired", 0), answered=by.get("answered", 0))
+
+
+def add_point(db, request):
+    """Keep one point that could go to the owner; it waits for nothing and shows nothing."""
+    run = _run(db, request.get("run_id"))
+    row = {field: _point_value(field, request.get(field)) for field in POINT_CHANGES if field not in ("needs", "status")}
+    status = _point_value("status", request.get("status", "raised"))
+    row.update(run=run["id"], needs=_point_value("needs", request.get("needs", [])), status=status,
+               text=_text(request.get("text"), "text", 300), source=_text(request.get("source"), "source", 300),
+               created=_iso(), closed=_closed(status))
+    cur = db.execute(f"INSERT INTO points({','.join(row)}) SELECT {','.join('?' * len(row))} "   # one statement: threads
+                     "WHERE (SELECT COUNT(*) FROM points WHERE run=?) < ?", (*row.values(), run["id"], MAX_POINTS))
+    if not cur.rowcount:
+        raise ValueError(f"A run holds at most {MAX_POINTS} points")
+    db.commit()
+    _publish(db, run["id"])
+    return dict(point_id=cur.lastrowid)
+
+
+def list_points(db, request):
+    run = _run(db, request.get("run_id"))
+    status = request.get("status")
+    if status is not None:
+        _point_value("status", status)
+    rows = db.execute("SELECT * FROM points WHERE run=? AND status=COALESCE(?,status) ORDER BY id", (run["id"], status))
+    return dict(points=[_point(r) for r in rows], counts=point_counts(db, run["id"]))
+
+
+def update_point(db, request):
+    run = _run(db, request.get("run_id"))
+    where = (request.get("point_id"), run["id"])
+    if db.execute("SELECT 1 FROM points WHERE id=? AND run=?", where).fetchone() is None:
+        raise ValueError("unknown point")
+    changes = {}
+    for field, value in request.items():
+        if field in ("run_id", "point_id"):
+            continue
+        if field not in POINT_CHANGES:
+            raise ValueError(f"{field} cannot be changed")
+        changes[field] = _point_value(field, value)
+    if "status" in changes:
+        changes["closed"] = _closed(changes["status"])
+    if changes:
+        db.execute(f"UPDATE points SET {','.join(f'{f}=?' for f in changes)} WHERE id=? AND run=?",
+                   (*changes.values(), *where))
+        db.commit()
+        _publish(db, run["id"])
+    return dict(point=_point(db.execute("SELECT * FROM points WHERE id=? AND run=?", where).fetchone()))
+
+
 def _publish(db, run_id):
     run = _run(db, run_id)
     folder = _db_path().parent / "runs"
@@ -1048,7 +1147,7 @@ def _publish(db, run_id):
                            decisive=bool(n["decisive"]))
              for n in db.execute("SELECT * FROM needs WHERE run=?", (run_id,))}
     state = dict(run_id=run_id, tier=run["tier"], attempts=run["attempts"], limit=_limits(run)["run_attempts"],
-                 deadline=run["deadline"], needs=needs,
+                 deadline=run["deadline"], needs=needs, points=point_counts(db, run_id),
                  blocked=[r["host"] for r in db.execute("SELECT DISTINCT host FROM attempts WHERE run=? AND "
                                                          "outcome='blocked' AND host!=''", (run_id,))])
     for name, text in ((f"{run_id}.json", json.dumps(state, ensure_ascii=False)), (f"{run_id}.md", _markdown(db, run))):
@@ -1062,7 +1161,8 @@ ACTIONS = {"start": start, "add_need": add_need, "plan_routes": plan_routes, "ch
            "evidence": add_evidence, "close": close, "rework": rework, "settle": settle, "extend": extend, "record_calls": record_calls, "drop": drop, "link": link, "resolve": resolve,
            "pass": record_pass, "snapshot": snapshot, "analysis": add_analysis, "forecast": forecast,
            "score_forecast": score_forecast, "calibration": calibration, "lens_library": lens_library, "review": review, "status": status, "use_lead": use_lead,
-           "finish": finish, "export": export}
+           "finish": finish, "export": export,
+           "point": add_point, "points": list_points, "point_update": update_point}
 
 
 def handle(action, request, path=None):

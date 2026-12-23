@@ -81,7 +81,7 @@ Inputs that the spec implies and that are most likely to bite, each pinned by a 
   - `board.handle("point_update", dict(run_id, point_id, **changes)) -> dict(point=dict)`; `changes` may hold only `kind, needs, options, input, flips_at, unit, sign, status, rung, answer`.
   - `board.point_counts(db, run_id) -> dict(raised, settled, assumed, listed, for_owner, answered)`: `raised` is every point of the run, `settled` is `settled` plus `withdrawn`, `for_owner` is `asked` plus `expired`. `_publish` adds it to the published state under `points`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
     def test_points_are_stored_listed_and_updated_within_one_run(self):
@@ -113,12 +113,12 @@ Inputs that the spec implies and that are most likely to bite, each pinned by a 
             self.call("point", run_id=run, kind="fact", text="One more fact", needs=[], source="estimate")
 ```
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_board.BoardTests -v`
 Expected: both new tests fail with `KeyError: 'point'`.
 
-- [ ] **Step 3: Add the table and the three actions**
+- [x] **Step 3: Add the table and the three actions**
 
 Add to `SCHEMA`:
 
@@ -130,12 +130,12 @@ CREATE TABLE IF NOT EXISTS points (id INTEGER PRIMARY KEY, run TEXT NOT NULL, ki
 
 `add_point(db, request)`, `list_points(db, request)`, `update_point(db, request)` and `point_counts(db, run_id)`, registered in `ACTIONS` as `point`, `points`, `point_update`. Text passes `_text(..., 300)`. `closed` is set when the status is anything but `raised` or `asked`, and cleared when it returns to one of them. `add_point` and `update_point` call `_publish`. Messages, as the tests pin them: `kind must be one of ...`, `A run holds at most 40 points`, `unknown point`, `<field> cannot be changed`.
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_board -v`
 Expected: `OK`.
 
-- [ ] **Step 5: Run the gate and commit**
+- [x] **Step 5: Run the gate and commit**
 
 ```bash
 git add council/board.py review/test_board.py
@@ -1369,3 +1369,7 @@ git commit -m "Record the live comparison of the question desk and the method ad
 - Answering cards from the live map. The table and the job's state already hold what the map needs.
 - A store of the owner's facts across runs. The chair keeps passing them in `context`.
 - Scoring forecasts and signs that have come due. It needs outcomes, and outcomes need time.
+
+## Decisions during implementation
+
+Task 1: `answer` may hold 4000 characters; `input`, `unit`, `sign` and `source` hold at most 300, like `text`.

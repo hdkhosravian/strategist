@@ -278,6 +278,34 @@ class BoardTests(unittest.TestCase):
         issues = self.call("review", run_id=run)["findings"][0]["issues"]
         self.assertTrue(any("derived figure" in i for i in issues))
 
+    def test_points_are_stored_listed_and_updated_within_one_run(self):
+        run, need, _ = self.run_with_need()
+        other = self.call("start", question="Another question?", resolution="r", tier="quick")["run_id"]
+        first = self.call("point", run_id=run, kind="fact", text="What does clause 7 of the lease say?", needs=[need], source="open")["point_id"]
+        self.call("point", run_id=other, kind="goal", text="Keep the shop or leave?", needs=[], source="open")
+        listed = self.call("points", run_id=run)["points"]
+        self.assertEqual([(p["id"], p["kind"], p["needs"], p["status"], p["closed"]) for p in listed], [(first, "fact", [need], "raised", None)])
+        options = [dict(label="below 210 (assumed)", leads_to="stay"), dict(label="above 210", leads_to="leave")]
+        point = self.call("point_update", run_id=run, point_id=first, status="asked", rung="owner", options=options, flips_at=210.0, unit="toman")["point"]
+        self.assertEqual((point["status"], point["options"], point["flips_at"], point["closed"]), ("asked", options, 210.0, None))
+        self.assertIsNotNone(self.call("point_update", run_id=run, point_id=first, status="answered", answer="above 210")["point"]["closed"])
+        counts = dict(raised=1, settled=0, assumed=0, listed=0, for_owner=0, answered=1)
+        self.assertEqual(self.call("points", run_id=run, status="answered")["counts"], counts)
+        self.assertEqual(json.loads((self.path.parent / "runs" / f"{run}.json").read_text(encoding="utf-8"))["points"], counts)
+        with self.assertRaisesRegex(ValueError, "unknown point"):
+            self.call("point_update", run_id=other, point_id=first, status="assumed")
+        with self.assertRaisesRegex(ValueError, "kind must be one of"):
+            self.call("point", run_id=run, kind="question", text="x", needs=[], source="open")
+        with self.assertRaisesRegex(ValueError, "cannot be changed"):
+            self.call("point_update", run_id=run, point_id=first, text="another text")
+
+    def test_a_run_holds_at_most_forty_points(self):
+        run, _, _ = self.run_with_need()
+        for i in range(40):
+            self.call("point", run_id=run, kind="fact", text=f"Fact number {i} about the lease", needs=[], source="estimate")
+        with self.assertRaisesRegex(ValueError, "at most 40 points"):
+            self.call("point", run_id=run, kind="fact", text="One more fact", needs=[], source="estimate")
+
 
 if __name__ == "__main__":
     unittest.main()
