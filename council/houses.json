@@ -1,5 +1,5 @@
 {
- "note": "The team that the best institution of a field puts on a case. A seat is a job with its own evidence, its own method, one figure it answers for and a known blind spot; it is not a character. 'asks' are the questions the house puts to every decision. The strong model adapts the seats to the case.",
+ "note": "The team that the best institution of a field puts on a case. A seat is a job with its own evidence, its own method, one figure it answers for and a known blind spot; it is not a character. 'asks' are the questions the house puts to every decision. The strong model adapts the seats to the case. 'report' is the order of the detailed part of an answer in that field; the writer adapts it to the question.",
  "markets": {
   "institution": "the investment committee of a large asset manager, with the research desk of a market-data house",
   "rule": "No position without an edge: name what the price already contains and why this view knows better, or pass. The risk seat can stop a step.",
@@ -75,6 +75,14 @@
     "number": "entry, exit and invalidation levels, with the spread and the hours in which the market is liquid",
     "misses": "whether the trade is worth doing at all"
    }
+  ],
+  "report": [
+   "The call for each horizon that was asked about, in one table: view, levels or range, how sure",
+   "The plan: entry, stop, target, size, what is lost at the stop and when the plan is cancelled, in one table; or why there is no trade and what would make one",
+   "Why: the three to five facts that carry the call, each with its figure and date",
+   "What the market already expects, and whether this view differs from it",
+   "What would change the call: signs with level, date and what to do then, in one table",
+   "What to do now, step by step"
   ]
  },
  "geopolitics": {
@@ -144,6 +152,13 @@
     "number": "how many public claims costly actions confirm, and how many they contradict",
     "misses": "that not every inconsistency is a deception"
    }
+  ],
+  "report": [
+   "How likely it is, by when, and exactly what counts",
+   "The scenarios side by side: chance, what would be seen first, what it means for the reader",
+   "Who decides, and what each has done lately (acts before words)",
+   "What to watch: signs with dates and what each would change, in one table",
+   "What to do in each scenario, and what to do now"
   ]
  },
  "medicine": {
@@ -213,6 +228,15 @@
     "number": "what the patient pays, and how often supply fails",
     "misses": "medical urgency"
    }
+  ],
+  "report": [
+   "What this most likely is, and what else it could be",
+   "What cannot wait: the signs that need care today",
+   "What to do now, in order and with timing: tests, appointments, questions for the doctor",
+   "The treatment options side by side: what each does for a patient like this in plain numbers, and its risks",
+   "Medicines and habits to change or avoid",
+   "What to watch at home, and when to go back",
+   "One line that this supports the treating doctor and does not replace an examination"
   ]
  },
  "law": {
@@ -274,6 +298,14 @@
     "number": "the value of each outcome after cost, delay, inflation and tax",
     "misses": "outcomes that have no price"
    }
+  ],
+  "report": [
+   "Where you stand: your right in one paragraph, with the article or clause it rests on",
+   "What the other side can do, and how strong that is",
+   "Your options side by side: cost, time, risk and what you keep",
+   "The steps in order, with deadlines and the documents to prepare",
+   "What to say and what not to sign",
+   "When a lawyer is needed"
   ]
  },
  "business": {
@@ -343,6 +375,13 @@
     "number": "the return on the best other use of the same money and time",
     "misses": "what the owner is good at and wants"
    }
+  ],
+  "report": [
+   "The decision and the figure it rests on",
+   "The options side by side: money in, money out, break-even, main risk",
+   "The one assumption that carries the plan, and how to test it cheaply",
+   "The plan for the first weeks: steps with dates and amounts",
+   "What would make you stop or change course"
   ]
  },
  "iran_economy": {
@@ -412,6 +451,13 @@
     "number": "the reader's cash flow under two inflation paths",
     "misses": "the shock that changes both paths at once"
    }
+  ],
+  "report": [
+   "What this means for your money, in today's figures",
+   "The options side by side, in real terms and in dollars",
+   "What the state and the market are likely to do next, with dates",
+   "What to do now and what to wait for",
+   "The signs that change the picture"
   ]
  },
  "general": {
@@ -473,6 +519,13 @@
     "number": "the cost of a wrong answer and the cost of turning back",
     "misses": "the cost of waiting"
    }
+  ],
+  "report": [
+   "The answer and what it rests on",
+   "The options or scenarios side by side, where they can be compared",
+   "The facts that carry the answer, each with its figure and date",
+   "What to do, step by step",
+   "What would change the answer"
   ]
  }
 }

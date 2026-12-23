@@ -419,3 +419,42 @@ What was not built, on purpose: a way past a site that refused the program (HTTP
 
 The reader service is a third party. It sees the addresses of the public pages it is asked for, as a search engine sees the queries; nothing about the owner is sent, and a need that holds an owner's file never fetches at all.
 
+### Eleventh round (2026-12-23): the first live run of the new code, and an answer that reads simply
+
+**The live gold run** (`run-580ba707c8`, standard, 90 minutes, 592 model calls) ended as saturated and scored **85.9** against 83.5 before; the GPT judge gave 87.7 and the Claude judge 84.2.
+
+| | Old gold run | New gold run |
+|---|---|---|
+| Needs | 29 | 39 |
+| Needs drawn from findings | 6, one question repeated | 14, all different |
+| Evidence rows | 1,081 | 2,377 |
+| Rows computed by code | 21 | 143 |
+| method | 50 | 100 |
+| insight | 69.2 | 70.7 |
+| actionability | 74.8 | 68.2 |
+| depth | 73.2 | 75.8 |
+| independence | 80 | 55 by the old count, 70 counting pages read |
+
+Still below 80: independence, actionability, insight, depth, reproducibility (77.8, measured against the old run's map).
+
+What the run and the judges showed, and what changed:
+
+- **The red team's question was dropped** in this run and in the earlier lease run: a weak verdict started one more search that failed on a missing field. Fixed.
+- **Second opinions starved.** The first analyst had used the whole page budget of five decisive needs. The board now gives the second analyst pages of its own, and the deeper search skips pages already used.
+- **Independence was undercounted**: both analysts' calculations on the same measured data counted as a shared page. The measure counts pages read; the old count is reported beside it.
+- **Two runs at once lost steps**: the gateway has 12 slots, and a call gave up after three minutes of "busy". A busy gateway is now waited for (about 17 minutes) and does not count as a failed call. When the writer fails all the same, the text says first that it is not the written answer.
+- **Judges' critique of the answer**: findings buried under tables, horizons given as ranges without reasons, two different end dates, signals that only said "look again", price-implied chances read as forecasts. All are now rules of the writer's brief.
+
+**The owner's verdict on the answer: too complicated.** It should open in very simple language, explain the matter simply, and only then go into details, structured for the subject; it should read well enough to be shared as it stands; it should not display the research's own dark spots; and the system should remember its weaknesses so that they do not return on other questions.
+
+| Asked for | Built |
+|---|---|
+| Simple first | The writer's brief has three layers: the answer in plain words (two to four sentences, no term of the trade), a short plain explanation (the reasons, how sure, what would change it), then the details. The first two layers stay under about 250 words and can be shared alone. The whole text is about 1,800 words, half of before |
+| Details in the structure of the subject | `council/houses.json` holds a report outline for each field: a call and a plan with levels for a market, what cannot wait and what to ask the doctor for medicine, rights, options and deadlines for law, and so on. The writer adapts it |
+| No dark spots in the answer | The answer no longer lists blocked sources, gaps of the research or how the work was organised. Uncertainty stays where it changes what the reader should do, written as a plain condition. The separate views, the dissent, the way the number was reached and the weak points go to a research record (`<run>.record.md`), built by code and shown when the owner asks |
+| The system remembers its weaknesses | After each run one model call reviews the answer and writes up to six lessons as general rules, without any name or figure of the case; a run that read the owner's own files writes none. They are stored on the board, and every later run gives them to the step that staffs the team, to the second wave, to the writer and to the editor. Until now lessons were stored and never read |
+
+What an honest answer still keeps: a condition that changes the reader's decision is stated, and a probability says what kind it is. What is removed is the display of the research's own difficulties, not the uncertainty of the matter.
+
+Not tried: the new format has not been written by a model yet. The owner stopped the live tests on 2026-12-23; the kidney and lease runs were stopped in their first round and can be resumed (`run-16ba9d6f88`, `run-48a57711a7`). Offline suite: 75 groups, 618 tests pass.
+

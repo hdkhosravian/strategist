@@ -342,49 +342,45 @@ Write the final answer in {language} for the person who asked. Today is {today}.
 Question: {question}
 What is judged: {resolution}
 
-The reader is not a specialist and will act on this document, with money, health or legal rights at stake. They will not read the sources, so what you leave out is lost to them, and they cannot tell an established fact from your estimate unless you mark it. Write as the research staff of a leading institution writes for a client: the position first, every figure with its date and its source, the uncertainty in plain numbers, and no sentence that could stand in the answer to a different question. {style}
+The reader is not a specialist. They will act on this document with money, health or legal rights at stake, and they may pass it on to someone else as it stands, so it has to read complete and clear to a person who has seen nothing else. Earlier answers of this council were correct and too hard to read: the point lay buried under method and tables. This one is built in three layers, the simplest first. {style}
 
-Facts come from the research only, each with its date and its link in Markdown. Your own estimates are welcome and are labelled as judgement. Say plainly when something is unknown.
+Layer one, the answer in plain words. Under a heading of your own, two to four short sentences that a person outside the field understands at first reading: what to do or what to expect, the one figure that matters, and by when. No term of the trade, no abbreviation, no table.{number}
 
-Four things decide whether the reader can use the document:
-- Every horizon, option or part that the question asks about gets a view of its own: a direction or a range, the two or three things that would move it, and the observation that would change it. A range without a reason is not a view.
-- One clock. The headline probability, the conditions and the exits end on the same date, or the document says why they differ.
-- The headline number is the chance of the event on which the decision turns. Where the decision turns on something else than the event that is judged (a target reached before a stop, a result above a threshold), that number comes first and the other is set beside it.
-- Each probability says what it is: a rate from past cases, a chance that a price implies (which carries a risk premium and is not a forecast), or this report's own estimate. Round to what the evidence supports, and give scenario weights their basis. The council's working words mean nothing to the reader, so write without lens, need, rung, desk, seat, committee, chair, vote, board, composite, run and attempts, and explain a technical term where it first appears. Use plain headings of your own for the parts below, in this order, and leave out a part that does not fit the question.
+Layer two, what this is about. One short section in everyday language: what the situation is, the two or three reasons that carry the answer, each with its figure, how sure this is in plain words, and what would change it.{stand} A reader who stops here has understood the matter. Layers one and two together stay under about 250 words and can be shared on their own.
 
-1. The answer in three sentences: position, probability, and what would change it most.{number}{stand} Then one line on exactly what counts (who, what, by when, border cases), one on who this is written for and what you assumed, and one with the date of the newest evidence used.
-2. The four to six findings of INTEGRATION that change the answer or the reader's choice most, strongest first, each with what people usually assume, and 'so what'. They come before the data, so that the reader meets them first. Where a finding lies outside what the usual specialist for such a question looks at, say whose routine misses it. When a finding holds only from one starting date or one example, say so.
-3. How the conclusion is built: the base rate with its count and period, the separate paths that add up to the headline, the market price and why the headline differs from it, and the adjustments with size and reason.{views}{decision}
-4. Where things stand today, with the newest dated facts and what is not known since then. Then one table with the figures that bear on the answer, from MEASURED DATA and the results marked 'Computed here': figure, date, what is normal, what it changes in the answer. For a traded market the table draws on trend and indicators on each timeframe, volume, volume by price, the drivers of the move, the days that made the move, what past shocks did and whether one is under way, the past days most like today, related markets, options and positions. A row stays in the table when it moves the answer or rules something out that the reader would otherwise believe; what was measured and moves nothing is named in one closing sentence, so that the reader knows it was checked. Say of an indicator what the same state was worth in the past; within chance means that it is no signal. Call your own calculations calculations, with their inputs.
-5. The people or parties whose next move can change the answer before the date that counts: what each wants, what holds it back, its most likely next move with the observation that would show it, and how the others would answer. Leave out a party about which the research holds nothing dated.
-6. The wider picture, for each of these topics not covered above: the newest dated figure, how it changed against an earlier date or what is normal, and what that does to the answer; or that nothing reliable was found: {topics}.
-7. What is said against what is done: test the main public claims against costly actions; which look like bluff, cover or real preparation, and one check that would tell a feint from the real thing; what a surprise would look like.
-8. A table of 6 to 8 signals: what to watch, threshold, date to check, and what is decided when it is reached, with the size and the levels where there are any. A signal that only says "look again" is unfinished: say what would be decided then, and from which numbers.
-9. What to do: the first step this week, dated decision points, if-then steps for each level of probability or result with how soon to act once it is reached, what to do when a signal is still open on its date, how others may react to the reader's own step where that matters, what to do in two or three different situations the reader may be in, and the next review date. In medicine, law or money at risk, say what needs a professional and what cannot wait.
-10. What is weak: gaps, sources that disagree, blocked sources, and what would close each.
+Layer three, the details, for the reader who wants them. Use the structure that fits this subject, under plain headings of your own:
+{outline}
+Adapt it to the question: leave out a section that has nothing to say, and give every horizon, option or part that the question asks about a view of its own, with its reason and what would change it.{views}{decision} Close the details with one compact table, headed as other things that were checked, for those of the following topics that the sections above did not cover: the topic, its newest dated figure, and what it means for the answer in a few words: {topics}.{facts}
 
-Then the list of sources. Keep each point tight and leave out stale or marginal items, but do not drop a point that changes the answer or the reader's next step in order to save space. The body before the source list runs to about 3,500 words at most. Return the whole document, in Markdown, as text."""
+Then a short list of the main sources, at most twelve. The other links stay beside their facts.
+
+How the text is written:
+- Facts come from the research only, each with its date, and the ones that carry the answer with their link in Markdown. Your own estimate is welcome and is called an estimate. Each probability says what it is: a rate from past cases, a chance that a price implies (which is not a forecast), or this report's own estimate.
+- One clock: the headline, the conditions and the steps end on the same date, or the text says why not. The headline number is the chance of the thing on which the decision turns.
+- Uncertainty is written as a plain condition where it changes what the reader should do, such as what follows if a contract holds a certain clause. The document does not list the difficulties of the research itself: which sources were blocked, what the team could not find, how the work was organised. Those are kept in the research record, which the reader can ask for.
+- A step says what to do, by when, with which amount or threshold, and what to do if the awaited sign has not come by its date. A sign to watch says what is decided when it is reached.
+- Short paragraphs with one idea each, and a table only where things are compared. No working word of the council (lens, need, rung, desk, seat, committee, chair, vote, board, run), no sentence that could stand in the answer to another question, and every technical term explained where it first appears or left out.
+- In medicine, law or money at risk, one line says what needs a professional and what cannot wait.
+
+The whole document runs to about 1,800 words; say less when less is needed. Return it in Markdown, as text."""
 
 # Parts of the writer's brief that depend on what the run produced. The engine fills them into ANSWER.
-ANSWER_NUMBER = (" The probability of the key event is exactly {probability:.0%}. The {estimates} separate estimates ran from {low:.0%} to {high:.0%}; "
-                 "say that this is what the range means.")
-ANSWER_MARKET = (" The market gives {implied:.0%} by {by}; the estimates here give {own:.0%} by that date. Say in part 1 that this is a disagreement "
-                 "with the market, why, and that the date itself will show who was right.")
-ANSWER_STAND = (" Then two sentences: what the price, the guideline, the other side or most people assume, with its figure (common_view), and where this "
-                "answer departs from it and on which evidence (our_view, edge). When DECISION has no edge, say that the common view stands and that acting "
-                "on another one gains nothing. The size of the step to take now is the one in DECISION, in plain words with its reason; when code limited "
-                "it, say what limits it.")
-ANSWER_FACTS = (" Then name the facts that only the reader has and that would change the answer (OWNER FACTS), each with the value at which it changes "
-                "the answer where the CASE MODEL gives one, and ask the reader for them.")
-ANSWER_VIEWS = (" Then a table of the SEPARATE VIEWS: angle, its figure or direction, its best dated evidence with its link, what would prove it wrong "
-                "and by when. Below it, the strongest view that lost, argued fairly, and why it lost; and any objection that changed a figure. When the "
-                "separate views and the headline probability are 15 points or more apart, say so and explain it.")
-ANSWER_CASE = (" Then the CASE MODEL as a calculation of this report: the formula in words, its inputs with their sources, the result with its range, "
-               "and for the two or three inputs on which it hangs most, the value at which the answer changes. Name assumed inputs as assumptions, with "
-               "their ranges.")
-ANSWER_OPTIONS = (" Then compare the options side by side: at least four, with doing nothing and one the person did not mention, each with money, time, "
-                  "main risk and how to turn back, with the arithmetic worked on the person's own figures. Show how each holds up in three or four "
-                  "scenarios with probabilities that add up to 100 %. Say which one you would choose and why.")
+ANSWER_NUMBER = (" The probability of the key event is exactly {probability:.0%}; give it as a plain chance and say what it is the chance of. The "
+                 "{estimates} separate estimates ran from {low:.0%} to {high:.0%}; mention that range once, in layer two.")
+ANSWER_MARKET = (" The market gives {implied:.0%} by {by}; the estimates here give {own:.0%} by that date. Say in layer two that this differs from "
+                 "the market, why, and that the date itself will show who was right.")
+ANSWER_STAND = (" Say what most people, the price or the standard advice assume here (common_view), and whether this answer differs from it and on "
+                "which evidence (our_view, edge). When DECISION has no edge, say plainly that the usual view stands. The size of the step is the one "
+                "in DECISION, in plain words.")
+ANSWER_FACTS = (" End the details with a short list, headed as a request to the reader: the facts that only the reader has and that would change the "
+                "answer (OWNER FACTS), each with the value at which it matters where the CASE MODEL gives one.")
+ANSWER_VIEWS = (" Where the SEPARATE VIEWS disagree in a way that matters to the reader, say so in a sentence or two with the strongest opposing "
+                "argument; the table of views belongs to the research record, not here.")
+ANSWER_CASE = (" Show the CASE MODEL as this report's own calculation, in plain words: what was computed, the result, and for the one or two "
+               "inputs on which it hangs, the value at which the answer changes.")
+ANSWER_OPTIONS = (" Compare the options side by side in one table: at least three, with doing nothing and one that the person did not mention, "
+                  "each with money, time, main risk and how to turn back, worked on the person's own figures. Then say which one you would choose "
+                  "and why.")
 # Heads the computed trade odds in the editor's material. What the editor does with them is rule 10 of EDIT.
 ODDS = "COMPUTED TRADE ODDS, from resampled past price moves without a trend (arithmetic of the council's code, not an opinion):\n"
 
@@ -431,10 +427,23 @@ What to correct:
 6. Technical terms left unexplained.
 7. A general sentence that would be true of any similar question: replace it with the fact of this case from the research, or with an empty text to delete it.
 8. A figure of MEASURED DATA, of the CASE MODEL or of a result marked 'Computed here' that contradicts the answer and is not mentioned.
-9. A first step, a size or a certainty that goes beyond DECISION, or a dissent that was left out or weakened.
+9. A first step, a size or a certainty that goes beyond DECISION.
 10. COMPUTED TRADE ODDS, where the material gives them, are arithmetic on past price moves. Where the answer gives another chance of a fill, another chance of reaching the target before the stop, or another mean result, put the computed ones in and name the method in plain words. The writer's own opinion on direction may stand beside them as a separate, labelled number. When the mean result does not clearly exceed the spread, the answer says that waiting is as good or better.
 
+11. A term of the trade, an abbreviation or a figure that is not needed in the opening sections, which a person outside the field has to understand at first reading: put it in everyday words.
+12. A passage about the research's own difficulties (blocked sources, what the team could not find, how the work was organised): delete it, unless it states a condition that changes what the reader should do.
+
 edits: the list of corrections, each with old, new and why."""
+
+SELF_REVIEW = """\
+The council has finished one answer. Review it as its most demanding reader would, so that the next answers, on other questions, do not repeat its weaknesses. The material holds the answer and what the research record lists as weak.
+
+lessons: up to 6, the most important first; an empty list when nothing is worth carrying forward. Each is a rule for future work, not a comment on this case:
+- weakness: what was weak here, in one sentence, named so that it can be recognised in another field (a view given as a range without a reason; a step without a date).
+- next_time: what to do instead, as an instruction that a researcher or a writer can follow on any question.
+- scope: general when it holds for any question, field when it holds for questions of this field only.
+
+A lesson carries no name, figure, date or fact of this case: later runs read it while working on other people's questions. Leave out what the answer already does well."""
 
 # ---- the decision meeting (committee.py) ------------------------------------------------------------------------------
 

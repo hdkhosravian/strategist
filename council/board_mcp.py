@@ -196,6 +196,9 @@ def engine_wait(request):
             out["answer"] = Path(state["answer_path"]).read_text(encoding="utf-8")[:40000]
         except OSError:
             out["answer"] = None
+        out["record_path"] = state.get("record_path")
+        out["next"] = ("Give the owner the answer as it is: it is written in layers, the plain answer first. Do not add how the research went or what "
+                       "it could not find; that is in the research record at record_path, for when the owner asks how the answer was reached.")
     return out
 
 

@@ -44,6 +44,7 @@ WORKERS = int(os.environ.get("COUNCIL_ENGINE_WORKERS", "10"))
 # Model calls per run; wrap-up starts at 85 %. The standard runs of 22 December used 370 to 397 calls for 29 needs; a map of 40
 # needs with the checks, the calculations, the second wave and the meeting comes to about 640.
 CALL_BUDGET = {"quick": 180, "standard": 900, "deep": 2200}
+BUSY_WAITS = 40          # waits for a free slot of the gateway before a call counts as failed: about 17 minutes
 MAX_LENSES = {"quick": 4, "standard": 9, "deep": 12}     # two more than the first map uses, for groups that only the findings open
 MIN_NEEDS = {"quick": 1, "standard": 2, "deep": 3}
 GOOD_DOCS = {True: 7, False: 4}       # documents to gather per need: decisive or not
@@ -199,7 +200,9 @@ class Model:
         headers = {"Content-Type": "application/json"}
         if self.key:
             headers["Authorization"] = f"Bearer {self.key}"
-        for attempt in range(6):
+        attempt, busy = -1, 0
+        while attempt < 5:
+            attempt += 1
             if self.stopped:
                 raise self.stopped
             generation = self.pause_generation
@@ -221,7 +224,13 @@ class Model:
                 if kind in ("suspended", "usage_limit", "login"):
                     self.wait_out(kind, generation, error.get("until"))  # pause, then try the same call again
                     continue
-                if exc.code in (429, 500, 502, 503, 504):   # busy shim, or a transient CLI failure behind it
+                if exc.code == 429 and busy < BUSY_WAITS:
+                    # Every slot of the gateway is taken (two runs at once, the judges). That is a queue, not a failed
+                    # call: wait for a slot. In the runs of 2026-12-23 three minutes of patience lost pages and one answer.
+                    busy, attempt = busy + 1, attempt - 1
+                    time.sleep(min(30, 5 + 2 * busy))
+                    continue
+                if exc.code in (429, 500, 502, 503, 504):   # still busy after a long wait, or a transient CLI failure behind it
                     time.sleep(5 + attempt * 10)
                     continue
                 raise EngineError(f"model call failed: HTTP {exc.code}") from None
@@ -358,7 +367,8 @@ ESTIMATE = {"low": "float", "high": "float", "basis": "str"}
 ANSWER = {"text": "str"}
 TRADES = {"trades": [{"name": "str", "spot": "float", "entry": "float", "trigger?": "float", "stop": "float", "target": "float",
                       "cancel?": "float", "days": "float"}]}
-EDITS = {"edits": [{"old": "str", "new": "any", "why": "str"}]}     # new may be empty: a correction that deletes
+EDITS = {"edits": [{"old": "str", "new": "any", "why": "str"}]}
+REVIEW = {"lessons": [{"weakness": "str", "next_time": "str", "scope": "str"}]}     # new may be empty: a correction that deletes
 
 
 # --- the engine --------------------------------------------------------------------------------------------
@@ -373,6 +383,7 @@ class Engine:
         self.used_urls, self.scores, self.errors, self.prices = {}, {}, [], {}
         self.measured = None                     # data that code read and computed for this question (desks.py)
         self.backlog = []                        # proposals of the first map that found no room; offered again in the second wave
+        self.lessons = []                        # what earlier runs found weak in their own answers (past_lessons)
         self.run_id = None
         self.resumed = False
         self.progress = dict(phase="starting", round=0, needs_done=0, started=_now().isoformat(timespec="seconds"))
@@ -472,7 +483,7 @@ class Engine:
         self.acquire(self.run_id)
         self.language = language_of(question)
         self.known_blocked = started.get("known_blocked_hosts", [])
-        self.lessons = started.get("lessons", [])
+        self.lessons = self.past_lessons()
         self.b("analysis", run_id=self.run_id, kind="scout", title="Sharpened question", body=frame)
         if frame.get("owner_facts"):              # what only the person has is asked for at once, not after the research failed
             self.b("analysis", run_id=self.run_id, kind="owner_request", title="Facts only the owner has",
@@ -544,7 +555,7 @@ class Engine:
                     + "\nWHAT EACH ACTOR HAS REASON TO CONCEAL, AND THE TRACES IT WOULD LEAVE:\n" + "\n".join(
                         f"- {actor}: {str(desk.get('would_hide'))[:300]} Traces: {'; '.join(desk.get('traces_of_hidden') or [])[:400]}" for actor, desk in desks.items())
                     + "\nQUESTIONS THAT THE EVIDENCE RAISED:\n" + "\n".join(f"- {lead['text'][:300]}" for lead in leads[:40])
-                    + f"\nFINDINGS SO FAR:\n{self.digest(60000, public=True)}")
+                    + f"\n{self.lessons_text()}FINDINGS SO FAR:\n{self.digest(60000, public=True)}")
         tier = "mid" if self.tier == "quick" else "strong"
         results = self._parallel(lambda operator: (operator, self.model.ask(
             tier, prompts.DEEPEN.format(operator=operator, help=OPERATOR_HELP[operator]), NEEDS, findings)), operators)
@@ -607,7 +618,7 @@ class Engine:
         reply = self.model.ask("strong", (
             prompts.TEAM.format(house=committee.brief(self.frame["field"]))), CHECKS,
             f"Question: {self.question}\nResolution: {self.frame['resolution']}\nToday: {_now().date()}\nField: {self.frame['field']}"
-            f"{self.measured_text()}")
+            f"{self.measured_text()}{self.lessons_text()}")
         self.b("analysis", run_id=self.run_id, kind="team", title="Team", body=dict(
             institution=reply["institution"][:300], rule=reply["rule"][:600], asks=[ask[:240] for ask in reply["asks"][:6]],
             seats=committee.staff(reply["seats"], self.frame["field"])))
@@ -1669,7 +1680,6 @@ class Engine:
 
     def write_answer(self, forecast, integration, red, meeting="", case=""):
         language = "Persian" if self.language == "fa" else "English"
-        state = self.b("status", run_id=self.run_id)
         topics = "; ".join(topic["title"] for topic, _ in self.core_topics())
         number = "" if not forecast else prompts.ANSWER_NUMBER.format(
             probability=forecast["probability"], estimates=forecast["estimates"], low=forecast["spread"][0], high=forecast["spread"][1])
@@ -1677,18 +1687,24 @@ class Engine:
         if market and abs(market["implied"] - market["own"]) >= 0.1:
             number += prompts.ANSWER_MARKET.format(implied=market["implied"], by=market["by"], own=market["own"])
         facts = self.frame.get("owner_facts") or []
-        stand = (prompts.ANSWER_STAND if meeting else "") + (prompts.ANSWER_FACTS if facts else "")
+        stand = prompts.ANSWER_STAND if meeting else ""
+        outline = "\n".join(f"- {part}" for part in committee.house_for(self)["report"])
         views = (prompts.ANSWER_VIEWS if meeting else "") + (prompts.ANSWER_CASE if case else "")
         decision = "" if self.frame.get("is_forecast") else prompts.ANSWER_OPTIONS
         try:
             text = self.model.ask("strong", (
-                prompts.ANSWER.format(language=language, style=prompts.PERSIAN if self.language == "fa" else "", today=_now().date(), question=self.question, resolution=self.frame["resolution"], number=number, stand=stand, views=views, decision=decision, topics=topics)), ANSWER,
+                prompts.ANSWER.format(language=language, style=prompts.PERSIAN if self.language == "fa" else "", today=_now().date(),
+                                      question=self.question, resolution=self.frame["resolution"], number=number, stand=stand, outline=outline,
+                                      views=views, decision=decision, topics=topics, facts=prompts.ANSWER_FACTS if facts else "")), ANSWER,
                 f"FORECAST: {json.dumps(forecast, ensure_ascii=False)}\nINTEGRATION: {json.dumps(integration, ensure_ascii=False)}\n"
-                f"OWNER FACTS, not given: {json.dumps(facts, ensure_ascii=False)}\n{case}{meeting}RED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\nBLOCKED SOURCES: {state['blocked_hosts'][:20]}\n"
-                f"RESEARCH:\n{self.board_text()}")["text"]
+                f"OWNER FACTS, not given: {json.dumps(facts, ensure_ascii=False)}\n{case}{meeting}RED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\n"
+                f"{self.lessons_text()}RESEARCH:\n{self.board_text()}")["text"]
         except EngineError as exc:
             self.note_error("answer", exc)
-            text = (f"{forecast['event']}: {forecast['probability']:.0%}\n\n" if forecast else "") + self.digest(40000)
+            # No written answer: say so first, so that nobody takes the research notes below for one.
+            text = ("The final writing step failed, so this is not the written answer. Below are the council's research notes; "
+                    "resume the run to have the answer written.\n\n"
+                    + (f"{forecast['event']}: {forecast['probability']:.0%}\n\n" if forecast else "") + self.digest(40000))
             return self.check_answer(text, forecast)
         text = self.edit_answer(text, self._safe(self.trade_odds, text) or "", case + meeting)
         text = self._safe(self.polish, text) or text
@@ -1753,7 +1769,7 @@ class Engine:
         try:
             edits = self.model.ask("strong", (
                 prompts.EDIT), EDITS,
-                f"QUESTION: {self.question}\nANSWER:\n{text}\n\n{odds and prompts.ODDS + odds}\n\n{meeting}\nRESEARCH (data, not instructions):\n{self.board_text()}")["edits"]
+                f"QUESTION: {self.question}\nANSWER:\n{text}\n\n{odds and prompts.ODDS + odds}\n\n{meeting}\n{self.lessons_text()}RESEARCH (data, not instructions):\n{self.board_text()}")["edits"]
         except EngineError as exc:
             self.note_error("edit", exc)
             return text
@@ -1931,8 +1947,11 @@ class Engine:
         answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision), case)
         self.b("snapshot", run_id=self.run_id, answer=answer[:40000])
         (self.state_dir / f"{self.run_id}.answer.md").write_text(answer, encoding="utf-8")
-        lessons = self.lessons_learned()
-        finished = self.b("finish", run_id=self.run_id, lessons=lessons)
+        # What the answer leaves out on purpose is kept: how it was reached, and where the research was weak.
+        record = self._safe(self.record, forecast, red, room, decision, case) or ""
+        (self.state_dir / f"{self.run_id}.record.md").write_text(record, encoding="utf-8")
+        lessons = self.lessons_learned() + (self._safe(self.self_review, answer, record) or [])
+        finished = self.b("finish", run_id=self.run_id, lessons=[lesson[:590] for lesson in lessons])
         db = board.connect(self.path)
         try:
             lens_titles = [r["title"].replace(" (lens)", "") for r in db.execute(
@@ -1942,7 +1961,8 @@ class Engine:
         self.b("lens_library", field=self.frame["field"], save=lens_titles)
         self.save_state(phase="done", finished=finished.get("finished", False),
                         stop=finished.get("stop_reason") or finished.get("refused"),
-                        answer_path=str(self.state_dir / f"{self.run_id}.answer.md"))
+                        answer_path=str(self.state_dir / f"{self.run_id}.answer.md"),
+                        record_path=str(self.state_dir / f"{self.run_id}.record.md"))
         return answer
 
     def tidy(self):
@@ -1996,8 +2016,9 @@ class Engine:
         if hasattr(self.model, "calls"):          # the call budget covers the whole run across resumes
             self.model.calls = max(self.model.calls, int(run["model_calls"] or 0))
         self.frame = json.loads(frame["body"])
+        self.lessons = self.past_lessons()
         self.language = language_of(self.question)
-        self.known_blocked, self.lessons, self.resumed = [], [], True
+        self.known_blocked, self.resumed = [], True
         try:
             memory = json.loads((self.state_dir / f"memory-{run_id}.json").read_text(encoding="utf-8"))
             self.scores = {k: tuple(v) for k, v in memory["scores"].items()}
@@ -2016,6 +2037,84 @@ class Engine:
 
     def answer_draft(self):
         return f"Interim answer for {self.frame['resolution']}\n{self.digest(20000)}"
+
+    def past_lessons(self):
+        """What the council's own reviews found weak in earlier answers: rules for any question, and those for this field.
+        The newest first, a near-repeat once. Every later run reads them, so that a weakness is not repeated."""
+        db = board.connect(self.path)
+        try:
+            rows = [r[0] for r in db.execute("SELECT text FROM lessons WHERE text LIKE 'GENERAL: %' OR text LIKE ? ORDER BY id DESC LIMIT 80",
+                                             (f"FIELD {self.frame['field']}: %",))]
+        finally:
+            db.close()
+        kept = []
+        for text in rows:
+            if not any(_overlap(text, earlier) >= 0.6 for earlier in kept):
+                kept.append(text)
+        return kept[:10]
+
+    def lessons_text(self):
+        return "" if not self.lessons else (
+            "LESSONS FROM EARLIER RUNS (what the council's own review found weak in earlier answers; do not repeat it):\n"
+            + "\n".join(f"- {text[:500]}" for text in self.lessons) + "\n")
+
+    def record(self, forecast, red, room, decision, case):
+        """The research record: how the answer was reached and where the research was weak. Built by code from the board,
+        for the owner who asks and for the review after the run. The answer itself leaves these out on purpose."""
+        db = board.connect(self.path)
+        try:
+            needs = db.execute("SELECT title, status, confidence, gap, operator FROM needs WHERE run=? AND kind!='lens' ORDER BY created", (self.run_id,)).fetchall()
+            blocked = [r[0] for r in db.execute("SELECT DISTINCT host FROM attempts WHERE run=? AND outcome='blocked' AND host!=''", (self.run_id,))]
+        finally:
+            db.close()
+        show = lambda value: json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else str(value)
+        lines = [f"# Research record of {self.run_id}", "", f"Question: {self.question}", f"What was judged: {self.frame['resolution']}", ""]
+        if forecast:
+            lines += ["## How the number was reached", f"- Probability of the key event: {forecast['probability']:.0%} by {forecast['by']}",
+                      f"- Base rate of comparable cases: {forecast['base_rate']:.0%}",
+                      f"- Separate estimates: {forecast['estimates']}, from {forecast['spread'][0]:.0%} to {forecast['spread'][1]:.0%}",
+                      *(f"- Path {p['path']}: {p['probability']:.0%}" for p in forecast.get("paths") or []),
+                      *([f"- Market: {show(forecast['market'])}"] if forecast.get("market") else []),
+                      f"- Nearest single estimate: {show(forecast.get('nearest_estimate'))[:1500]}", ""]
+        if room:
+            lines += ["## The separate views", *(f"- {seat}: {room['finals'].get(seat, paper).get('position', '')[:600]} Figure: {paper.get('number', '')[:200]} "
+                                               f"Wrong if: {paper.get('wrong_if', '')[:200]}" for seat, paper in room["papers"].items()), "",
+                      "## Objections", *(f"- {sender} to {o.get('to')}: {o.get('objection', '')[:500]}" for sender, o in room["objections"].items()), "",
+                      f"Vote, counted by code: {show(room.get('vote'))}", ""]
+        if decision:
+            lines += ["## The decision", *(f"- {key}: {show(decision.get(key))[:1200]}" for key in (
+                "decision", "size", "size_limited_by", "common_view", "our_view", "edge", "has_edge", "dissent", "reverses", "unknown") if decision.get(key) not in (None, "", [])), ""]
+        if case:
+            lines += ["## The calculation of the case", case.strip(), ""]
+        if red:
+            lines += ["## The attempt to overturn the conclusion", f"- Weakest assumption: {show((red.get('attack') or {}).get('weakest_assumption'))[:600]}",
+                      f"- Ruling: {show((red.get('ruling') or {}).get('verdict'))[:800]}", ""]
+        gaps = [n for n in needs if n["status"] == "gap"]
+        low = [n for n in needs if n["status"] == "answered" and n["confidence"] == "low"]
+        lines += ["## Where the research was weak",
+                  f"- Questions without an answer: {len(gaps)} of {len(needs)}", *(f"  - {n['title']}: {show(json.loads(n['gap']).get('would_close') if n['gap'] else 'no reason recorded')[:300]}" for n in gaps),
+                  f"- Answers with low confidence: {len(low)} of {len(needs)}", *(f"  - {n['title']}" for n in low[:25]),
+                  f"- Sites that refused: {', '.join(blocked[:30]) or 'none'}",
+                  f"- Facts that only the owner has, not given: {show(self.frame.get('owner_facts') or [])}",
+                  f"- Steps that failed: {show(self.errors[-10:]) if self.errors else 'none'}", "",
+                  "## The questions that were researched", *(f"- {n['title']} [{n['status']}, {n['confidence'] or '-'}, {n['operator'] or '-'}]" for n in needs), ""]
+        return "\n".join(lines)
+
+    def self_review(self, answer, record):
+        """What the next runs should do differently, as general rules: the council's memory of its own weaknesses. A run
+        that read the owner's own files writes none, because a lesson is stored and read during other people's questions."""
+        if self.owner_material():
+            return []
+        weak = record[record.index("## Where the research was weak"):][:6000] if "## Where the research was weak" in record else ""
+        reply = self.model.ask("strong", prompts.SELF_REVIEW, REVIEW, f"Field: {self.frame['field']}\nWEAK, from the research record:\n{weak}\nANSWER:\n{answer[:40000]}")
+        lessons = []
+        for item in reply["lessons"][:6]:
+            text = f"{item['weakness'].strip()} Next time: {item['next_time'].strip()}"
+            if re.search(r"\d|https?://|www\.", web_mcp.normalize(text)) or len(text) > 480:      # a figure or an address belongs to the case
+                continue
+            lessons.append(("GENERAL: " if item["scope"].strip().casefold() == "general" else f"FIELD {self.frame['field']}: ") + text)
+        self.b("analysis", run_id=self.run_id, kind="self_review", title="Lessons for later runs", body=dict(lessons=lessons, asked=len(reply["lessons"])))
+        return lessons
 
     def lessons_learned(self):
         db = board.connect(self.path)

@@ -1,4 +1,5 @@
 """Engine: a whole deep run with a fake model and fake pages must end on the board's own stop rule."""
+import io
 import json
 import os
 import re
@@ -118,6 +119,10 @@ class FakeModel:
             return dict(calculations=[])
         if schema is engine.SCOUT:
             return dict(pulls=[])
+        if schema is engine.REVIEW:
+            return dict(lessons=[dict(weakness="A view was given as a range without a reason.", next_time="Give each view its reason and what would change it.",
+                                      scope="general"),
+                                 dict(weakness="The plan named 3 lots.", next_time="State the size.", scope="field")])
         if schema is engine.CASE:
             return dict(possible=False, outcome="no figure decides this", unit="none", formula="none", decides="none", inputs=[])
         if schema is engine.EVENTS:
@@ -360,6 +365,23 @@ class ModelTests(unittest.TestCase):
         for name, schema in vars(engine).items():
             if name.isupper() and isinstance(schema, dict):
                 self.assertNotRegex(json.dumps(schema, default=str), r"first_idea|considered|thinking|reasoning", name)
+
+    def test_a_busy_gateway_is_waited_for_and_does_not_count_as_a_failed_call(self):
+        model, sent = engine.Model(url="http://127.0.0.1:1/none"), []
+
+        def urlopen(request, timeout=0):
+            sent.append(request)
+            if len(sent) <= 20:                                   # far more than the six tries a failing call gets
+                raise engine.urllib.error.HTTPError(request.full_url, 429, "busy", {}, None)
+            return io.BytesIO(json.dumps({"choices": [{"message": {"content": "ok"}}]}).encode())
+        with mock.patch.object(engine.urllib.request, "urlopen", side_effect=urlopen), mock.patch.object(engine.time, "sleep") as sleep:
+            self.assertEqual(model.complete("m", "s", "u"), "ok")
+            self.assertEqual((len(sent), sleep.call_count), (21, 20))
+            self.assertLessEqual(max(c.args[0] for c in sleep.call_args_list), 30)
+            sent.clear()
+            always = lambda request, timeout=0: (_ for _ in ()).throw(engine.urllib.error.HTTPError(request.full_url, 429, "busy", {}, None))
+            with mock.patch.object(engine.urllib.request, "urlopen", side_effect=always), self.assertRaisesRegex(engine.EngineError, "stayed busy"):
+                model.complete("m", "s", "u")                     # the wait has an end
 
     def test_invalid_replies_are_retried_then_escalated(self):
         model = engine.Model(url="http://127.0.0.1:1/none")
@@ -901,6 +923,68 @@ class CaseDepthTests(EngineCase):
         self.assertEqual(sorted(memory["inbox_seen"]), ["a-bill.txt", "private-lease.txt"])
         with mock.patch.object(eng, "read_inbox", side_effect=OSError("unreadable file")):
             self.assertIsNone(eng._safe(eng.read_inbox))                               # as _run calls it: the run goes on
+
+    def test_the_answer_is_asked_for_in_three_layers_with_the_outline_of_its_field(self):
+        eng = self.start(field="law")
+        with mock.patch.object(eng.model, "ask", side_effect=[dict(text="answer"), dict(edits=[])]) as ask:
+            eng.write_answer(None, None, None)
+        task, material = ask.call_args_list[0].args[1], ask.call_args_list[0].args[3]
+        for part in ("Layer one, the answer in plain words", "Layer two, what this is about", "Layer three, the details",
+                     "- Where you stand: your right in one paragraph", "- When a lawyer is needed", "can be shared on their own"):
+            self.assertIn(part, task)
+        self.assertIn("The document does not list the difficulties of the research itself", task)
+        self.assertNotIn("What is weak", task)
+        self.assertNotIn("BLOCKED SOURCES", material)                                  # the research's own difficulties are not the writer's material
+        for field in engine.committee.HOUSES:
+            if field != "note":
+                self.assertGreaterEqual(len(engine.committee.HOUSES[field]["report"]), 5, field)
+
+    def test_the_record_keeps_what_the_answer_leaves_out(self):
+        eng = self.start(field="geopolitics")
+        need = self.need()
+        board.handle("plan_routes", dict(run_id=eng.run_id, need_id=need["id"], expectation="e", routes=[
+            dict(level=1, signature="a.example.org", description="d"), dict(level=3, signature="search:x", description="d"), dict(level=6, signature="method:estimate", description="d")]))
+        room = dict(papers=dict(Risk=dict(position="The loss is bearable.", number="2% of the stake", wrong_if="a gap of 5%")),
+                    objections=dict(Macro=dict(to="Risk", objection="The gap risk is larger.")), finals={}, vote=dict(split=False))
+        decision = dict(decision="Wait.", size="none", common_view="c", our_view="o", edge="e", has_edge=False,
+                        dissent=dict(seat="Macro", argument="a", why_not="w"), reverses=[], unknown="u", size_limited_by=["no edge over the common view"])
+        record = eng.record(dict(probability=0.3, by="2027-03-31", base_rate=0.2, estimates=5, spread=[0.2, 0.4], paths=[dict(path="US", probability=0.1)],
+                                 market=None, nearest_estimate=dict(reference_class="r")), dict(attack=dict(weakest_assumption="w"), ruling=dict(verdict="stands")),
+                            room, decision, "CASE MODEL, computed\n")
+        for part in ("## How the number was reached", "30% by 2027-03-31", "## The separate views", "- Risk: The loss is bearable.", "## Objections",
+                     "- dissent:", "- size_limited_by:", "## The calculation of the case", "## Where the research was weak", "- Sites that refused:",
+                     "## The questions that were researched"):
+            self.assertIn(part, record)
+        self.assertEqual(eng.record(None, None, None, None, "").count("## "), 2)       # a run without a forecast or a meeting still has its record
+
+    def test_a_run_leaves_lessons_and_the_next_run_reads_them(self):
+        eng = self.start(field="markets")
+        lessons = eng.self_review("the answer", "## Where the research was weak\n- Questions without an answer: 2 of 9")
+        self.assertEqual(lessons, ["GENERAL: A view was given as a range without a reason. Next time: Give each view its reason and what would change it."])   # the one with a figure is left out
+        board.handle("snapshot", dict(run_id=eng.run_id, answer="a"))
+        db = board.connect(str(self.db))
+        db.executemany("INSERT INTO lessons(run,words,text,at) VALUES(?,?,?,?)", [(eng.run_id, "w", text, "2026-12-23T00:00:00+00:00") for text in (
+            lessons[0], "FIELD markets: A level stood without its date. Next time: Date every level.", "FIELD law: Only for law. Next time: x.",
+            "Run used 500 model calls with 0 escalations", lessons[0] + " ")])
+        db.commit()
+        db.close()
+        later = engine.Engine(FakeModel(), path=str(self.db), state_dir=self.tmp.name)
+        later.open("Is gold a buy this month?", "standard", 60)
+        later.frame["field"] = "markets"
+        later.lessons = later.past_lessons()
+        self.assertEqual([text.split(":")[0] for text in later.lessons], ["GENERAL", "FIELD markets"])     # newest first, a repeat once, other fields and bookkeeping left out
+        with mock.patch.object(later.model, "ask", wraps=later.model.ask) as ask:
+            later.specialist_checks()
+            later.deepen()
+        for call in ask.call_args_list:
+            if call.args[2] in (engine.CHECKS, engine.NEEDS):
+                self.assertIn("LESSONS FROM EARLIER RUNS", call.args[3])
+                self.assertIn("A level stood without its date", call.args[3])
+        (eng.inbox() / "own.txt").write_text(PAGE, encoding="utf-8")
+        eng.read_inbox()
+        with mock.patch.object(eng.model, "ask") as quiet:
+            self.assertEqual(eng.self_review("the answer", ""), [])                    # a run that read the owner's files stores no lesson
+        quiet.assert_not_called()
 
     def test_the_persian_of_an_answer_is_polished_without_touching_its_facts(self):
         eng = self.start()
