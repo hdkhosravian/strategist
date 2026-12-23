@@ -435,15 +435,36 @@ What to correct:
 
 edits: the list of corrections, each with old, new and why."""
 
+# The weaknesses that the council can remember from one run to the next. Only a code is stored; the instruction that later
+# runs read is the text below, written here and not by a model. So nothing of a question, an answer or a web page is carried
+# into another run, and a page cannot plant an instruction in the council's memory. A new kind of weakness is added here.
+WEAKNESSES = {
+    "buried_answer": ("the answer was hard to find or hard to read", "Open with the answer in plain words; keep method and tables for the details."),
+    "range_without_reason": ("a view was given as a range or a label without a reason", "Give every view its reason and the observation that would change it."),
+    "dates_disagree": ("the dates of the headline, the conditions and the steps did not match", "Use one end date, or say why the dates differ."),
+    "sign_without_decision": ("a sign to watch did not say what follows from it", "Say for each sign what is decided when it is reached, with levels and size."),
+    "implied_as_forecast": ("a chance implied by a price was presented as a forecast", "Say what kind each probability is, and keep a price-implied chance apart from the estimate."),
+    "general_sentences": ("sentences would have fitted any similar question", "Replace them with the figure, the party, the rule or the document of the case."),
+    "step_without_date": ("advice came without a date, an amount or a threshold", "Give each step its date, its amount and what to do if the awaited sign has not come."),
+    "term_unexplained": ("terms of the trade were left unexplained", "Explain a term where it first appears, or leave it out."),
+    "part_unanswered": ("a part of the question got no view of its own", "Answer every horizon, option or part that the question names."),
+    "false_precision": ("figures were more precise than their evidence", "Round to what the evidence supports."),
+    "owner_facts_unclear": ("facts that only the owner has were needed and not asked for clearly", "Ask for them in a short list, each with the value at which it matters."),
+    "one_reading": ("a decisive point rested on one analyst's reading", "Have a second analyst read other pages before the point counts as settled."),
+    "press_only": ("a key claim rested on press reports", "Look for the record, the filing or the official text behind the claim."),
+    "stale_figure": ("a key figure was older than the question allows", "Use the newest dated figure and state its date."),
+    "parties_without_moves": ("parties were listed without a dated next move", "List a party only with its dated move and the observation that would show it."),
+    "too_long": ("the text was longer than its content", "Cut what does not change the reader's decision."),
+}
+
 SELF_REVIEW = """\
-The council has finished one answer. Review it as its most demanding reader would, so that the next answers, on other questions, do not repeat its weaknesses. The material holds the answer and what the research record lists as weak.
+The council has finished one answer. Review it as its most demanding reader would, so that later answers, on other questions, do not repeat its weaknesses. The material holds the answer and what the research record lists as weak.
 
-lessons: up to 6, the most important first; an empty list when nothing is worth carrying forward. Each is a rule for future work, not a comment on this case:
-- weakness: what was weak here, in one sentence, named so that it can be recognised in another field (a view given as a range without a reason; a step without a date).
-- next_time: what to do instead, as an instruction that a researcher or a writer can follow on any question.
-- scope: general when it holds for any question, field when it holds for questions of this field only.
+The council remembers weaknesses by a fixed list of codes, so that nothing of this case is carried into another:
+{codes}
 
-A lesson carries no name, figure, date or fact of this case: later runs read it while working on other people's questions. Leave out what the answer already does well."""
+- weaknesses: up to 6 entries, the most serious first; an empty list when the answer has none of these. Each has code (one from the list, exactly as written) and scope: general when the weakness would show on any question, field when it belongs to questions of this field.
+- other: up to 3 weaknesses that fit no code, each in one sentence without a name, a figure or a link. They are shown to the owner with this run's record and go nowhere else."""
 
 # ---- the decision meeting (committee.py) ------------------------------------------------------------------------------
 

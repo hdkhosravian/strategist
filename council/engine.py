@@ -368,7 +368,7 @@ ANSWER = {"text": "str"}
 TRADES = {"trades": [{"name": "str", "spot": "float", "entry": "float", "trigger?": "float", "stop": "float", "target": "float",
                       "cancel?": "float", "days": "float"}]}
 EDITS = {"edits": [{"old": "str", "new": "any", "why": "str"}]}
-REVIEW = {"lessons": [{"weakness": "str", "next_time": "str", "scope": "str"}]}     # new may be empty: a correction that deletes
+REVIEW = {"weaknesses": [{"code": "str", "scope": "str"}], "other?": ["str"]}     # new may be empty: a correction that deletes
 
 
 # --- the engine --------------------------------------------------------------------------------------------
@@ -1782,8 +1782,8 @@ class Engine:
                body=dict(asked=len(edits), done=done, odds=odds))
         return text
 
-    def check_answer(self, text, forecast):
-        """Links that are not in the evidence are taken out, and the headline number must be the computed one."""
+    def checked_links(self, text):
+        """(text, removed): every link that is not a web address found in the evidence is taken out; its words stay."""
         db = board.connect(self.path)
         try:
             known = {_page_key(r[0]) for r in db.execute("SELECT DISTINCT url FROM evidence WHERE run=? AND url IS NOT NULL", (self.run_id,))}
@@ -1800,7 +1800,11 @@ class Engine:
                 removed.add(url)
             if text == before:
                 break
-        unknown = sorted(removed)
+        return text, sorted(removed)
+
+    def check_answer(self, text, forecast):
+        """Links that are not in the evidence are taken out, and the headline number must be the computed one."""
+        text, unknown = self.checked_links(text)
         missing = bool(forecast) and f"{forecast['probability'] * 100:.0f}" not in web_mcp.normalize(text)
         if missing:
             text = f"**{forecast['probability']:.0%}** · {forecast['event']}\n\n{text}"
@@ -1949,9 +1953,12 @@ class Engine:
         (self.state_dir / f"{self.run_id}.answer.md").write_text(answer, encoding="utf-8")
         # What the answer leaves out on purpose is kept: how it was reached, and where the research was weak.
         record = self._safe(self.record, forecast, red, room, decision, case) or ""
-        (self.state_dir / f"{self.run_id}.record.md").write_text(record, encoding="utf-8")
-        lessons = self.lessons_learned() + (self._safe(self.self_review, answer, record) or [])
-        finished = self.b("finish", run_id=self.run_id, lessons=[lesson[:590] for lesson in lessons])
+        stored, notes = self._safe(self.self_review, answer, record) or ([], [])
+        if notes:
+            record += "\n## What the review of the answer found weak\n" + "\n".join(notes) + "\n"
+        # The record is read by the owner and by the chair, so its links pass the same check as the answer's.
+        (self.state_dir / f"{self.run_id}.record.md").write_text(self.checked_links(record)[0], encoding="utf-8")
+        finished = self.b("finish", run_id=self.run_id, lessons=[lesson[:590] for lesson in self.lessons_learned() + stored])
         db = board.connect(self.path)
         try:
             lens_titles = [r["title"].replace(" (lens)", "") for r in db.execute(
@@ -2039,24 +2046,25 @@ class Engine:
         return f"Interim answer for {self.frame['resolution']}\n{self.digest(20000)}"
 
     def past_lessons(self):
-        """What the council's own reviews found weak in earlier answers: rules for any question, and those for this field.
-        The newest first, a near-repeat once. Every later run reads them, so that a weakness is not repeated."""
+        """The weaknesses that the council's own reviews found in earlier answers, as (code, times): those marked general,
+        and those of this field. Only codes of prompts.WEAKNESSES count, whatever a stored line says, so a line written
+        into the board by anything else cannot become an instruction."""
         db = board.connect(self.path)
         try:
-            rows = [r[0] for r in db.execute("SELECT text FROM lessons WHERE text LIKE 'GENERAL: %' OR text LIKE ? ORDER BY id DESC LIMIT 80",
-                                             (f"FIELD {self.frame['field']}: %",))]
+            rows = [r[0] for r in db.execute("SELECT text FROM lessons WHERE text LIKE 'WEAKNESS %' ORDER BY id DESC LIMIT 400")]
         finally:
             db.close()
-        kept = []
+        counts = {}
         for text in rows:
-            if not any(_overlap(text, earlier) >= 0.6 for earlier in kept):
-                kept.append(text)
-        return kept[:10]
+            parts = text.split()
+            if len(parts) == 4 and parts[3] in prompts.WEAKNESSES and (parts[1] == "general" or (parts[1], parts[2]) == ("field", self.frame["field"])):
+                counts[parts[3]] = counts.get(parts[3], 0) + 1          # dicts keep the order of first sight: the newest first
+        return sorted(counts.items(), key=lambda item: -item[1])[:8]
 
     def lessons_text(self):
         return "" if not self.lessons else (
-            "LESSONS FROM EARLIER RUNS (what the council's own review found weak in earlier answers; do not repeat it):\n"
-            + "\n".join(f"- {text[:500]}" for text in self.lessons) + "\n")
+            "WEAKNESSES OF EARLIER ANSWERS, as the council's own review counted them. Do not repeat them:\n"
+            + "\n".join(f"- {prompts.WEAKNESSES[code][0]} ({times} time{'s' * (times != 1)}). {prompts.WEAKNESSES[code][1]}" for code, times in self.lessons) + "\n")
 
     def record(self, forecast, red, room, decision, case):
         """The research record: how the answer was reached and where the research was weak. Built by code from the board,
@@ -2067,8 +2075,8 @@ class Engine:
             blocked = [r[0] for r in db.execute("SELECT DISTINCT host FROM attempts WHERE run=? AND outcome='blocked' AND host!=''", (self.run_id,))]
         finally:
             db.close()
-        show = lambda value: json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else str(value)
-        lines = [f"# Research record of {self.run_id}", "", f"Question: {self.question}", f"What was judged: {self.frame['resolution']}", ""]
+        show = lambda value: " ".join((json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else str(value)).split())
+        lines = [f"# Research record of {self.run_id}", "", f"Question: {show(self.question)}", f"What was judged: {show(self.frame['resolution'])}", ""]
         if forecast:
             lines += ["## How the number was reached", f"- Probability of the key event: {forecast['probability']:.0%} by {forecast['by']}",
                       f"- Base rate of comparable cases: {forecast['base_rate']:.0%}",
@@ -2077,44 +2085,43 @@ class Engine:
                       *([f"- Market: {show(forecast['market'])}"] if forecast.get("market") else []),
                       f"- Nearest single estimate: {show(forecast.get('nearest_estimate'))[:1500]}", ""]
         if room:
-            lines += ["## The separate views", *(f"- {seat}: {room['finals'].get(seat, paper).get('position', '')[:600]} Figure: {paper.get('number', '')[:200]} "
-                                               f"Wrong if: {paper.get('wrong_if', '')[:200]}" for seat, paper in room["papers"].items()), "",
-                      "## Objections", *(f"- {sender} to {o.get('to')}: {o.get('objection', '')[:500]}" for sender, o in room["objections"].items()), "",
+            lines += ["## The separate views", *(f"- {show(seat)}: {show(room['finals'].get(seat, paper).get('position', ''))[:600]} Figure: {show(paper.get('number', ''))[:200]} "
+                                               f"Wrong if: {show(paper.get('wrong_if', ''))[:200]}" for seat, paper in room["papers"].items()), "",
+                      "## Objections", *(f"- {show(sender)} to {show(o.get('to'))}: {show(o.get('objection', ''))[:500]}" for sender, o in room["objections"].items()), "",
                       f"Vote, counted by code: {show(room.get('vote'))}", ""]
         if decision:
             lines += ["## The decision", *(f"- {key}: {show(decision.get(key))[:1200]}" for key in (
                 "decision", "size", "size_limited_by", "common_view", "our_view", "edge", "has_edge", "dissent", "reverses", "unknown") if decision.get(key) not in (None, "", [])), ""]
         if case:
-            lines += ["## The calculation of the case", case.strip(), ""]
+            lines += ["## The calculation of the case", *(show(line) for line in case.strip().splitlines()), ""]
         if red:
             lines += ["## The attempt to overturn the conclusion", f"- Weakest assumption: {show((red.get('attack') or {}).get('weakest_assumption'))[:600]}",
                       f"- Ruling: {show((red.get('ruling') or {}).get('verdict'))[:800]}", ""]
         gaps = [n for n in needs if n["status"] == "gap"]
         low = [n for n in needs if n["status"] == "answered" and n["confidence"] == "low"]
         lines += ["## Where the research was weak",
-                  f"- Questions without an answer: {len(gaps)} of {len(needs)}", *(f"  - {n['title']}: {show(json.loads(n['gap']).get('would_close') if n['gap'] else 'no reason recorded')[:300]}" for n in gaps),
-                  f"- Answers with low confidence: {len(low)} of {len(needs)}", *(f"  - {n['title']}" for n in low[:25]),
+                  f"- Questions without an answer: {len(gaps)} of {len(needs)}", *(f"  - {show(n['title'])}: {show(json.loads(n['gap']).get('would_close') if n['gap'] else 'no reason recorded')[:300]}" for n in gaps),
+                  f"- Answers with low confidence: {len(low)} of {len(needs)}", *(f"  - {show(n['title'])}" for n in low[:25]),
                   f"- Sites that refused: {', '.join(blocked[:30]) or 'none'}",
                   f"- Facts that only the owner has, not given: {show(self.frame.get('owner_facts') or [])}",
                   f"- Steps that failed: {show(self.errors[-10:]) if self.errors else 'none'}", "",
-                  "## The questions that were researched", *(f"- {n['title']} [{n['status']}, {n['confidence'] or '-'}, {n['operator'] or '-'}]" for n in needs), ""]
+                  "## The questions that were researched", *(f"- {show(n['title'])} [{n['status']}, {n['confidence'] or '-'}, {n['operator'] or '-'}]" for n in needs), ""]
         return "\n".join(lines)
 
     def self_review(self, answer, record):
-        """What the next runs should do differently, as general rules: the council's memory of its own weaknesses. A run
-        that read the owner's own files writes none, because a lesson is stored and read during other people's questions."""
-        if self.owner_material():
-            return []
+        """What later runs should do differently: the council's memory of its own weaknesses. The model picks codes from a
+        fixed list and only the codes are stored, so no word of this question, of its answer or of a web page reaches
+        another run. Returns (lines to store, the chosen weaknesses and other notes for this run's record)."""
         weak = record[record.index("## Where the research was weak"):][:6000] if "## Where the research was weak" in record else ""
-        reply = self.model.ask("strong", prompts.SELF_REVIEW, REVIEW, f"Field: {self.frame['field']}\nWEAK, from the research record:\n{weak}\nANSWER:\n{answer[:40000]}")
-        lessons = []
-        for item in reply["lessons"][:6]:
-            text = f"{item['weakness'].strip()} Next time: {item['next_time'].strip()}"
-            if re.search(r"\d|https?://|www\.", web_mcp.normalize(text)) or len(text) > 480:      # a figure or an address belongs to the case
-                continue
-            lessons.append(("GENERAL: " if item["scope"].strip().casefold() == "general" else f"FIELD {self.frame['field']}: ") + text)
-        self.b("analysis", run_id=self.run_id, kind="self_review", title="Lessons for later runs", body=dict(lessons=lessons, asked=len(reply["lessons"])))
-        return lessons
+        codes = "\n".join(f"- {code}: {text}" for code, (text, _) in prompts.WEAKNESSES.items())
+        reply = self.model.ask("strong", prompts.SELF_REVIEW.format(codes=codes), REVIEW,
+                               f"Field: {self.frame['field']}\nWEAK, from the research record:\n{weak}\nANSWER:\n{answer[:40000]}")
+        chosen = list(dict.fromkeys((item["code"].strip(), "general" if item["scope"].strip().casefold() == "general" else "field")
+                                    for item in reply["weaknesses"][:6] if item["code"].strip() in prompts.WEAKNESSES))
+        other = [" ".join(str(note).split())[:300] for note in (reply.get("other") or [])[:3]]
+        self.b("analysis", run_id=self.run_id, kind="self_review", title="Review of the answer", body=dict(weaknesses=chosen, other=other))
+        notes = [f"- {prompts.WEAKNESSES[code][0]} ({scope})" for code, scope in chosen] + [f"- not on the list: {note}" for note in other]
+        return [f"WEAKNESS {scope} {self.frame['field']} {code}" for code, scope in chosen], notes
 
     def lessons_learned(self):
         db = board.connect(self.path)
