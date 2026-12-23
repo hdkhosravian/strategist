@@ -800,7 +800,7 @@ class Engine:
 
     def _add_need_locked(self, need, operator, titles, share):
         title = need["title"].strip()[:200]
-        if not title or title.casefold() in titles or any(_similar(title, t) for t in titles) or not self._room(share):
+        if not title or title.casefold() in titles or any(_similar(title, t) for t in titles) or share and not self._room(share):
             return None
         decisive = bool(need["decisive"]) and self._count("AND decisive=1") < DECISIVE_MAX[self.tier]
         try:
@@ -808,7 +808,7 @@ class Engine:
             created = self.b("add_need", run_id=self.run_id, parent=parent, kind="need", title=title,
                              question=need["question"][:3900], serves=need["serves"][:3900], changes_if=need["changes_if"][:3900],
                              decisive=decisive, value=min(max(float(need["value"]), 0), 1),
-                             uncertainty=min(max(float(need["uncertainty"]), 0), 1), operator=operator)
+                             uncertainty=min(max(float(need["uncertainty"]), 0), 1), operator=operator, owner_file=not share)
         except ValueError as exc:
             self.note_error(f"add need {title[:40]}", exc)
             return None
@@ -1387,9 +1387,11 @@ class Engine:
         review = self.b("review", run_id=self.run_id)["findings"]
         reworked = 0
 
+        told = self._told()                 # public rows alone would replace the verdict that heard the owner
+
         def one(finding):
             nonlocal reworked
-            if finding["verdict"] != "request_changes":
+            if finding["verdict"] != "request_changes" or finding["need_id"] in told:
                 return
             out = self.b("rework", run_id=self.run_id, need_id=finding["need_id"], reason="; ".join(finding["issues"]))
             if out.get("reopened"):
@@ -1915,7 +1917,7 @@ class Engine:
         title = f"{OWNER} {self.owner_material() + 1}"       # the file's name stays out of everything a later step could search for
         need_id = self._add_need(dict(lens=OWNER, title=title, question="What does this file of the owner show for the question?",
                                       serves=self.frame["resolution"], changes_if="it contradicts the board",
-                                      decisive=False, value=0.7, uncertainty=0.5), "practitioner_method", titles)
+                                      decisive=False, value=0.7, uncertainty=0.5), "practitioner_method", titles, share=None)     # past the cap
         if need_id:
             need = dict(id=need_id, title=title, question="What does this file of the owner show?", serves=self.frame["resolution"])
             self.b("plan_routes", run_id=self.run_id, need_id=need_id, expectation="Owner-supplied evidence",
@@ -2074,7 +2076,16 @@ class Engine:
         if run is None or run["closing_note"] is None:
             raise EngineError("only a run that has finished can be revised")
         self.progress["revision"] = True        # in every state it saves: a cut-off revision is not resumed as research
-        return self._stoppable(lambda: self._revise(run_id, minutes))
+
+        def work():
+            try:
+                return self._revise(run_id, minutes)
+            except EngineStopped:
+                raise
+            except Exception as exc:            # a crash must not leave the job saying that it still revises
+                self.save_state(phase="failed", message=f"{type(exc).__name__}: {str(exc)[:200]}")
+                raise
+        return self._stoppable(work)
 
     def _revise(self, run_id, minutes):
         self.resume(run_id, minutes)

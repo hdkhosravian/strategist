@@ -327,6 +327,24 @@ if __name__ == "__main__":
 
 
 class BoardServerTests(unittest.TestCase):
+    def test_the_chair_cannot_finish_an_open_run_as_a_revision(self):
+        from council import board_mcp, mcp_server
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"COUNCIL_BOARD_DB": tmp + "/b.sqlite3"}):
+            run = board.handle("start", dict(question="q", resolution="r", tier="quick"))["run_id"]
+            board.handle("add_need", dict(run_id=run, title="t", question="q", serves="s", changes_if="c", decisive=True, value=0.9,
+                                          uncertainty=0.9))
+            db = board.connect()
+            db.execute("UPDATE runs SET closing_note='saturated' WHERE id=?", (run,))
+            db.commit()
+            db.close()
+            reply = mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+                "name": "board_finish", "arguments": dict(run_id=run, lessons=["x"], revision=True)}},
+                tools=board_mcp.TOOLS, required=board_mcp.REQUIRED)["result"]
+            self.assertFalse(json.loads(reply["content"][0]["text"])["finished"])
+            with mock.patch.object(board, "handle") as handle:       # nor add needs past the cap as a file of the owner
+                board_mcp._tool("add_need")(dict(op="x", run_id=run, owner_file=True, revision=True))
+            handle.assert_called_once_with("add_need", dict(run_id=run))
+
     def test_tools_listed_and_rules_returned_through_mcp(self):
         from council import board_mcp, mcp_server
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"COUNCIL_BOARD_DB": tmp + "/b.sqlite3"}):

@@ -14,7 +14,8 @@ NEED = "need_id"
 
 def _tool(action):
     def call(request):
-        return board.handle(action, {k: v for k, v in request.items() if k != "op"})
+        # revision and owner_file skip a rule of the board: only the engine may send them
+        return board.handle(action, {k: v for k, v in request.items() if k not in ("op", "revision", "owner_file")})
     return call
 
 

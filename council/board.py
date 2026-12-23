@@ -249,7 +249,8 @@ def add_need(db, request):
         raise ValueError("Run is closed")
     kind = request.get("kind", "need")
     count = db.execute("SELECT COUNT(*) FROM needs WHERE run=? AND (kind='lens')=?", (run["id"], kind == "lens")).fetchone()[0]
-    if count >= _limits(run)["needs"]:         # lenses only group questions, so they are counted apart
+    # A file of the owner is kept on a full map too (the engine says so; the chair's tool cannot): lenses only group questions, so they are counted apart.
+    if count >= _limits(run)["needs"] and request.get("owner_file") is not True:
         raise ValueError(f"Need limit for the {run['tier']} tier reached ({_limits(run)['needs']}). "
                          "Merge needs or raise the tier with the owner.")
     parent = request.get("parent")

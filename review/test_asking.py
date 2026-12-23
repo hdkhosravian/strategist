@@ -437,6 +437,16 @@ class RunTests(EngineCase):
 
 
 
+class OwnerQuotes(FakeModel):
+    """Reads an answer file as a model would: the quote stands in the owner's file, not on the web page."""
+
+    def ask(self, tier, task, schema, context=""):
+        if schema is engine.EXTRACT and "URL: owner://" in context:
+            said = "The owner's answer: " + context.split("The owner's answer: ")[1].splitlines()[0]
+            return dict(rows=[dict(claim=said, quote=said, origin="owner", rung=2, reliability="B", credibility="2")])
+        return super().ask(tier, task, schema, context)
+
+
 class AnswerTests(DeskCase):
     def card(self, eng, needs=()):
         return board.handle("point", dict(run_id=eng.run_id, kind="goal", text="Does the owner want to keep the shop at all?", needs=list(needs),
@@ -459,6 +469,7 @@ class AnswerTests(DeskCase):
 
     def test_an_answer_reaches_only_the_needs_it_names_and_never_a_search(self):
         eng = self.start()
+        eng.model = OwnerQuotes()
         named, untouched = self.need("cost"), self.need("notice")
         asking.answer(eng.run_id, [dict(point_id=self.card(eng, [named["id"]]), choice=2)])
         searches = web_mcp.search_web.call_count + web_mcp.fetch.call_count
@@ -478,6 +489,31 @@ class AnswerTests(DeskCase):
         eng.save_state()
         memory = json.loads((Path(eng.state_dir) / f"memory-{eng.run_id}.json").read_text(encoding="utf-8"))
         self.assertEqual(len(memory["answers_applied"]), 1)
+        real = eng.b
+        review = dict(findings=[dict(need_id=named["id"], verdict="request_changes", issues=["thin"])])
+        with mock.patch.object(eng, "b", side_effect=lambda action, **r: review if action == "review" else real(action, **r)):
+            self.assertEqual(eng.supervise(), 0)                             # public rows would replace the verdict that heard the owner
+
+    def test_an_answer_without_its_row_reopens_nothing_and_is_read_again(self):
+        eng = self.start()
+        named = self.need("cost")
+        card = self.card(eng, [named["id"]])
+        asking.answer(eng.run_id, [dict(point_id=card, choice=2)])
+        eng.read_inbox()                                                     # this model quotes nothing from the file
+        self.assertEqual(asking.apply(eng), [])
+        self.assertEqual((eng.progress["answers_applied"], eng._need_state(named["id"])["reworks"]), ([], 0))
+        self.assertIn(f"answer-{card}-1.md", eng.errors[-1])
+        eng.model = OwnerQuotes()
+        eng.read_inbox()
+        self.assertEqual(asking.apply(eng), [named["id"]])
+
+    def test_a_revision_searches_for_no_dispute_whatever_the_guards_say(self):
+        eng = self.start()
+        eng.progress["revision"] = True
+        against = dict(a=[dict(sender="b", searches=["what would settle it"], would_settle="a figure")])
+        with mock.patch.object(eng, "probe") as probe:
+            self.assertEqual(engine.committee.settle(eng, against, {}), {})
+        probe.assert_not_called()
 
 
 class RevisionTests(EngineCase):
@@ -525,6 +561,43 @@ class RevisionTests(EngineCase):
             self.assertEqual((runs / f"{eng.run_id}.answer.md").read_text(encoding="utf-8"), written)
             self.assertFalse(again.lock_path(eng.run_id).exists())
             self.assertIsNone(engine.interrupted(runs))
+
+    def test_a_late_answer_reaches_a_run_whose_map_is_full(self):
+        runs, model = Path(self.tmp.name) / "runs", OwnerQuotes()
+        eng = engine.Engine(model, state_dir=runs, job_id="job-test000008")
+        eng.run("Will there be a war between Iran and the US?", tier="quick", minutes=20)
+        db = board.connect()
+        named = db.execute("SELECT id FROM needs WHERE run=? AND kind='need' AND status='answered' AND reworks=0", (eng.run_id,)).fetchone()[0]
+        db.execute("UPDATE runs SET status='open' WHERE id=?", (eng.run_id,))
+        db.commit()
+        for i in range(board.TIERS["quick"]["needs"]):                       # fill the map to the tier's cap
+            try:
+                filler = board.handle("add_need", dict(run_id=eng.run_id, title=f"filler {i}", question="q", serves="s", changes_if="c",
+                                                       decisive=False, value=0.1, uncertainty=0.1))["need_id"]
+            except ValueError:
+                break
+            board.handle("drop", dict(run_id=eng.run_id, need_id=filler, reason="filler"))
+        verdicts = lambda: db.execute("SELECT COUNT(*) FROM verdicts WHERE need=?", (named,)).fetchone()[0]
+        before = verdicts()
+        point = board.handle("point", dict(run_id=eng.run_id, kind="goal", text="Keep the shop?", needs=[named], source="open",
+                                           status="assumed", options=TWO))["point_id"]
+        asking.answer(eng.run_id, [dict(point_id=point, choice=2)])
+        again = engine.Engine(model, state_dir=runs, job_id="job-test000009")
+        self.assertTrue(again.revise(eng.run_id))
+        rows = db.execute("SELECT COUNT(*) FROM evidence WHERE run=? AND url=?", (eng.run_id, f"owner://answer-{point}-1.md")).fetchone()[0]
+        self.assertEqual((rows, verdicts()), (1, before + 1))
+        db.close()
+
+    def test_a_revision_that_crashes_is_saved_as_failed_and_frees_the_run(self):
+        runs = Path(self.tmp.name) / "runs"
+        eng = engine.Engine(FakeModel(), state_dir=runs, job_id="job-test00000a")
+        eng.run("Will there be a war between Iran and the US?", tier="quick", minutes=20)
+        again = engine.Engine(FakeModel(), state_dir=runs, job_id="job-test00000b")
+        with mock.patch.object(asking, "apply", side_effect=KeyError("boom")), self.assertRaises(KeyError):
+            again.revise(eng.run_id)
+        state = json.loads((runs / "job-test00000b.engine.json").read_text(encoding="utf-8"))
+        self.assertEqual((state["phase"], state["message"]), ("failed", "KeyError: 'boom'"))
+        self.assertFalse(again.lock_path(eng.run_id).exists())
 
     def test_a_run_that_never_finished_is_not_revised(self):
         eng = engine.Engine(FakeModel(), path=str(self.db), state_dir=self.tmp.name)

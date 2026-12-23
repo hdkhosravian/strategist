@@ -1391,7 +1391,9 @@ Task 4: only whole words and separator parts of the question are free for resear
 Task 4: "differed" counts the answered points that have answers and whose answer is not the first of them.
 Task 5: a reply to a point in any other state, or with no integer id, is refused as "not a point of this run"; both choice and text, blank text or over 2,000 characters as "give choice or text".
 Task 5: a need that was concluded with an answer (marked by its rework lead, which is used at once) is left out of every public board text, and the red team and the disputes treat it like owner material.
-Task 5: an answer counts as applied also when the board refuses a rework or the verdict call fails; the need keeps its earlier verdict and the failure is noted.
+Task 5: once its row exists, an answer counts as applied also when the board refuses a rework or the verdict call fails; the need keeps its earlier verdict and the failure is noted.
 Task 5: a need that a stopped answer left reopened is concluded without a second rework, and an inbox file whose reading was stopped is read again.
 Task 5: a named need that was never concluded is concluded from the owner's evidence alone, without research.
 Task 5: a revision whose writing step fails or stops leaves the earlier answer and record files and saves `phase="stopped"`; it uses the measured data as saved.
+Task 5: a file of the owner gets its need past the tier's cap (`owner_file`, which the chair's tools cannot send); an answer file without an evidence row is not applied and is read again.
+Task 5: a revision that crashes saves `phase="failed"` with the error.

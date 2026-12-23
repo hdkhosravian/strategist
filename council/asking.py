@@ -161,6 +161,15 @@ def apply(eng) -> list[str]:
     applied = eng.progress.setdefault("answers_applied", [])
     new = {name: int(found[1]) for name in eng.progress.get("inbox_seen", [])
            if name not in applied and (found := re.fullmatch(r"answer-(\d+)-\d+\.md", name))}
+    db = board.connect(eng.path)
+    try:
+        read = {r[0] for r in db.execute("SELECT url FROM evidence WHERE run=? AND url LIKE 'owner://%'", (eng.run_id,))}
+    finally:
+        db.close()
+    for name in [n for n in new if f"owner://{n}" not in read]:       # without its row the need would be judged without the answer
+        eng.note_error("answer", ValueError(f"{name} gave no evidence; it is read again next time"))
+        eng.progress["inbox_seen"].remove(name)
+        del new[name]
     if not new:
         return []
     again = eng.reconclude(list(dict.fromkeys(n for p in points(eng) if p["id"] in new.values() for n in p["needs"])))
