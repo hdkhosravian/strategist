@@ -308,6 +308,7 @@ class GateTests(DeskCase):
         long = "I want to keep a small flower shop open for five more years without any loan. "
         for text, said, refused in ((english, debt, True), (persian, "I owe my brother money.", True),
                                     (english, long + debt, True),                 # an English intent does not hide a Persian sentence
+                                    ("What is owed to the brother?", "به برادرم (Ali Reza Mohammadi Bank Mellat) بدهکارم", True),   # nor a long Latin name
                                     (english, f"{long}\n{debt}\n{long}", True),
                                     (persian, debt + " و با Excel حساب کرده\u200cام", False),     # a foreign word is no sentence
                                     (english, "", False), (english, "۴۰۰", False)):               # no letters, no script
@@ -317,8 +318,9 @@ class GateTests(DeskCase):
         for joined, split in (("45m", "45 million"), ("۴۵میلیون", "45 میلیون"), ("40k", "40 k"), ("رضاییها", "رضایی\u200cها")):
             for text, said in ((joined, split), (split, joined)):
                 self.assertTrue(asking._tells(f"Is {text} usual?", f"It is {said} here.", "Stay or leave?"), (text, said))
-        self.assertFalse(asking._tells("What is the usual notice period in such leases?",
-                                       "I pay 45m, 40k in fees, to آقای رضاییها.", "Stay or leave?"))
+        for text, said in (("What is the usual notice period in such leases?", "I pay 45m, 40k in fees."),
+                           ("دوره\u200cی معمول اطلاع قبلی چقدر است؟", "ماهی 45m به آقای رضاییها می\u200cدهم.")):
+            self.assertFalse(asking._tells(text, said, "Stay or leave?"), text)
 
     def test_a_run_of_the_question_s_word_exempts_nothing(self):
         question, said = "Should we lease the A380?", "It costs 380 million."
@@ -462,13 +464,28 @@ class CloseTests(DeskCase):
                 self.assertEqual("210,000,000" in told, state[0] == "expired")
                 self.assertEqual([p["input"] for p in asking.register(eng)], ["offer"] * (state[0] == "expired"))
 
+    def test_a_shown_card_keeps_the_line_of_its_input(self):
+        eng = self.start()
+        need = self.need()
+        first = self.make(eng, "How much would the landlord pay us?", "settled", "research", input="offer")
+        board.handle("point_update", dict(run_id=eng.run_id, point_id=first, needs=[need["id"]]))
+        card = self.make(eng, "What the landlord pays", "asked", "owner", input="offer", options=TWO)
+        world = self.make(eng, "The offer of the landlord", "assumed", "not_owner", input="offer")
+        self.case(eng)
+        self.assertEqual(len(asking.close(eng).splitlines()), 2)
+        points = {p["id"]: p for p in asking.points(eng)}
+        self.assertEqual((points[card]["status"], points[card]["rung"], points[card]["needs"]), ("expired", "owner", [need["id"]]))
+        for point in (first, world):
+            self.assertEqual((points[point]["status"], points[point]["rung"], points[point]["sign"]), ("withdrawn", "merged", str(card)))
+        self.assertEqual([p["id"] for p in asking.register(eng)], [card])
+
     def test_a_threshold_that_the_final_model_drops_is_cleared(self):
         eng = self.start()
         old = dict(input="offer", flips_at=210e6, options=TWO)
         self.make(eng, "Is the offer written?", "assumed", "over_budget", **old)
         self.make(eng, "Is the offer in cash?", "expired", "late", **old)
         self.make(eng, "Is the offer final?", "asked", "owner", **old)
-        card = self.make(eng, "Is the offer per year?", "asked", "owner", **old)
+        card = self.make(eng, "Is the offer per year?", "asked", "owner", **dict(old, input="months"))      # an answer on the offer would end the others
         eng.b("point_update", run_id=eng.run_id, point_id=card, status="answered", answer="exit")
         self.case(eng, None)
         self.assertEqual(asking.close(eng).splitlines()[1:], ["- Is the offer final? Not confirmed by you."])
@@ -698,6 +715,11 @@ class SavingModel(FakeModel):
             return dict(self.CASE, inputs=[saving, self.CASE["inputs"][1]])
         return super().ask(tier, task, schema, context)
 
+    def points(self):
+        """The writer's closing list, one line a point."""
+        block = self.told(engine.ANSWER)[-1].split("in this order:\n")
+        return [line for line in block[1].splitlines()[:asking.CLOSING_LINES] if line.startswith("- ")] if len(block) > 1 else []
+
     def reply(self, schema, task, n):
         reply = super().reply(schema, task, n)
         return dict(reply, is_forecast=False, owner_facts=self.facts) if schema is engine.SHARPEN else reply
@@ -866,6 +888,94 @@ class BetweenTests(EngineCase):
         self.assertIn("- Monthly saving of leaving. Assumed: above 45 million", model.told(engine.ANSWER)[0])
         for text in (str(shown["open_points"]), asking.ledger(eng), model.told(engine.ANSWER)[0].split("OWNER POINTS")[-1].split("CASE MODEL")[0]):
             self.assertNotIn("saving: ", text)
+
+    ASKED = "How much would we save each month by leaving?"
+
+    def about_saving(self, eng):
+        return [p for p in asking.open_points(eng.run_id) if "sav" in p["text"]]
+
+    def test_one_figure_takes_one_line_and_none_after_its_answer(self):
+        def stop(text):
+            raise engine.EngineStopped("refused", "no more")
+        for researchable, cut in ((True, False), (False, True)):    # both researched, answered after the finish; one a card, answered before a resume
+            with self.subTest(researchable=researchable, cut=cut):
+                model = SavingModel([self.ASKED], researchable=researchable, input="saving")
+                eng = self.engine(model)
+                if cut:
+                    model.hooks[id(engine.committee.DECISION)] = stop
+                eng.run(self.QUESTION, tier="standard", minutes=60)
+                self.assertEqual([p["text"] for p in self.about_saving(eng)], [self.ASKED])
+                if not cut:
+                    self.assertEqual(len([line for line in model.points() if "45 million" in line]), 1, model.points())
+                self.assertLessEqual(sum(p["rung"] == "owner" for p in asking.points(eng)), 1)          # one card at most
+                asking.answer(eng.run_id, [dict(point_id=self.about_saving(eng)[0]["id"], text="52 million")])
+                model = SavingModel(input="saving")
+                again = self.engine(model, "job-between2")
+                self.assertTrue(again.run(self.QUESTION, tier="standard", minutes=60, run_id=eng.run_id) if cut else again.revise(eng.run_id))
+                self.assertEqual((model.points(), self.about_saving(again)), ([], []))
+                self.assertEqual({p["status"] for p in asking.points(again) if p["input"] == "saving"}, {"answered", "withdrawn"})
+
+    def test_an_older_case_model_is_not_used_once_the_new_one_is_impossible(self):
+        def stop(text):
+            raise engine.EngineStopped("refused", "no more")
+        model = SavingModel(researchable=False)
+        model.hooks[id(engine.committee.DECISION)] = stop
+        eng = self.engine(model)
+        self.assertIsNone(eng.run(self.QUESTION, tier="standard", minutes=60))
+        fact = next(p for p in asking.points(eng) if p["source"] == "open")
+        asking.answer(eng.run_id, [dict(point_id=fact["id"], text="It is 777 million.")])
+        model = SavingModel()
+        model.CASE = dict(SavingModel.CASE, possible=False)
+        model.hooks[id(engine.committee.DECISION)] = stop
+        self.assertIsNone(self.engine(model).run(self.QUESTION, tier="standard", minutes=60, run_id=eng.run_id))
+        self.assertGreaterEqual(len(model.told(engine.CASE)), 1)
+        self.assertNotIn("45 million)", model.told(engine.committee.DECISION)[0])
+        model = SavingModel()
+        self.assertTrue(self.engine(model).run(self.QUESTION, tier="standard", minutes=60, run_id=eng.run_id))
+        self.assertEqual(model.told(engine.CASE), [])                      # tried once for this answer, not on every resume
+        self.assertEqual(model.points(), ["- Monthly saving of leaving. Not confirmed by you."])
+
+    def test_a_model_that_the_calculator_refuses_replaces_an_older_one_and_only_then(self):
+        eng = self.engine(SavingModel())
+        eng.open(self.QUESTION, "standard", 60)
+        eng.model.CASE = dict(SavingModel.CASE, formula="saving - rent - 77")
+        self.assertEqual((eng.case_model(), eng.bodies("case_model")), ("", {}))
+        eng.model.CASE = SavingModel.CASE
+        self.assertIn("CASE MODEL", eng.case_model())
+        eng.model.CASE = dict(SavingModel.CASE, formula="saving - rent - 77")
+        eng.progress["case_stale"] = True
+        self.assertEqual((eng.case_model(), eng.progress["case_stale"], asking._case(eng, "Case model")[1]), ("", False, {}))
+        eng.model.seen.clear()
+        self.assertEqual((eng.case_model(), eng.model.seen), ("", []))
+
+    def test_a_case_model_whose_renewal_failed_is_not_used(self):
+        eng = self.ran(SavingModel(researchable=False))
+        fact = next(p for p in asking.points(eng) if p["source"] == "open")
+        asking.answer(eng.run_id, [dict(point_id=fact["id"], text="It is 777 million.")])
+        model = SavingModel()
+
+        def fail(text):
+            raise engine.EngineError("bad reply")
+        model.hooks[id(engine.CASE)] = fail
+        self.assertTrue(self.engine(model, "job-between2").revise(eng.run_id))
+        self.assertEqual(model.points(), ["- Monthly saving of leaving. Not confirmed by you."])
+
+    def test_a_revision_that_could_not_be_written_is_not_started_again_at_once(self):
+        def fail(text):
+            raise engine.EngineError("bad reply")
+        eng = self.ran(SavingModel(researchable=False))
+        fact = next(p for p in asking.points(eng) if p["source"] == "open")
+        asking.answer(eng.run_id, [dict(point_id=fact["id"], text="It is 777 million.")])
+        model = SavingModel()
+        model.hooks[id(engine.ANSWER)] = fail
+        self.assertIsNone(self.engine(model, "job-between2").revise(eng.run_id))
+        told = board_mcp.engine_wait({"job_id": "job-between2", "seconds": 1})["next"]
+        self.assertIn("Tell the owner that the text could not be written", told)
+        self.assertIn("later, when they ask for it", told)
+        self.assertNotIn("starts it again", told)
+        with mock.patch("subprocess.Popen") as popen:
+            popen.return_value.pid = 0
+            self.assertIn("job_id", board_mcp.engine_answer({"run_id": eng.run_id, "answers": []}))
 
     def test_an_answer_that_could_not_be_written_is_written_by_the_way_its_text_names(self):
         def fail(text):

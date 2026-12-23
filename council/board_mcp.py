@@ -272,7 +272,9 @@ def engine_wait(request):
         out["next"] = "The engine process ended early. Call engine_resume(run_id) to continue where it left off."
     if state.get("revision") and state.get("phase") != "done" and (state.get("phase") in ("stopped", "failed") or
                                                                    not _alive(path.parent, state["run_id"])):
-        out["next"] = "The revision ended early; the owner's answers are kept. engine_answer(run_id, answers=[]) starts it again."
+        out["next"] = ("Tell the owner that the text could not be written; the earlier answer stands and what the owner said is kept. Call "
+                       "engine_answer(run_id, answers=[]) later, when they ask for it." if state.get("stopped") == "writer" else
+                       "The revision ended early; the owner's answers are kept. engine_answer(run_id, answers=[]) starts it again.")
     if state.get("run_id"):
         try:
             out["cards"] = state.get("cards", [])

@@ -1570,9 +1570,17 @@ class Engine:
         own figures, so it never joins MEASURED DATA, which reaches steps that write web queries. A draft is what the
         gate tests the open points against; it is stored under its own title and never stands in for the final one. Its
         inputs become points that may be researched, so it is shown nothing that the owner said, supplied or has not given.
-        The final model is made afresh when an answer of the owner came after it was stored."""
+        The final model is made afresh when an answer of the owner came after it was stored. When that gives none, an empty
+        one takes the older one's place: its figures are out of date, and the next resume does not ask again."""
         title = "Case model draft" if draft else "Case model"
         saved = self.bodies("case_model").get(title)
+
+        def none():
+            if not draft:
+                if saved:
+                    self.b("analysis", run_id=self.run_id, kind="case_model", title=title, body=dict(text=""))
+                self.save_state(case_stale=False)
+            return ""
         if saved and not fresh and (draft or not self.progress.get("case_stale")):
             return saved["text"]
         db = board.connect(self.path)
@@ -1591,7 +1599,7 @@ class Engine:
         for _ in range(2):                         # the calculator refuses what it cannot verify; one correction is allowed
             request = self.model.ask("strong", prompts.CASE_MODEL.format(help=calc.HELP, again=again), CASE, context)
             if not request["possible"]:
-                return ""
+                return none()
             try:
                 result = calc.study(request, rows, self.question)
                 break
@@ -1599,7 +1607,7 @@ class Engine:
                 again = f"\n\nThe calculator refused a first draft: {exc}. Correct exactly that."
         else:
             self.note_error("case model", ValueError(again.strip()))
-            return ""
+            return none()
         show = calc.show
 
         def origin(item):
@@ -2298,7 +2306,7 @@ class Engine:
         decision = self._safe(committee.decide, self, room, forecast, integration, red, case + tested, register, rival) if room else None
         answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision, register) + tested + rival, case, points)
         if self.writer_failed:                       # the research notes must not replace an answer that was written
-            raise EngineStopped("model", "The final writing step failed; the earlier answer is kept.")
+            raise EngineStopped("writer", "The final writing step failed; the earlier answer is kept.")
         self.b("snapshot", run_id=self.run_id, answer=answer[:40000])
         self._save_text(f"{self.run_id}.answer.md", answer)
         record = self._safe(self.record, forecast, red, room, decision, case)

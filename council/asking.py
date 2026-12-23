@@ -20,6 +20,7 @@ INTENT = dict(objective=("objective", "goal", "The outcome you want"),          
               default=("if nothing is done", "goal", "What happens if you do nothing"),
               irreversible=("cannot be undone", "limit", "What cannot be undone"))
 OWNER_KINDS = ("goal", "limit", "risk", "fact", "authority")
+CLOSING_ORDER = [("expired", "owner"), ("expired", "late"), *(("assumed", rung) for rung in ("over_budget", "late", "bad_card", "undoable"))]
 STATUS = dict(supply="listed", world="assumed")          # every other kind waits as "raised"
 _door = threading.Lock()      # the needs are worked in threads: looking for a point and adding it is one step
 COMMON_WORDS = frozenset(""" a an the this that these those such some any each all no not only also other same more most
@@ -103,16 +104,21 @@ def check_card(card: dict) -> list[str]:
         problems.append("the answers lead to the same advice")
     return problems
 
+def _letters(text: str) -> Counter:
+    """How many letters a text has of each script: "ARABIC", "LATIN"."""
+    return Counter(unicodedata.name(c, "").split(" ")[0] for c in text if c.isalpha())
+
 def _script(text: str) -> str | None:
-    """The script of most letters of a text ("ARABIC", "LATIN"), None without letters."""
-    letters = Counter(unicodedata.name(c, "").split(" ")[0] for c in text if c.isalpha())
+    letters = _letters(text)
     return max(letters, key=letters.get) if letters else None
 
 def _tells(text: str, said: str, question: str) -> bool:
     """Whether a text holds a word, name, code or figure that only the owner used: it must not become a web query.
     It fails closed; a refused point only goes on to the next tests. Words of two scripts cannot be compared, so a text in
-    another script than any sentence of the owner is refused whole. What still passes: a detail in other words of the same script."""
-    if any(script and script != _script(text) for script in map(_script, re.split(r"[.!?;\n\u061f\u061b]", said))):
+    another script than any sentence of the owner is refused whole, and a Latin one for a single word in Arabic script; the other
+    way round a word is let pass, since Persian text often holds Latin names. What still passes: a detail in other words of the
+    same script."""
+    if _script(text) == "LATIN" and _letters(said)["ARABIC"] or any(script and script != _script(text) for script in map(_script, re.split(r"[.!?;\n\u061f\u061b]", said))):
         return True
 
     def tokens(value):
@@ -221,9 +227,19 @@ def apply(eng) -> list[str]:
             applied.append(name)
     return again
 
+def _merge(eng, point: dict, other: dict) -> None:
+    """Two points ask the same: this one ends, and its needs and its input live on in the one that stays."""
+    other.update(needs=list(dict.fromkeys([*other["needs"], *point["needs"]])), input=other["input"] or point["input"])
+    eng.b("point_update", run_id=eng.run_id, point_id=other["id"], needs=other["needs"], input=other["input"])
+    gone = dict(status="withdrawn", rung="merged", sign=str(other["id"]))         # the sign: where open_facts() finds the answer
+    point.update(gone)
+    eng.b("point_update", run_id=eng.run_id, point_id=point["id"], **gone)
+
 def _case(eng, title: str) -> tuple[dict, dict, str, str]:
-    """The inputs and swings of a stored case model, by input name, its unit, and what its result decides."""
-    body = eng.bodies("case_model").get(title) or {}
+    """The inputs and swings of a stored case model, by input name, its unit, and what its result decides. A final model that
+    is older than an answer of the owner counts as none."""
+    outdated = title == "Case model" and eng.progress.get("case_stale")
+    body = {} if outdated else eng.bodies("case_model").get(title) or {}
     request, result = body.get("request", {}), body.get("result", {})
     # A model without a threshold has no point where the advice changes: its numbers are judged like any other point.
     swings = {s["name"]: s for s in result.get("swings", [])} if result.get("threshold") is not None else {}
@@ -299,10 +315,7 @@ def gate(eng) -> dict:
         swing = swings.get(name)
         stands_for = point["input"] or (name if name in inputs else None)       # the close looks there whether it was settled
         if other and other is not point and other["status"] != "withdrawn":
-            other["needs"] = list(dict.fromkeys([*other["needs"], *point["needs"]]))
-            other["input"] = other["input"] or point["input"]                # the assumption lives on in the point that stays
-            eng.b("point_update", run_id=eng.run_id, point_id=other["id"], needs=other["needs"], input=other["input"])
-            close(point, "withdrawn", "merged", sign=str(other["id"]))         # where open_facts() finds the answer
+            _merge(eng, point, other)
         elif _quoted(quote, own):
             close(point, "settled", "said", answer=item["said"][:4000])
         elif _norm(item.get("found")) in answered:
@@ -325,7 +338,7 @@ def gate(eng) -> dict:
                 close(point, "assumed", "same_advice")
                 continue
             else:
-                found = dict(options=item["options"])
+                found = dict(options=item["options"], input=stands_for)
             point.update(found)
             eng.b("point_update", run_id=eng.run_id, point_id=point["id"], **found)
             if item["undoable"]:
@@ -341,7 +354,11 @@ def gate(eng) -> dict:
     room = limit - sum(p["rung"] == "owner" for p in every.values())
     late = half_passed(eng)
     for point in left:
-        if late:
+        same = next((p for p in every.values() if p is not point and point["input"] and p["input"] == point["input"]
+                     and (p["status"] == "answered" or point["flips_at"] is not None and (p["status"], p["rung"]) in (("asked", "owner"), ("expired", "owner")))), None)
+        if same:                                          # one figure is asked for once
+            _merge(eng, point, same)
+        elif late:
             close(point, "assumed", "late")
         elif check_card(point):
             close(point, "assumed", "bad_card")
@@ -377,8 +394,7 @@ def _line(point: dict) -> str:
 
 def _closing(every: list[dict], worth: dict) -> list[dict]:
     """The points of the closing list in its order: what was asked or decides, what was assumed, then one document."""
-    order = [("expired", "owner"), ("expired", "late"), *(("assumed", rung) for rung in ("over_budget", "late", "bad_card", "undoable"))]
-    shown = [p for state in order for p in every if (p["status"], p["rung"]) == state][:CLOSING_LINES]
+    shown = [p for state in CLOSING_ORDER for p in every if (p["status"], p["rung"]) == state][:CLOSING_LINES]
     if len(shown) < CLOSING_LINES:
         gaps = [(max(worth[n][0] for n in p["needs"] if n in worth and worth[n][1]), p) for p in every
                 if p["status"] == "listed" and any(worth.get(n, (0, False))[1] for n in p["needs"])]
@@ -416,15 +432,22 @@ def close(eng) -> str:
 
     every = points(eng)
     inputs, swings, unit, decides = _case(eng, "Case model")
+    renewed = "Case model" in eng.bodies("case_model")        # without a final model the figures of the draft stand
+    answered = {p["input"]: p for p in every if p["status"] == "answered" and p["input"]}
+    for point in every:                                       # the owner gave this figure: no other point asks for it
+        if point["input"] in answered and point["status"] not in ("answered", "withdrawn") and point["rung"] != "said":
+            _merge(eng, point, answered[point["input"]])
     for point in every:
+        if point["status"] == "withdrawn":
+            continue
         if point["status"] == "raised" and point["kind"] in OWNER_KINDS:
             change(point, status="assumed", rung="late")
         elif point["status"] == "asked":
             change(point, status="expired")
         swing = swings.get(point["input"])
-        if not swing:
+        if not swing and not renewed:
             continue
-        flips_at, state = swing["flips_at"], (point["status"], point["rung"])
+        flips_at, state = swing["flips_at"] if swing else None, (point["status"], point["rung"])
         # The red team's and the register's own points: nobody judged them or wrote answers, and none turns into a question.
         unjudged = point["rung"] == "not_owner" and not point["options"]     # the gate gives not_owner only with answers
         found = dict(flips_at=flips_at, unit=unit or None)
@@ -432,7 +455,10 @@ def close(eng) -> str:
             if point["flips_at"] is None or point["status"] == "answered":
                 continue
             found["options"] = None                           # an earlier model's threshold: this one has none
-            if not unjudged and (point["status"] == "assumed" or state == ("expired", "late")):
+            if point["input"] not in inputs:                  # no model says that it decides, and none that it does not
+                if state == ("expired", "late"):
+                    found.update(status="assumed", rung="late")
+            elif not unjudged and (point["status"] == "assumed" or state == ("expired", "late")):
                 found.update(status="assumed", rung="same_advice")
         elif point["status"] != "answered" and not unjudged:  # the answers name the final threshold
             found["options"] = numeric_options(float(inputs[point["input"]]["value"]), flips_at, unit, decides)
@@ -442,6 +468,11 @@ def close(eng) -> str:
                     or state in (("settled", "research"), ("settled", "found")) and inputs[point["input"]]["from"] == "assumption"):
                 found.update(status="expired", rung="late")
         change(point, **found)
+    for name in {p["input"] for p in every if p["flips_at"] is not None and p["input"]}:       # one figure, one line; a shown card keeps it
+        same = [p for p in every if p["input"] == name and p["status"] in ("expired", "assumed")]
+        same.sort(key=lambda p: CLOSING_ORDER.index(state) if (state := (p["status"], p["rung"])) in CLOSING_ORDER else len(CLOSING_ORDER))
+        for point in same[1:]:
+            _merge(eng, point, same[0])
 
     lines = [f"- A document would settle: {_fold(p['text'])}" if p["status"] == "listed" else _line(p)
              for p in _closing(every, _worth(eng.run_id, eng.path))]
