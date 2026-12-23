@@ -80,9 +80,13 @@ def _tells(text: str, said: str, question: str) -> bool:
     """Whether a text holds a word, name, code or figure that only the owner used: it must not become a web query.
     It fails closed; a refused point only goes on to the next tests."""
     def tokens(value):
-        plain = web_mcp.normalize(str(value).translate(persian.ARABIC))         # a half-space counts as a space here
-        found = set(re.findall(r"[^\W_]+(?:[-_./@]+[^\W_]+)*", plain))
-        return found | {part for token in found for part in re.split(r"[-_./@]+", token)}
+        value = str(value).translate(persian.ARABIC)
+        found = set()
+        for form in (value, value.replace("\u200c", "")):                        # a half-space split, then joined
+            found.update(re.findall(r"[^\W_]+(?:[-_./@]+[^\W_]+)*", web_mcp.normalize(form)))
+        parts = {part for token in found for part in re.split(r"[-_./@]+", token)}
+        runs = {run for token in found for run in re.findall(r"\d+(?:\.\d+)?|[^\W\d_]+", token)}      # "45m" holds 45 and m
+        return found | parts | runs
     return bool(tokens(text) & tokens(said) - tokens(question) - COMMON_WORDS)
 
 def _quoted(quote: str, texts: list[str]) -> bool:

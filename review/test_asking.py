@@ -255,6 +255,13 @@ class GateTests(DeskCase):
         for text in ("What is the usual notice period in such leases?", "دوره\u200cی معمول اطلاع قبلی چقدر است؟"):
             self.assertFalse(asking._tells(text, said, "Stay or leave?"), text)
 
+    def test_a_figure_or_name_is_found_in_joined_and_split_form(self):
+        for joined, split in (("45m", "45 million"), ("۴۵میلیون", "45 میلیون"), ("40k", "40 k"), ("رضاییها", "رضایی\u200cها")):
+            for text, said in ((joined, split), (split, joined)):
+                self.assertTrue(asking._tells(f"Is {text} usual?", f"It is {said} here.", "Stay or leave?"), (text, said))
+        self.assertFalse(asking._tells("What is the usual notice period in such leases?",
+                                       "I pay 45m, 40k in fees, to آقای رضاییها.", "Stay or leave?"))
+
     def test_a_half_space_is_part_of_a_word(self):
         self.assertFalse(asking._quoted("می\u200cروم", ["من می\u200cروم"]))                  # one word
         self.assertFalse(asking._quoted("این کتاب", ["این کتاب\u200cها را خواندم"]))         # the word goes on
