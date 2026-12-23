@@ -242,6 +242,11 @@ class GateTests(DeskCase):
         rungs = {p["text"]: p["rung"] for p in asking.points(eng)}
         self.assertEqual([rungs[t] == "said" for t in (short, part, whole)], [False, False, True], rungs)
 
+    def test_a_half_space_is_part_of_a_word(self):
+        self.assertFalse(asking._quoted("می\u200cروم", ["من می\u200cروم"]))                  # one word
+        self.assertFalse(asking._quoted("این کتاب", ["این کتاب\u200cها را خواندم"]))         # the word goes on
+        self.assertTrue(asking._quoted("من می\u200cروم", ["فردا من می\u200cروم، اگر بشود"]))
+
     def test_the_cards_of_a_resumed_round_keep_the_earlier_ones(self):
         eng = self.start()
         first, second = "Does the owner want to keep the shop at all?", "Is the owner allowed to sublet?"

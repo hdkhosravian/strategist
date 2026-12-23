@@ -79,7 +79,8 @@ def _tells(text: str, said: str, question: str) -> bool:
 
 def _quoted(quote: str, texts: list[str]) -> bool:
     """At least two words that stand as whole words in one of the texts: "no" is not found inside "now"."""
-    return len(re.findall(r"\w+", quote)) >= 2 and any(re.search(rf"(?<!\w){re.escape(quote)}(?!\w)", text) for text in texts)
+    letter = "[\\w\u200c]"                                       # the Persian half-space joins one word, it does not end it
+    return len(re.findall(f"{letter}+", quote)) >= 2 and any(re.search(f"(?<!{letter}){re.escape(quote)}(?!{letter})", text) for text in texts)
 
 def numeric_options(value: float, flips_at: float, unit: str) -> list[dict]:
     """The two answers of a number, the assumed side first."""
