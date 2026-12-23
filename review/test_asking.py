@@ -515,6 +515,92 @@ class RegisterTests(DeskCase):
         asking.close(eng)
         self.assertEqual([p["id"] for p in asking.register(eng)], [kept])
 
+    def judged(self, eng, rung):
+        """A world point as the gate leaves it: it has answers, and the number of the case model it stands for."""
+        point = board.handle("point", dict(run_id=eng.run_id, kind="world", text="offer: what the landlord pays", needs=[], source="case_model",
+                                           input="offer", status="assumed", rung=rung, options=TWO))["point_id"]
+        if rung != "same_advice":                           # the gate keeps the draft's flip value on these
+            board.handle("point_update", dict(run_id=eng.run_id, point_id=point, flips_at=210e6, unit="toman"))
+        return point
+
+    def model(self, eng, flips_at):
+        swings = [dict(CASE["result"]["swings"][0], flips_at=flips_at), CASE["result"]["swings"][1]]
+        eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model", body=dict(CASE, result=dict(CASE["result"], swings=swings)))
+
+    def test_a_world_point_that_the_gate_found_harmless_is_listed_when_it_decides_after_all(self):
+        for rung in ("same_advice", "not_owner"):           # the second loses its flip value first and gets it back
+            with self.subTest(rung=rung):
+                eng = self.start()
+                point = self.judged(eng, rung)
+                if rung == "not_owner":
+                    self.model(eng, None)
+                    asking.close(eng)
+                    self.assertEqual([(p["status"], p["rung"]) for p in asking.points(eng)], [("assumed", "same_advice")])
+                self.model(eng, 210e6)
+                self.assertIn("offer: what the landlord pays", asking.close(eng))
+                self.assertEqual([(p["id"], p["status"], p["rung"]) for p in asking.points(eng)], [(point, "expired", "late")])
+                self.assertIn("showed to decide the answer: 1.", asking.ledger(eng))
+                self.assertEqual(len(asking.lessons(eng)), 1)
+                eng.release()
+
+    def test_a_world_point_that_the_gate_assumed_as_undoable_loses_its_flip_value_like_any_other(self):
+        eng = self.start()
+        self.judged(eng, "undoable")
+        self.model(eng, None)
+        asking.close(eng)
+        self.assertEqual([(p["status"], p["rung"]) for p in asking.points(eng)], [("assumed", "same_advice")])
+
+    def attack(self, eng, text="posture stays"):
+        eng.b("analysis", run_id=eng.run_id, kind="red_team", title="Red team", body=dict(attack=dict(weakest_assumption=text)))
+
+    def held(self, eng):
+        return [(p["id"], p["text"], p["flips_at"]) for p in asking.register(eng)]
+
+    def test_the_weakest_assumption_stays_when_it_merged_into_a_point_that_is_not_registered(self):
+        eng = self.start()
+        point = asking.raise_point(eng, "posture stays")
+        board.handle("point_update", dict(run_id=eng.run_id, point_id=point, status="settled", rung="found"))
+        self.assertEqual(asking.raise_point(eng, "posture stays", "world", source="red_team"), point)
+        self.attack(eng)
+        self.assertEqual(self.held(eng), [(0, "posture stays", None)])
+        self.assertEqual([p["id"] for p in asking.points(eng)], [point])                       # the entry is not stored
+        self.assertIn("[0] posture stays", asking.register_text(asking.register(eng)))
+        decision = FakeModel().reply(engine.committee.DECISION, "", 1)
+        self.assertEqual(engine.committee.uncovered(decision, [0]), [0])
+        self.assertEqual(engine.committee.uncovered(dict(decision, reverses=[dict(covers=[0])]), [0]), [])
+        board.handle("point_update", dict(run_id=eng.run_id, point_id=point, status="answered", rung="owner", answer="it holds"))
+        self.assertEqual(self.held(eng), [])                                                  # the owner has answered it
+
+    def test_the_weakest_assumption_stays_when_the_desk_is_full(self):
+        eng = self.start()
+        for i in range(40):
+            asking.raise_point(eng, f"Fact number {i} about the lease")
+        self.assertIsNone(asking.raise_point(eng, "posture stays", "world", source="red_team"))
+        self.attack(eng)
+        self.assertEqual(self.held(eng), [(0, "posture stays", None)])
+
+    def test_covers_is_read_from_whatever_form_the_chair_gives_it(self):
+        decision = FakeModel().reply(engine.committee.DECISION, "", 1)
+        def left(covers):
+            made = dict(decision, reverses=[dict(sign="s", threshold="t", by="2027-01-10", covers=covers)])
+            self.assertEqual(engine.check(engine.committee.DECISION, made), [])
+            return engine.committee.uncovered(made, [12])
+        for covers in (12, "12", "[12]", [12], ["12"], ["[12]"]):
+            with self.subTest(covers=covers):
+                self.assertEqual(left(covers), [])
+        for covers in ("the 12th", "none", 12.5, True, {"id": 12}, [None, "a12"], ""):
+            with self.subTest(covers=covers):
+                self.assertEqual(left(covers), [12])
+
+    def test_a_flip_value_that_the_current_model_lacks_is_not_printed(self):
+        eng = self.start()
+        point = asking.raise_point(eng, "the offer holds", "world", source="red_team", input="offer")
+        board.handle("point_update", dict(run_id=eng.run_id, point_id=point, flips_at=210e6, unit="toman"))
+        self.model(eng, None)
+        self.assertNotIn("changes past", asking.register_text(asking.register(eng)))
+        self.model(eng, 300e6)
+        self.assertIn("changes past 300,000,000 toman", asking.register_text(asking.register(eng)))
+
 
 class RunTests(EngineCase):
     def test_a_whole_run_asks_the_gate_once_and_goes_on(self):

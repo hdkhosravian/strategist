@@ -372,18 +372,19 @@ def close(eng) -> str:
         if not swing:
             continue
         flips_at, state = swing["flips_at"], (point["status"], point["rung"])
-        owners = point["kind"] != "world"         # the world is not the owner's to answer: it never turns into a question
+        # The red team's and the register's own points: nobody judged them or wrote answers, and none turns into a question.
+        unjudged = point["rung"] == "not_owner" and not point["options"]     # the gate gives not_owner only with answers
         found = dict(flips_at=flips_at, unit=unit or None)
         if flips_at is None:
             if point["flips_at"] is None or point["status"] == "answered":
                 continue
             found["options"] = None                           # an earlier model's threshold: this one has none
-            if owners and (point["status"] == "assumed" or state == ("expired", "late")):
+            if not unjudged and (point["status"] == "assumed" or state == ("expired", "late")):
                 found.update(status="assumed", rung="same_advice")
-        elif point["status"] != "answered":                   # the answers name the final threshold
+        elif point["status"] != "answered" and not unjudged:  # the answers name the final threshold
             found["options"] = numeric_options(float(inputs[point["input"]]["value"]), flips_at, unit)
             # Judged harmless, or never judged by the gate (late and without answers), and it decides after all.
-            if owners and (state == ("assumed", "same_advice") or state == ("assumed", "late") and not point["options"]):
+            if state == ("assumed", "same_advice") or state == ("assumed", "late") and not point["options"]:
                 found.update(status="expired", rung="late")
         change(point, **found)
 
@@ -413,16 +414,21 @@ def register(eng) -> list[dict]:
     attack = (eng.bodies("red_team").get("Red team") or {}).get("attack") or {}
     weakest = str(attack.get("weakest_assumption") or "")[:300]
     from .engine import _similar                      # engine imports this module
-    found = []
-    for point in points(eng):
-        if point["input"] in flips:
-            value = dict(flips_at=flips[point["input"]], unit=unit or None)
-            point.update(value)
+    every, found = points(eng), []
+    for point in every:
+        current = point["input"] in flips
+        value = dict(flips_at=flips.get(point["input"]), unit=(unit or None) if current else None)
+        point.update(value)                           # an earlier model's flip value is never printed
+        if current:
             eng.b("point_update", run_id=eng.run_id, point_id=point["id"], **value)
         # An earlier point in the same words keeps its own source.
         red = point["source"] == "red_team" or _similar(weakest, point["text"])
-        if point["status"] in ("assumed", "expired") and (red or point["input"] in flips):
+        if point["status"] in ("assumed", "expired") and (red or current):
             found.append(point)
+    # Its words may have merged into a point that is not listed here, or found the desk full: it needs a sign all the same.
+    answered = [p for p in every if p["status"] == "answered"]
+    if weakest.strip() and not any(_similar(weakest, p["text"]) for p in found + answered):
+        found.append(dict(id=0, text=weakest, flips_at=None, unit=None))          # not stored
     return found
 
 def register_lines(points: list[dict]) -> str:

@@ -1417,7 +1417,8 @@ Task 8: tested options without a meeting do not turn on the writer's parts about
 Task 8: when the call that rules the conditions fails, every option counts as open and is still ranked; a later resume does not repeat it.
 Task 8: each ruling's evidence (one line, at most 300 characters) is saved with the ranking and shown on the option's line.
 Task 8: a revision adds one line after the reused table: the ranking was made before the owner's new answer, and a changed condition has to be named.
-Task 9: asking.close runs before the register and the chair (in _run and in revise), so that every point has its last state; close never changes the status of a world point, which therefore never turns into a closing-list question.
+Task 9: asking.close runs before the register and the chair (in _run and in revise), so that every point has its last state; close never changes the status of a point the red team or the register raised (rung not_owner without answers), which therefore never turns into a closing-list question.
 Task 9: register() adds nothing on a run opened before the desk, and counts a flip value only when the current case model has it (a fresh model in a revision may drop an input).
 Task 9: two points with different case-model inputs are never merged as "the same words", and a point that the gate merges away hands its input to the point that stays.
 Task 9: the writer gets the unsigned assumptions as text under DECISION, not only as numbers; a second draft is kept only if it has a verdict, keeps signs and leaves no more uncovered than the first; an "unsigned" sent by the chair is dropped.
+Task 9: a red-team assumption that no listed or answered point holds joins the register unstored as number 0; covers is read as "any" and only whole numbers in it count.

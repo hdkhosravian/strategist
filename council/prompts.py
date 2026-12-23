@@ -563,7 +563,7 @@ This house puts these questions to every decision: {asks} The decision has to ho
 - edge: the evidence that makes the difference credible, and why the others have not used it.
 - has_edge: false when the common view explains the evidence as well. The decision then follows the common view.
 - dissent: the strongest view that lost: seat, argument with its evidence, and why_not.
-- reverses: 2 to 5 observable signs that turn the decision round, each with sign, threshold and by (a date). Under covers give the numbers of the listed assumptions that this sign would show failing.
+- reverses: 2 to 5 observable signs that turn the decision round, each with sign, threshold and by (a date). Under covers give, as a list of numbers, the listed assumptions that this sign would show failing.
 - unknown: what nobody in the room could show, and how much it matters.{again}"""
 
 GATE = """\

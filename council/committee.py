@@ -38,7 +38,7 @@ OBJECTION = {"to": "str", "objection": "str", "evidence": "str", "would_settle":
 FINAL = {"position": "str", "stance": "int", "probability?": "float", "answer": "str", "moved_by": "str", "stop?": "str"}
 DECISION = {"decision": "str", "size": "str", "common_view": "str", "our_view": "str", "edge": "str", "has_edge": "bool",
             "dissent": {"seat": "str", "argument": "str", "why_not": "str"},
-            "reverses": [{"sign": "str", "threshold": "str", "by": "str", "covers?": ["int"]}], "unknown": "str"}
+            "reverses": [{"sign": "str", "threshold": "str", "by": "str", "covers?": "any"}], "unknown": "str"}
 
 
 def house(field):
@@ -211,7 +211,15 @@ def summary(room):
 
 def uncovered(decision, ids):
     """The registered assumptions that no sign would show failing."""
-    covered = {i for sign in decision["reverses"] for i in sign.get("covers") or []}
+    covered = set()
+    for sign in decision["reverses"]:
+        given = sign.get("covers")
+        for item in given if isinstance(given, list) else [given]:
+            # 12, "12" and "[12]" count; a weak chair's other forms are ignored, never a reason to lose the decision.
+            if type(item) is int:
+                covered.add(item)
+            elif isinstance(item, str) and re.fullmatch(r"\s*\[?[\d\s,]*\]?\s*", item):
+                covered.update(map(int, re.findall(r"\d{1,9}", item)))
     return [i for i in ids if i not in covered]
 
 
