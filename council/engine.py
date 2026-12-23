@@ -367,6 +367,9 @@ INTEGRATE = {"causal_chain": "str", "agreement": "str", "staging_check": "str",
              "non_obvious": [{"finding": "str", "evidence": "str", "common_view": "str", "so_what": "str"}]}
 REDTEAM = {"pre_mortem": ["str"], "weakest_assumption": "str", "searches": ["str"], "bold_case": "str"}
 REDVERDICT = {"verdict": "str", "survives": "bool"}
+CHALLENGER = {"answer": "str", "stance": "int", "probability?": "float", "because": "str", "differs_if": "str"}
+# The attack writes web queries, so of the blind answer it is told this one fixed sentence.
+RIVAL_NOTE = "An independent reading of the same evidence came out on the other side: look for what would make that side right."
 FORECAST = {"reference_class": "str", "base_rate": "float", "adjustments": [{"reason": "str", "points": "float"}],
             "paths": ["float"], "probability": "float", "market?": {"implied": "float", "by": "str", "own_by_then": "float"},
             "market_gap": "str", "strongest_against": "str"}
@@ -1693,13 +1696,26 @@ class Engine:
         self.b("analysis", run_id=self.run_id, kind="options", title="Ranking", body=ranking)
         return _tested(options, ranking)
 
-    def red_team(self, leading):
+    def challenger(self, case: str = "") -> dict | None:
+        """One answer written without the team: no paper, no objection, no decision. It reads the owner's intent, so its
+        words reach only steps that write no web query. A stored one is read back."""
+        saved = self.bodies("challenger").get("Blind answer")
+        if saved:
+            return saved
+        reply = self.model.ask("strong", prompts.CHALLENGER, CHALLENGER,
+                               committee._context(self) + self.intent_text() + case + f"EVIDENCE:\n{self.board_text(120000, blind=True)}")
+        if not reply["answer"].strip():
+            return None
+        self.b("analysis", run_id=self.run_id, kind="challenger", title="Blind answer", body=reply)
+        return reply
+
+    def red_team(self, leading, rival: bool = False):
         # The attack writes web queries. When the owner gave files, it sees the conclusion as the public evidence shows it.
         shown = self.digest(20000, public=True) if self.owner_material() or self._told() else leading
         try:
             attack = self.model.ask("mid", (
                 prompts.RED_TEAM),
-                REDTEAM, f"Leading conclusion: {shown}\n{self.measured_text()}\nBOARD:\n{self.digest(30000, public=True)}")
+                REDTEAM, f"Leading conclusion: {shown}\n{RIVAL_NOTE + chr(10) if rival else ''}{self.measured_text()}\nBOARD:\n{self.digest(30000, public=True)}")
         except EngineError as exc:
             self.note_error("red team", exc)
             return None
@@ -1804,10 +1820,12 @@ class Engine:
         return result
 
     # 7. answer
-    def board_text(self, limit=380000, only=None, sections=None, public=False):
+    def board_text(self, limit=380000, only=None, sections=None, public=False, blind=False):
         """The board for one step: every answer in full, then as many evidence rows per need as fit. `only` and `sections`
         cut it down to one seat's needs and measured data, without the cross-need analyses. `public` leaves out the
-        owner's own files and those analyses, for a step whose output can end up in a web query."""
+        owner's own files and those analyses, for a step whose output can end up in a web query. `blind` leaves out what
+        carries the team's views, also what a resumed run already stored: the red team, and the wording and answers of
+        the needs that came out of the meeting (their evidence stays)."""
         db = board.connect(self.path)
         try:
             needs = db.execute("SELECT * FROM needs WHERE run=? AND kind!='lens' AND status!='dropped' ORDER BY decisive DESC, created",
@@ -1825,13 +1843,14 @@ class Engine:
             db.close()
         blocks = []
         for need in needs:
-            text = f"\n## {need['title']} [{need['status']}, confidence {need['confidence'] or '-'}]\n{need['answer'] or ''}"
-            for owner, v in verdicts.get(need["id"], {}).items():
+            theirs = blind and need["title"].startswith(("Disputes inside the team", "Red team: "))
+            text = "\n## Further evidence" if theirs else f"\n## {need['title']} [{need['status']}, confidence {need['confidence'] or '-'}]\n{need['answer'] or ''}"
+            for owner, v in {} if theirs else verdicts.get(need["id"], {}).items():
                 if v["answer"] != need["answer"]:
                     text += f"\nSecond view ({v['confidence']}): {v['answer'][:1500]}"
             blocks.append((text, [f"- [{e['rung']}{e['reliability']}, {e['observed'] or 'undated'}, {e['origin'][:60]}] {e['claim'][:2000 if str(e['url']).startswith('owner://answer-') else 260]} {e['url'] or ''}"
                                   for e in _best_first(evidence.get(need["id"], []))]))
-        tail = "" if only is not None or public else "".join(f"\n### {a['kind']}: {a['title']}\n{a['body'][:4000]}" for a in analyses)
+        tail = "" if only is not None or public else "".join(f"\n### {a['kind']}: {a['title']}\n{a['body'][:4000]}" for a in analyses if not (blind and a["kind"] == "red_team"))
         fixed = sum(len(text) for text, _ in blocks) + len(tail)
         share = max(0, limit - fixed) // max(1, len(blocks))
         out = []
@@ -2174,14 +2193,18 @@ class Engine:
         case = self._safe(self.case_model) or ""
         tested = self._safe(self.rule_options, case) or ""
         room = self._meet()
-        red = self.red_team(committee.summary(room)[:6000] if room else self.answer_draft()[:3000])
+        blind = self._safe(self.challenger, case)             # the case alone: the ranking of the options is the team's reading
+        rival = committee.rival(room, blind) if room and blind else ""
+        if room:
+            room["vote"]["rival"] = bool(rival)
+        red = self.red_team(committee.summary(room)[:6000] if room else self.answer_draft()[:3000], rival=bool(rival))
         forecast = self.forecast(red)                # its estimators do not see the seats' figures: two independent numbers
         integration = self.integrate(scorecard, hypotheses, forecast)
         self.tidy()                                  # the red team may have added a need and a lens
         points = self._safe(asking.close, self) or ""                  # first: it gives the register's points their last state
         register = self._safe(asking.register, self) or []
-        decision = self._safe(committee.decide, self, room, forecast, integration, red, case + tested, register) if room else None
-        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision, register) + tested, case, points)
+        decision = self._safe(committee.decide, self, room, forecast, integration, red, case + tested, register, rival) if room else None
+        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision, register) + tested + rival, case, points)
         self.b("snapshot", run_id=self.run_id, answer=answer[:40000])
         self._save_text(f"{self.run_id}.answer.md", answer)
         # What the answer leaves out on purpose is kept: how it was reached, and where the research was weak.
@@ -2253,13 +2276,17 @@ class Engine:
             tested += ("The ranking was made before the owner's new answer. Where that answer changes a condition, the text has to "
                        "say so.\n")
         room = self._meet()
+        blind = self.bodies("challenger").get("Blind answer")     # read back only: a revision asks no new one
+        rival = committee.rival(room, blind) if room and blind else ""
+        if room:
+            room["vote"]["rival"] = bool(rival)
         forecast = self.bodies("forecast_inputs").get("Independent estimates of the key event")
         integration = self.bodies("integrator").get("Integration and deception check")
         red = self.bodies("red_team").get("Red team")
         points = self._safe(asking.close, self) or ""
         register = self._safe(asking.register, self) or []
-        decision = self._safe(committee.decide, self, room, forecast, integration, red, case + tested, register) if room else None
-        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision, register) + tested, case, points)
+        decision = self._safe(committee.decide, self, room, forecast, integration, red, case + tested, register, rival) if room else None
+        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision, register) + tested + rival, case, points)
         if self.writer_failed:                       # the research notes must not replace an answer that was written
             raise EngineStopped("model", "The final writing step failed; the earlier answer is kept.")
         self.b("snapshot", run_id=self.run_id, answer=answer[:40000])

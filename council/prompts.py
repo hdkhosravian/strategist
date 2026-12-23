@@ -562,9 +562,18 @@ This house puts these questions to every decision: {asks} The decision has to ho
 - our_view: what this team concludes instead, with its figure.
 - edge: the evidence that makes the difference credible, and why the others have not used it.
 - has_edge: false when the common view explains the evidence as well. The decision then follows the common view.
-- dissent: the strongest view that lost: seat, argument with its evidence, and why_not.
+- dissent: the strongest view that lost: seat, argument with its evidence, and why_not. Where the material holds a BLIND ANSWER, either adopt it or say under why_not what it missed.
 - reverses: 2 to 5 observable signs that turn the decision round, each with sign, threshold and by (a date). Under covers give, as a list of numbers, the listed assumptions that this sign would show failing.
 - unknown: what nobody in the room could show, and how much it matters.{again}"""
+
+CHALLENGER = """\
+Answer the question yourself, from the evidence given. A team is answering the same question; you are not shown their view on purpose, so that yours is formed without it. The person who asked will act on the answer: judge what the evidence supports, with what they want in mind where it is given.
+
+- answer: what you conclude for this case, with the figures that carry it.
+- stance: -2 to 2, how far the evidence speaks against or for the event or the step in question.
+- probability: 0 to 1 for the key event, only when the evidence bears on it.
+- because: the evidence that decides it for you.
+- differs_if: what would have to be true for you to come out the other way."""
 
 GATE = """\
 You sort the open points of a case for a person who wants to be asked only what is vital. Each line under POINTS is an id and a point that could go to that person. The council's code decides what happens to each one; you only describe it.

@@ -100,12 +100,24 @@ def tally(papers, finals):
                 split=split, stops=stops, changed_after_objections=changed)
 
 
+def rival(room, blind):
+    """The blind answer's text when it comes out on another side than the team; "" when it agrees."""
+    side = lambda x: (x > 0) - (x < 0)                      # only the sign counts, so a stance past -2..2 needs no clamp
+    odds, median = blind.get("probability"), room["vote"]["median"]
+    apart = odds is not None and 0 <= odds <= 1 and median is not None and abs(odds - median) >= SPLIT
+    if not apart and side(blind["stance"]) == side(statistics.median(room["vote"]["stances"].values())):
+        return ""
+    return (f"BLIND ANSWER, written from the whole evidence without the team's papers: {blind['answer']} "
+            f"Because: {blind['because']} It would change if: {blind['differs_if']}\n")
+
+
 def limit(decision, vote):
     """The size the chair asked for, cut by rules that a chair cannot argue away."""
     size = decision["size"].strip().casefold()
     size = size if size in SIZES else "small"
     reasons = [reason for holds, reason in ((not decision["has_edge"], "no edge over the common view"), (vote["split"], "the team is split"),
-                                           (bool(vote["stops"]), "a seat asked to stop: " + "; ".join(vote["stops"].values()))) if holds]
+                                           (bool(vote["stops"]), "a seat asked to stop: " + "; ".join(vote["stops"].values())),
+                                           (vote.get("rival"), "an independent reading of the evidence came out on the other side")) if holds]
     if reasons and SIZES.index(size) > 1:
         return dict(decision, size="small", asked_size=size, size_limited_by=reasons)
     return dict(decision, size=size, size_limited_by=reasons)
@@ -218,12 +230,14 @@ def uncovered(decision, ids):
             # 12, "12" and "[12]" count; a weak chair's other forms are ignored, never a reason to lose the decision.
             if type(item) is int:
                 covered.add(item)
-            elif isinstance(item, str) and re.fullmatch(r"\s*\[?[\d\s,]*\]?\s*", item):
-                covered.update(map(int, re.findall(r"\d{1,9}", item)))
+            elif isinstance(item, str):
+                short = item.strip()[:200]                  # cut first: a pattern over a long model string can backtrack
+                if re.fullmatch(r"\[?[\d\s,]*\]?", short):
+                    covered.update(map(int, re.findall(r"\d{1,9}", short)))
     return [i for i in ids if i not in covered]
 
 
-def decide(eng, room, forecast, integration, red, case="", register=()):
+def decide(eng, room, forecast, integration, red, case="", register=(), rival=""):
     """Step 6: the chair. Where a registered assumption gets no sign, the chair is asked once more."""
     from . import asking                                     # asking reaches this module through persian
     from .engine import EngineError                          # engine imports this module
@@ -231,7 +245,7 @@ def decide(eng, room, forecast, integration, red, case="", register=()):
     context = (_context(eng) + eng.intent_text() + case + (asking.register_text(register) if register else "")
                + f"VOTE, counted: {json.dumps(room['vote'], ensure_ascii=False)}\nFORECAST: {json.dumps(forecast, ensure_ascii=False)}\n"
                f"PAPERS: {json.dumps(room['papers'], ensure_ascii=False)}\nOBJECTIONS: {json.dumps(room['objections'], ensure_ascii=False)}\n"
-               f"ANSWERS: {json.dumps(room['finals'], ensure_ascii=False)}\nRED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\n"
+               f"ANSWERS: {json.dumps(room['finals'], ensure_ascii=False)}\n{rival}RED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\n"
                f"INTEGRATION: {json.dumps(integration, ensure_ascii=False)[:12000]}")
 
     def ask(again=""):

@@ -111,6 +111,8 @@ class FakeModel:
                         seats=[dict(seat="Capability", owns="o", method="count tankers", reads="trackers", number="aircraft", misses="intent")],
                         checks=[dict(seat="Capability", lens="Actors", title="Tankers at one named base", question="How many tankers?", method="count", measure="aircraft",
                                      inputs="tracker", decides="more than 20", decisive=True, value=0.9, uncertainty=0.8)])
+        if schema is engine.CHALLENGER:
+            return dict(answer="a", stance=1, probability=0.3, because="b", differs_if="d")
         if schema is engine.committee.ASSIGN:
             return dict(shares=[dict(seat="Decision makers", items=["N1", "N2", "N999"])])
         if schema is engine.committee.PAPER:

@@ -1157,7 +1157,7 @@ def decide(eng, room, forecast, integration, red, case="", register=(), rival=""
   - `limit()` adds the reason `"an independent reading of the evidence came out on the other side"` when `vote.get("rival")`.
   - `prompts.DECISION`, in the line for `dissent`: `Where the material holds a BLIND ANSWER, either adopt it or say under why_not what it missed.`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 class BlindAnswerTests(DeskCase):
@@ -1188,21 +1188,21 @@ class BlindAnswerTests(DeskCase):
 
 In `FakeModel.reply` add: `CHALLENGER` returns `dict(answer="a", stance=1, probability=0.3, because="b", differs_if="d")`.
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.BlindAnswerTests -v`
 Expected: `AttributeError: 'Engine' object has no attribute 'challenger'`.
 
-- [ ] **Step 3: Write `challenger`, `rival`, the two small additions and `prompts.CHALLENGER`**
+- [x] **Step 3: Write `challenger`, `rival`, the two small additions and `prompts.CHALLENGER`**
 
 `prompts.CHALLENGER` tells the model that it answers the question alone from the evidence, that a team is answering the same question and that it is not shown their view on purpose; it explains `answer`, `stance` (-2 to 2, as the seats use it), `probability`, `because` and `differs_if`.
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking test_prompts test_engine test_desks -v`
 Expected: `OK`.
 
-- [ ] **Step 5: Run the gate and commit**
+- [x] **Step 5: Run the gate and commit**
 
 ```bash
 git add council/engine.py council/committee.py council/prompts.py review/test_asking.py review/test_engine.py
@@ -1422,3 +1422,4 @@ Task 9: register() adds nothing on a run opened before the desk, and counts a fl
 Task 9: two points with different case-model inputs are never merged as "the same words", and a point that the gate merges away hands its input to the point that stays.
 Task 9: the writer gets the unsigned assumptions as text under DECISION, not only as numbers; a second draft is kept only if it has a verdict, keeps signs and leaves no more uncovered than the first; an "unsigned" sent by the chair is dropped.
 Task 9: a red-team assumption that no listed or answered point holds joins the register unstored as number 0; covers is read as "any" and only whole numbers in it count.
+Task 10: the blind answer's board is board_text(blind=True): no red-team analysis, and the Disputes and red-team needs show only their evidence, so that a resumed run's stored views stay out. A stance past -2..2 is read by its sign, a probability past 0..1 is ignored, an empty answer is not stored.

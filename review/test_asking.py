@@ -588,7 +588,7 @@ class RegisterTests(DeskCase):
         for covers in (12, "12", "[12]", [12], ["12"], ["[12]"]):
             with self.subTest(covers=covers):
                 self.assertEqual(left(covers), [])
-        for covers in ("the 12th", "none", 12.5, True, {"id": 12}, [None, "a12"], ""):
+        for covers in ("the 12th", "none", 12.5, True, {"id": 12}, [None, "a12"], "", " " * 50000 + "x"):
             with self.subTest(covers=covers):
                 self.assertEqual(left(covers), [12])
 
@@ -891,6 +891,146 @@ class AnswerTests(DeskCase):
         probe.assert_not_called()
 
 
+class BlindAnswerTests(DeskCase):
+    BLIND = dict(answer="Leave before March.", stance=-2, probability=0.7, because="comparable shops cost less.", differs_if="the landlord drops the rent.")
+    REASON = "an independent reading of the evidence came out on the other side"
+
+    def test_a_blind_answer_that_differs_reaches_the_chair_and_limits_the_size(self):
+        eng = self.start(field="geopolitics")
+        room = engine.committee.meet(eng, engine.committee.staff([], "geopolitics"))
+        with mock.patch.object(eng.model, "ask", return_value=self.BLIND) as ask:
+            blind = eng.challenger("CASE MODEL, computed\n")
+            self.assertEqual(eng.challenger(), blind)
+        self.assertEqual(ask.call_count, 1)
+        self.assertNotIn("PAPERS", ask.call_args.args[3])
+        rival = engine.committee.rival(room, blind)
+        self.assertTrue(rival.startswith("BLIND ANSWER, written from the whole evidence without the team's papers: Leave before March."))
+        self.assertEqual(engine.committee.rival(room, dict(self.BLIND, stance=1, probability=0.3)), "")
+        vote = dict(room["vote"], split=False, stops={}, rival=True)
+        self.assertEqual(engine.committee.limit(dict(size="large", has_edge=True), vote)["size_limited_by"], [self.REASON])
+        with mock.patch.object(eng.model, "ask", wraps=eng.model.ask) as ask:
+            engine.committee.decide(eng, room, None, None, None, rival=rival)
+        self.assertIn("BLIND ANSWER", ask.call_args.args[3])
+        with mock.patch.object(eng, "probe", return_value=(None, [])), mock.patch.object(eng.model, "ask", wraps=eng.model.ask) as ask:
+            eng.red_team("The shop should stay.", rival=True)
+        self.assertIn(engine.RIVAL_NOTE, ask.call_args_list[0].args[3])
+        self.assertNotIn("Leave before March", ask.call_args_list[0].args[3])
+
+    def test_the_side_is_read_from_whatever_a_weak_model_gives(self):
+        room = dict(vote=dict(stances={"a": 1, "b": 1, "c": -1}, median=0.3))
+        differs = lambda **given: bool(engine.committee.rival(room, dict(self.BLIND, **given)))
+        self.assertEqual([differs(stance=9, probability=None), differs(stance=9, probability=7.0), differs(stance=-9, probability=None),
+                          differs(stance=0, probability=0.3), differs(stance=1, probability=0.9)], [False, False, True, True, True])
+        short = {k: v for k, v in self.BLIND.items() if k != "probability"}
+        self.assertTrue(engine.committee.rival(room, short))
+        self.assertTrue(engine.committee.rival(dict(vote=dict(room["vote"], median=None)), dict(self.BLIND, stance=-1)))
+        eng = self.start()
+        with mock.patch.object(eng.model, "ask", return_value=dict(self.BLIND, answer="  ")):
+            self.assertIsNone(eng.challenger())
+        self.assertEqual(eng.bodies("challenger"), {})
+
+    def marked(self):
+        """A model whose blind answer differs from the team; "quokka" marks what only the team has said."""
+        blind = dict(self.BLIND, answer="Leave before March, zanzibar.")
+
+        class Marked(FakeModel):
+            def reply(self, schema, task, n):
+                if schema is engine.CHALLENGER:
+                    return blind
+                reply = super().reply(schema, task, n)
+                for of, key in ((engine.committee.PAPER, "position"), (engine.committee.OBJECTION, "would_settle"),
+                                (engine.committee.DECISION, "decision"), (engine.REDTEAM, "weakest_assumption"), (engine.REDVERDICT, "verdict")):
+                    if schema is of:
+                        reply = dict(reply, **{key: "quokka " + reply[key]})
+                return reply
+        return Marked()
+
+    def run_it(self, model, **more):
+        eng = engine.Engine(model, path=str(self.db), state_dir=self.tmp.name)
+        with mock.patch.object(model, "ask", wraps=model.ask) as ask:
+            answer = eng.run("Stay or leave?", tier="standard", minutes=60, **more)
+        return eng, answer, ask.call_args_list
+
+    def told(self, calls, schema):
+        return [str(c.args[3]) for c in calls if c.args[2] is schema]
+
+    def check_the_rival_arrived(self, eng, calls):
+        chair, writer = self.told(calls, engine.committee.DECISION), self.told(calls, engine.ANSWER)
+        line = ("BLIND ANSWER, written from the whole evidence without the team's papers: Leave before March, zanzibar. "
+                "Because: comparable shops cost less. It would change if: the landlord drops the rent.\n")
+        self.assertIn(line, chair[0])
+        self.assertIn(line, writer[0])
+        decision = eng.bodies("decision")["Decision of the meeting"]
+        self.assertIn(self.REASON, decision["size_limited_by"])
+        self.assertIs(decision["vote"]["rival"], True)
+
+    def test_a_whole_run_puts_the_difference_to_the_chair_and_a_revision_reads_it_back(self):
+        eng, _, calls = self.run_it(self.marked())
+        self.check_the_rival_arrived(eng, calls)
+        attack = self.told(calls, engine.REDTEAM)[0]
+        self.assertIn(engine.RIVAL_NOTE, attack)
+        self.assertEqual(len(self.told(calls, engine.CHALLENGER)), 1)
+        # the blind answer was made with the owner's intent: its words stay with the steps that write no web query
+        may = (engine.committee.DECISION, engine.ANSWER, engine.EDITS, engine.REVIEW)
+        self.assertEqual([c.args[1][:80] for c in calls if c.args[2] not in may and "zanzibar" in str((c.args[1], *c.args[3:]))], [])
+        self.assertNotIn("zanzibar", str(web_mcp.search_web.call_args_list) + eng.board_text(public=True) + eng.digest(public=True)
+                         + eng.board_text(120000))
+
+        model = self.marked()
+        again = engine.Engine(model, path=str(self.db), state_dir=self.tmp.name)
+        with mock.patch.object(model, "ask", wraps=model.ask) as ask:
+            self.assertTrue(again.revise(eng.run_id))
+        self.assertEqual(self.told(ask.call_args_list, engine.CHALLENGER), [])
+        self.check_the_rival_arrived(again, ask.call_args_list)
+
+        # asked anew on a board that holds everything the team said, the blind answer still sees none of it
+        db = board.connect(str(self.db))
+        marked = db.execute("UPDATE needs SET answer='quokka answer' WHERE run=? AND (title LIKE 'Disputes inside%' OR title LIKE 'Red team:%')",
+                            (eng.run_id,)).rowcount
+        db.execute("DELETE FROM analyses WHERE run=? AND kind='challenger'", (eng.run_id,))
+        db.commit()
+        db.close()
+        self.assertGreaterEqual(marked, 2)
+        for kind in ("position", "objection", "decision", "red_team"):
+            self.assertIn("quokka", str(again.bodies(kind)), kind)
+        with mock.patch.object(again.model, "ask", return_value=self.BLIND) as ask:
+            again.challenger()
+        self.assertNotIn("quokka", ask.call_args.args[3])
+        self.assertIn("Further evidence", ask.call_args.args[3])
+
+    def test_a_resumed_run_reads_the_blind_answer_back(self):
+        eng, answer, _ = self.run_it(self.stopping(engine.committee.DECISION, engine.EngineStopped("refused", "no more")))
+        self.assertIsNone(answer)
+        again, answer, calls = self.run_it(self.marked(), run_id=eng.run_id)
+        self.assertTrue(answer)
+        self.assertEqual(self.told(calls, engine.CHALLENGER), [])
+        self.check_the_rival_arrived(again, calls)
+
+    def stopping(self, schema, error):
+        model = self.marked()
+        real = model.reply
+
+        def reply(of, task, n):
+            if of is schema:
+                raise error
+            return real(of, task, n)
+        model.reply = reply
+        return model
+
+    def test_a_failed_call_leaves_a_run_without_a_rival(self):
+        eng, answer, calls = self.run_it(self.stopping(engine.CHALLENGER, engine.EngineError("bad reply")))
+        self.assertTrue(answer)
+        self.assertNotIn("BLIND ANSWER", " ".join(self.told(calls, engine.committee.DECISION) + self.told(calls, engine.ANSWER)))
+        self.assertNotIn(engine.RIVAL_NOTE, self.told(calls, engine.REDTEAM)[0])
+        self.assertNotIn(self.REASON, eng.bodies("decision")["Decision of the meeting"]["size_limited_by"])
+        model = self.marked()
+        again = engine.Engine(model, path=str(self.db), state_dir=self.tmp.name)
+        with mock.patch.object(model, "ask", wraps=model.ask) as ask:
+            self.assertTrue(again.revise(eng.run_id))
+        self.assertEqual(self.told(ask.call_args_list, engine.CHALLENGER), [])
+        self.assertNotIn("BLIND ANSWER", " ".join(self.told(ask.call_args_list, engine.committee.DECISION)))
+
+
 class RevisionTests(EngineCase):
     def test_a_late_answer_rewrites_the_answer_without_new_research(self):
         model = FakeModel()
@@ -1050,7 +1190,7 @@ class IntentTests(DeskCase):
         with mock.patch.object(eng.model, "ask", wraps=eng.model.ask) as ask:
             eng.run("Stay or leave?", tier="standard", minutes=60)
         seen = {id(c.args[2]) for c in ask.call_args_list if "zanzibar" in " ".join(map(str, (c.args[1], *c.args[3:])))}
-        writes_no_query = (asking.GATE, engine.CASE, engine.committee.DECISION, engine.ANSWER, engine.REVIEW)
+        writes_no_query = (asking.GATE, engine.CASE, engine.CHALLENGER, engine.committee.DECISION, engine.ANSWER, engine.REVIEW)
         self.assertEqual([c.args[1][:80] for c in ask.call_args_list if id(c.args[2]) in seen and c.args[2] not in writes_no_query], [])
         self.assertIn(id(engine.committee.DECISION), seen)                    # the marker did travel, where it may
         register = [c.args[2] for c in ask.call_args_list if "ASSUMPTIONS THE DECISION RESTS ON" in " ".join(map(str, c.args[3:]))]
