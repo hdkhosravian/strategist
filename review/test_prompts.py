@@ -5,7 +5,7 @@ import string
 import unittest
 from pathlib import Path
 
-from council import committee, engine, prompts
+from council import asking, committee, engine, prompts
 
 ROOT = Path(__file__).resolve().parent.parent
 TEXTS = {name: text for name, text in vars(prompts).items() if name.isupper() and isinstance(text, str)}
@@ -26,7 +26,7 @@ def keys(schema):
 
 def calls():
     """(place, text name, names given to format, schema) for every model call in the engine and the meeting."""
-    for path, module in (("council/engine.py", engine), ("council/committee.py", committee)):
+    for path, module in (("council/engine.py", engine), ("council/committee.py", committee), ("council/asking.py", asking)):
         for node in ast.walk(ast.parse((ROOT / path).read_text(encoding="utf-8"))):
             if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("ask", "_safe")):
                 continue
@@ -40,7 +40,7 @@ def calls():
             used = [n.attr for n in ast.walk(args[1]) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "prompts"]
             fill = next((n for n in ast.walk(args[1]) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "format"), None)
             schema = ast.unparse(args[2]).split(".")[-1]
-            yield f"{path}:{node.lineno}", used, {k.arg for k in fill.keywords} if fill else set(), getattr(module, schema, None) or getattr(committee, schema)
+            yield f"{path}:{node.lineno}", used, {k.arg for k in fill.keywords} if fill else set(), getattr(module, schema, None) or getattr(committee, schema, None) or getattr(asking, schema)
 
 
 class PromptTests(unittest.TestCase):

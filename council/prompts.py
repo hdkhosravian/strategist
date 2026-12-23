@@ -528,3 +528,20 @@ This house puts these questions to every decision: {asks} The decision has to ho
 - dissent: the strongest view that lost: seat, argument with its evidence, and why_not.
 - reverses: 2 to 5 observable signs that turn the decision round, each with sign, threshold and by (a date).
 - unknown: what nobody in the room could show, and how much it matters."""
+
+GATE = """\
+You sort the open points of a case for a person who wants to be asked only what is vital. Each line under POINTS is an id and a point that could go to that person. The council's code decides what happens to each one; you only describe it.
+
+Return points, one entry for every line under POINTS:
+
+- id: the number of the point.
+- kind: goal (what the person wants), limit (what they cannot or will not do), risk (how much loss they accept), fact (something true of their own case), authority (what they may decide or sign), world (something about the world outside the person, which nobody asks them) or supply (a document they could hand over).
+- said: when the person's own words under WHAT THE OWNER SAID already answer the point, those words copied exactly. Otherwise leave it out.
+- found: when one of the needs under ANSWERED NEEDS answers the point, the title of that need. Otherwise leave it out.
+- researchable: true when a public source could answer it without any detail of the person.
+- undoable: true when a wrong guess is cheap to undo and shows in time.
+- sign: when undoable is true, what would show the guess failing, and by when.
+- input: the name of the input of the case model that the point corresponds to, when there is one.
+- same_as: the id of another point that asks the same thing, when there is one.
+- options: two to four answers to the point. Each has a label, the answer in a few words, and leads_to, the advice the council would give under it. The first answer is the council's own assumption. When every answer would lead to the same advice, give them the same leads_to.
+"""

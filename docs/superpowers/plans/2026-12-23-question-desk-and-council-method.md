@@ -312,7 +312,7 @@ def gate(eng) -> dict                                      # dict(asked=[id], as
 
 In `_run()`, after `self.examine()` and only in round 1 with `self.budget_left() >= 0.15`: `self._safe(self.case_model, True)` and then `self._safe(asking.gate, self)`.
 
-- [ ] **Step 1: Write the failing tests** (append to `review/test_asking.py`, before the `__main__` lines)
+- [x] **Step 1: Write the failing tests** (append to `review/test_asking.py`, before the `__main__` lines)
 
 ```python
 CASE = dict(
@@ -459,25 +459,25 @@ In `review/test_engine.py`, move lines 1029 to 1037 of `test_the_case_is_compute
         self.assertEqual(ask.call_count, 1)
 ```
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.GateTests test_engine.CaseDepthTests -v`
 Expected: `AttributeError: module 'council.asking' has no attribute 'check_card'`, and `TypeError: case_model() got an unexpected keyword argument 'draft'`.
 
-- [ ] **Step 3: Write the gate, the instruction and the draft**
+- [x] **Step 3: Write the gate, the instruction and the draft**
 
 Write `prompts.GATE` in the file's voice. It tells the model that it sorts open points for a person who wants to be asked only what is vital, and explains each field of `GATE` by name: `points`, `id`, `kind` (the seven kinds, in words), `said` (the person's own words, copied exactly, when they already answer the point), `found` (the title of the need that answers it), `researchable` (a public source could answer it without any detail of the person), `undoable` (a wrong guess is cheap to undo and shows in time), `sign` (what would show the guess failing), `input` (the name of the case model's input it corresponds to), `same_as` (the id of another point that asks the same), `options`, `label`, `leads_to` (two to four answers, the first being the council's own assumption, each with the advice it leads to).
 
-- [ ] **Step 4: Let the fake model and the prompt checks know the new call**
+- [x] **Step 4: Let the fake model and the prompt checks know the new call**
 
 In `FakeModel.reply` (`review/test_engine.py`) add `if schema is engine.asking.GATE: return dict(points=[])`. In `review/test_prompts.py` import `asking`, add `("council/asking.py", asking)` to the loop of `calls()`, and resolve the schema with `getattr(module, schema, None) or getattr(committee, schema, None) or getattr(asking, schema)`.
 
-- [ ] **Step 5: Run the tests and see them pass**
+- [x] **Step 5: Run the tests and see them pass**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking test_prompts test_engine.CaseDepthTests test_engine.EngineRunTests -v`
 Expected: `OK`.
 
-- [ ] **Step 6: Run the gate and commit**
+- [x] **Step 6: Run the gate and commit**
 
 ```bash
 git add council/asking.py council/prompts.py council/engine.py review/test_asking.py review/test_engine.py review/test_prompts.py
@@ -1376,3 +1376,7 @@ Task 1: `answer` may hold 4000 characters; `input`, `unit`, `sign` and `source` 
 Task 2: a point raised with no source is stored with an empty one, so the board's `point` action no longer requires `source`.
 Task 2: looking for a point and adding it are one step under a lock, because needs are worked in threads.
 Task 2: `test_asking.py` imports only what Task 2 uses, so pyflakes adds no line; later tasks add their imports.
+Task 3: the gate's context also holds the claims of the owner's files under WHAT THE OWNER SAID, as the design says, so a quote from a file can settle a point.
+Task 3: a draft case model without a threshold has no value at which the advice changes, so its inputs are judged by their answers like any other point, not closed as `same_advice`.
+Task 3: the reply's kind is stored on every judged point; a kind the board does not know leaves the old one and ends as `not_owner`.
+Task 3: the number format of the case model moved to `calc.show`, so the card and the case model share it.

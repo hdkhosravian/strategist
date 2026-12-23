@@ -147,6 +147,11 @@ def compute(request, rows, question):
     return dict(_span(tree, values, ranges), used=used, assumed=assumed)
 
 
+def show(x):
+    """A figure as a person reads it."""
+    return f"{x:,.0f}" if abs(x) >= 1000 else f"{x:.4g}"
+
+
 def study(request, rows, question):
     """compute(), and what the result hangs on: for each assumed input the result at both ends of its range and, when the
     request names a `threshold`, the value of that input at which the result crosses it while the others keep their value."""

@@ -464,7 +464,7 @@ class Engine:
         return state["out_of_time"] or state["out_of_budget"] or self.budget_left() <= 0
 
     # 1. sharpen and open the board
-    def open(self, question, tier, minutes, context=""):
+    def open(self, question, tier, minutes, context="", questions="vital"):
         fields = list(json.loads(web_mcp.SOURCES_FILE.read_text(encoding="utf-8"))["fields"])
         frame = self.model.ask("strong", (
             prompts.SHARPEN.format(question=question, context=context, fields=fields)), SHARPEN)
@@ -480,6 +480,7 @@ class Engine:
         started = self.b("start", question=question[:4000], resolution=frame["resolution"][:4000], tier=tier,
                          deadline_minutes=minutes)
         frame["owner_said"] = context[:8000]      # the owner's own words: never part of a step that writes web queries
+        frame["questions"] = questions            # how much the owner wants to be asked: asking.MODES
         self.run_id, self.tier, self.frame, self.question = started["run_id"], tier, frame, question
         self.acquire(self.run_id)
         self.language = language_of(question)
@@ -1464,12 +1465,14 @@ class Engine:
             self.note_error("integrate", exc)
             return None
 
-    def case_model(self):
+    def case_model(self, draft: bool = False, fresh: bool = False) -> str:
         """The case as one calculation: its result, its range, and the inputs on which the answer hangs (calc.study).
         Returns text for the chair, the writer and the editor, "" when the case cannot be computed. It holds the owner's
-        own figures, so it never joins MEASURED DATA, which reaches steps that write web queries."""
-        saved = self.bodies("case_model").get("Case model")
-        if saved:
+        own figures, so it never joins MEASURED DATA, which reaches steps that write web queries. A draft is what the
+        gate tests the open points against; it is stored under its own title and never stands in for the final one."""
+        title = "Case model draft" if draft else "Case model"
+        saved = self.bodies("case_model").get(title)
+        if saved and not fresh:
             return saved["text"]
         db = board.connect(self.path)
         try:
@@ -1495,7 +1498,7 @@ class Engine:
         else:
             self.note_error("case model", ValueError(again.strip()))
             return ""
-        show = lambda x: f"{x:,.0f}" if abs(x) >= 1000 else f"{x:.4g}"
+        show = calc.show
 
         def origin(item):
             row = re.fullmatch(r"row\s*(\d+)", str(item["from"]).strip().casefold())
@@ -1514,7 +1517,7 @@ class Engine:
         if result["assumed"]:
             lines.append("Assumed, not found in any source: " + "; ".join(result["assumed"]) + ".")
         text = "\n".join(lines) + "\n"
-        self.b("analysis", run_id=self.run_id, kind="case_model", title="Case model", body=dict(request=request, result=result, text=text))
+        self.b("analysis", run_id=self.run_id, kind="case_model", title=title, body=dict(request=request, result=result, text=text))
         return text
 
     def probe(self, lens, title, question, queries, owner, expectation, titles=None):
@@ -1871,21 +1874,21 @@ class Engine:
             return None
 
     # driver
-    def run(self, question, tier="deep", minutes=None, context="", run_id=None):
+    def run(self, question, tier="deep", minutes=None, context="", run_id=None, questions="vital"):
         try:
-            return self._run(question, tier, minutes, context, run_id)
+            return self._run(question, tier, minutes, context, run_id, questions)
         except EngineStopped as exc:                 # finished work is on the board; resume() continues from it
             self.save_state(phase="stopped", stopped=exc.kind, message=str(exc), paused=None, resume_at=_iso(exc.until))
             return None
         finally:
             self.release()
 
-    def _run(self, question, tier, minutes, context, run_id):
+    def _run(self, question, tier, minutes, context, run_id, questions="vital"):
         done = set()
         if run_id:
             done = self.resume(run_id, minutes)
         else:
-            self.open(question, tier, minutes or board.TIERS[tier]["minutes"], context)
+            self.open(question, tier, minutes or board.TIERS[tier]["minutes"], context, questions)
         if not self.measured:
             self.save_state(phase="measuring")
             self.measure()
@@ -1907,6 +1910,9 @@ class Engine:
             self.supervise()
             self.work_round()                       # second opinions and reworked needs
             self.examine()
+            if round_number == 1 and self.budget_left() >= 0.15:     # the owner is asked once, on what the first findings leave open
+                self._safe(self.case_model, True)
+                self._safe(asking.gate, self)
             interim = self.answer_draft()
             self.b("snapshot", run_id=self.run_id, answer=interim[:40000])
             self.save_state(phase="auditing", round=round_number)
@@ -2295,6 +2301,7 @@ def main(argv=None):
     parser.add_argument("--tier", default="deep", choices=sorted(board.TIERS))
     parser.add_argument("--minutes", type=int, help="time limit; default by tier: 20, 90 or 240 (30 more on a resume)")
     parser.add_argument("--context", default="")
+    parser.add_argument("--questions", default="vital", choices=asking.MODES)
     parser.add_argument("--resume")
     parser.add_argument("--resume-interrupted", action="store_true", help="continue the newest unfinished run, if any")
     parser.add_argument("--job")
@@ -2310,7 +2317,7 @@ def main(argv=None):
     else:
         if not args.question:
             parser.error("a question or --resume RUN_ID is required")
-        print(engine.run(args.question, args.tier, args.minutes, args.context))
+        print(engine.run(args.question, args.tier, args.minutes, args.context, questions=args.questions))
 
 
 if __name__ == "__main__":

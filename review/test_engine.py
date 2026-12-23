@@ -80,6 +80,8 @@ class FakeModel:
         if schema is engine.DESK:
             return dict(actor="X", wants="w", fears="f", can_do="c", constraints="k", beliefs_about_others="b",
                         would_hide="h", traces_of_hidden=[f"trace {n}"], likely_moves=["m"])
+        if schema is engine.asking.GATE:
+            return dict(points=[])
         if schema is engine.BACKCAST:
             return dict(preconditions=[dict(step="s", observable=f"tanker surge {n}", lead_time="weeks",
                                             cost_to_fake="high")])
@@ -1023,9 +1025,8 @@ class CaseDepthTests(EngineCase):
             eng.language = "fa"
             self.assertIsNone(eng._safe(eng.polish, text))                             # write_answer then keeps the unpolished text
 
-    def test_the_case_is_computed_and_shows_where_the_answer_changes(self):
-        eng = self.start()
-        eng.frame["owner_facts"] = ["What does the landlord offer for leaving?"]
+    def case_request(self):
+        eng = self.eng
         need = self.need()
         board.handle("evidence", dict(run_id=eng.run_id, need_id=need["id"], claim="A comparable shop costs 80,000,000 a month", url="https://a.example.org/x",
                                       origin="Agents", reliability="B", credibility="2", rung=2, opened=True, by="analyst-a"))
@@ -1035,6 +1036,25 @@ class CaseDepthTests(EngineCase):
                   dict(name="offer", value=300e6, low=0.0, high=600e6, why="no sum named", meaning="what the landlord pays", **{"from": "assumption"})]
         good = dict(possible=True, outcome="net cost of leaving early", unit="toman", formula="(new - rent) * months - offer", threshold=0.0,
                     decides="Above zero leaving costs money.", inputs=inputs)
+        return good
+
+    def test_a_draft_of_the_case_model_never_stands_in_for_the_final_one(self):
+        eng = self.start()
+        good = self.case_request()
+        with mock.patch.object(eng.model, "ask", side_effect=[good]):
+            draft = eng.case_model(draft=True)
+        self.assertEqual(set(eng.bodies("case_model")), {"Case model draft"})
+        with mock.patch.object(eng.model, "ask", side_effect=[good]) as ask:
+            self.assertEqual(eng.case_model(), draft)
+        self.assertEqual((ask.call_count, set(eng.bodies("case_model"))), (1, {"Case model draft", "Case model"}))
+        with mock.patch.object(eng.model, "ask", side_effect=[good]) as ask:
+            eng.case_model(fresh=True)
+        self.assertEqual(ask.call_count, 1)
+
+    def test_the_case_is_computed_and_shows_where_the_answer_changes(self):
+        eng = self.start()
+        eng.frame["owner_facts"] = ["What does the landlord offer for leaving?"]
+        good = self.case_request()
         bad = dict(good, formula="(new - rent) * 6 - offer")
         with mock.patch.object(eng.model, "ask", side_effect=[bad, good]) as ask:
             text = eng.case_model()
