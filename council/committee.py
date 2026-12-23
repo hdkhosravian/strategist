@@ -29,6 +29,7 @@ SIZES = ("none", "small", "normal", "large")
 DISPUTES = {"quick": 0, "standard": 2, "deep": 3}     # disputes between seats that get a search of their own
 NO_STOP = ("", "none", "no", "n/a", "unknown")
 LINK = re.compile(r"https?://(?:[^\s()\[\]>\"]|\([^\s()]*\)|\[[^\s\[\]]*\])+")     # an address may hold balanced brackets
+GROUND = re.compile(LINK.pattern.replace("https?", "(?:https?|owner)"))      # the owner's answer is evidence too
 
 SEAT = {"seat": "str", "owns": "str", "method": "str", "reads": "str", "number": "str", "misses": "str"}
 ASSIGN = {"shares": [{"seat": "str", "items": ["str"]}]}
@@ -87,17 +88,38 @@ def unsupported(evidence, material):
     return sorted(link for link in links if link not in material)
 
 
+def grounded(final, paper, shown):
+    """Whether a change of figures names evidence: a whole address that the seat was shown. No change needs none."""
+    odds = final.get("probability")                              # none given: the paper's figure stands
+    before = paper.get("probability")
+    if final["stance"] == paper["stance"] and (odds is None or before is not None and round(odds - before, 6) == 0):
+        return True
+    # shortcut: the name of an owner's file is compared up to its first space; names with spaces need a stricter match
+    links = lambda text: {m.group().rstrip(".,;:'`*”’»،؛") for m in GROUND.finditer(text)}
+    return bool(links(str(final.get("moved_by") or "")) & links(shown))
+
+
+def _figures(seats):
+    """Stances, probabilities and whether they amount to a split team."""
+    odds = {seat: p["probability"] for seat, p in seats.items() if isinstance(p.get("probability"), (int, float)) and 0 <= p["probability"] <= 1}
+    stances = {seat: max(-2, min(2, p["stance"])) for seat, p in seats.items()}
+    apart = bool(odds) and round(max(odds.values()) - min(odds.values()), 6) >= SPLIT
+    return stances, odds, apart or min(stances.values()) < 0 < max(stances.values())
+
+
 def tally(papers, finals):
-    """What the vote looks like, counted by code."""
+    """What the vote looks like, counted by code. A seat that moved without evidence is counted with its paper's figures."""
     last = {seat: dict(paper, **{k: v for k, v in finals[seat].items() if v is not None and k != "stop"}, stop=finals[seat].get("stop")) if seat in finals else paper
             for seat, paper in papers.items()}
-    odds = {seat: p["probability"] for seat, p in last.items() if isinstance(p.get("probability"), (int, float)) and 0 <= p["probability"] <= 1}
-    stances = {seat: max(-2, min(2, p["stance"])) for seat, p in last.items()}
+    stances, odds, split = _figures(last)
     stops = {seat: p["stop"] for seat, p in last.items() if (p.get("stop") or "").strip().casefold() not in NO_STOP}
     changed = [seat for seat, paper in papers.items() if (last[seat]["stance"], last[seat].get("probability")) != (paper["stance"], paper.get("probability"))]
-    split = bool(odds) and round(max(odds.values()) - min(odds.values()), 6) >= SPLIT or min(stances.values()) < 0 < max(stances.values())
-    return dict(stances=stances, probabilities=odds, median=round(statistics.median(odds.values()), 3) if odds else None,
-                split=split, stops=stops, changed_after_objections=changed)
+    moved = [seat for seat in papers if finals.get(seat, {}).get("grounded") is False]      # no flag: stored before the rule
+    _, counted, was_split = _figures({seat: papers[seat] if seat in moved else last[seat] for seat in papers})
+    first = _figures(papers)[1].values()
+    return dict(stances=stances, probabilities=odds, median=round(statistics.median(counted.values()), 3) if counted else None,
+                split=split or was_split, stops=stops, changed_after_objections=changed, moved_without_evidence=moved,
+                spread_before=round(max(first) - min(first), 3) if len(first) > 1 else None)
 
 
 def rival(room, blind):
@@ -209,6 +231,8 @@ def meet(eng, seats):
         final = eng.model.ask(tiers[name], prompts.FINAL.format(name=name), FINAL,
                               _context(eng) + f"PAPER: {json.dumps(papers[name], ensure_ascii=False)}\nOBJECTIONS: {json.dumps(against[name], ensure_ascii=False)}"
                               f"{new}\nEVIDENCE OF THIS SEAT:\n{own[name]}")
+        shown = [new, own[name], *(str(x) for o in against[name] for v in o.values() for x in (v if isinstance(v, list) else [v]))]
+        final["grounded"] = grounded(final, papers[name], "\n".join(shown))       # stored: a resumed run searches nothing again
         eng.b("analysis", run_id=eng.run_id, kind="final_position", title=name, body=final)
         finals[name] = final
 

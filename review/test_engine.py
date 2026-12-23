@@ -836,9 +836,24 @@ class CaseDepthTests(EngineCase):
         self.assertTrue(all(len(own) < 12 for own in read))
         self.assertEqual(set(room["finals"]), {"Precedents"})
         self.assertEqual(room["vote"]["changed_after_objections"], ["Precedents"])
+        self.assertEqual(room["vote"]["moved_without_evidence"], ["Precedents"])
+        self.assertFalse(eng.bodies("final_position")["Precedents"]["grounded"])      # stored, so a resumed run counts the same
         self.assertTrue(room["vote"]["split"])
         decision = engine.committee.decide(eng, room, None, None, None)
         self.assertEqual((decision["size"], decision["asked_size"]), ("small", "large"))
+
+    def test_a_move_on_a_link_from_the_objection_is_counted_as_said(self):
+        eng = self.start(field="geopolitics")
+        real, link = eng.model.ask, "https://objection.example.org/count"
+
+        def ask(tier, task, schema, context):
+            reply = real(tier, task, schema, context)
+            if schema is engine.committee.OBJECTION:
+                return dict(reply, evidence=f"the count\n{link}\nsays otherwise")
+            return dict(reply, moved_by=f"the count at {link}") if schema is engine.committee.FINAL else reply
+        with mock.patch.object(eng.model, "ask", side_effect=ask):
+            room = engine.committee.meet(eng, engine.committee.staff([], "geopolitics"))
+        self.assertEqual((room["vote"]["moved_without_evidence"], room["finals"]["Precedents"]["grounded"]), ([], True))
 
     def test_a_meeting_stopped_half_way_does_not_ask_the_same_seats_again(self):
         eng = self.start(field="geopolitics")

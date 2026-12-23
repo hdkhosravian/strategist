@@ -238,6 +238,37 @@ class CommitteeRules(unittest.TestCase):
         self.assertEqual((kept["stops"], kept["changed_after_objections"], kept["split"]), (dict(A="still too risky"), ["A"], True))
         self.assertEqual(committee.tally(dict(A=paper), dict(A=dict(stance=1, stop="none")))["stops"], {})
 
+    def test_a_seat_that_moves_without_evidence_is_counted_with_its_first_figures(self):
+        papers = dict(A=dict(stance=1, probability=0.7), B=dict(stance=1, probability=0.3), C=dict(stance=1, probability=0.35))
+        shown = "OBJECTIONS: see https://data.example.org/report"
+        moved = dict(stance=1, probability=0.4, moved_by="the others are probably right")
+        cited = dict(stance=1, probability=0.4, moved_by="the count in https://data.example.org/report.")
+        self.assertEqual([committee.grounded(moved, papers["A"], shown), committee.grounded(cited, papers["B"], shown),
+                          committee.grounded(dict(cited, moved_by="see https://other.example.org/x"), papers["B"], shown),     # a link the seat was never shown
+                          committee.grounded(dict(papers["C"], moved_by="nothing"), papers["C"], shown)], [False, True, False, True])
+        vote = committee.tally(papers, dict(A=dict(moved, grounded=False), B=dict(cited, grounded=True)))
+        self.assertEqual((vote["moved_without_evidence"], vote["spread_before"], vote["probabilities"]["A"]), (["A"], 0.4, 0.4))
+        self.assertEqual((vote["median"], vote["split"]), (0.4, True))          # counted: 0.7, 0.4 and 0.35
+        old = committee.tally(papers, dict(A=moved, B=cited))                   # answers stored before this rule: counted as they were said
+        self.assertEqual((old["split"], old["median"], old["moved_without_evidence"]), (False, 0.4, []))
+
+    def test_only_a_whole_address_that_was_shown_is_a_ground(self):
+        paper, shown = dict(stance=1, probability=0.7), "- [1A] claim (https://a.example/x2)\nowner says owner://answer-3.md\n<https://a.example/y>"
+        moved = lambda by: committee.grounded(dict(stance=1, probability=0.4, moved_by=by), paper, shown)
+        self.assertEqual([moved(by) for by in ("https://a.example/x", "https://a.example/x23", "[the count](https://a.example/x2)",
+                                               "(https://a.example/x2).", "'https://a.example/x2'", "`https://a.example/y`,", "owner://answer-3.md", "owner://other.md")],
+                         [False, False, True, True, True, True, True, False])
+
+    def test_rounding_noise_and_a_missing_figure_are_no_move(self):
+        paper = dict(stance=1, probability=0.3)
+        self.assertTrue(committee.grounded(dict(stance=1, probability=0.1 + 0.2, moved_by="nothing"), paper, ""))
+        self.assertTrue(committee.grounded(dict(stance=1, moved_by="nothing"), paper, ""))          # the paper's figure stands
+        self.assertTrue(committee.grounded(dict(stance=1, probability=None), dict(stance=1), ""))
+        self.assertFalse(committee.grounded(dict(stance=1, probability=0.5), dict(stance=1), ""))   # a figure that appears is a move
+        self.assertFalse(committee.grounded(dict(stance=-1), paper, ""))
+        vote = committee.tally(dict(A=dict(stance=1), B=paper), dict(A=dict(stance=-1, probability=0.9, grounded=False)))
+        self.assertEqual((vote["median"], vote["spread_before"], vote["split"]), (0.3, None, True))
+
     def test_code_limits_the_size(self):
         vote = dict(split=False, stops={})
         self.assertEqual(committee.limit(dict(size="large", has_edge=True), vote)["size"], "large")

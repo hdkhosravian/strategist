@@ -546,7 +546,7 @@ The seat {name} answers the objections to its paper. Where the material holds NE
 - stance: -2 to 2.
 - probability: 0 to 1 for the key event, when the paper gave one.
 - answer: what the evidence says about each objection, one by one.
-- moved_by: the fact that changed the figure, or "nothing".
+- moved_by: the fact that changed the figure, with the link where it stands (in an objection, in NEW EVIDENCE or in this seat's material), or "nothing". A figure that changes without such a link is counted as it stood in the paper.
 - stop: as in the paper, when it still holds."""
 
 DECISION = """\

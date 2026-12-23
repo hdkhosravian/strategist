@@ -1223,7 +1223,7 @@ git commit -m "Write one answer without the team's view and put a difference to 
   - `tally(papers, finals) -> dict`: the signature stays. The result holds two more keys, `moved_without_evidence` (the seats whose final has `grounded` set to false) and `spread_before` (among the papers that give a probability, the largest less the smallest, rounded to three places; `None` with fewer than two). A listed seat is counted with its paper's figures: `median` is taken from the counted figures, and `split` is true when the last figures are split, as today, or the counted figures are. `stances`, `probabilities`, `stops` and `changed_after_objections` stay what the seats said last. A final without the key, from a run before this rule, is counted as it was said.
   - `prompts.FINAL`: `- moved_by: the fact that changed the figure, with the link where it stands (in an objection, in NEW EVIDENCE or in this seat's material), or "nothing". A figure that changes without such a link is counted as it stood in the paper.`
 
-- [ ] **Step 1: Write the failing test** (`review/test_desks.py`)
+- [x] **Step 1: Write the failing test** (`review/test_desks.py`)
 
 ```python
     def test_a_seat_that_moves_without_evidence_is_counted_with_its_first_figures(self):
@@ -1248,19 +1248,19 @@ In `test_the_meeting_keeps_evidence_apart_and_records_who_changed` (`review/test
         self.assertFalse(eng.bodies("final_position")["Precedents"]["grounded"])      # stored, so a resumed run counts the same
 ```
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_desks test_engine.CaseDepthTests -v`
 Expected: `AttributeError: module 'council.committee' has no attribute 'grounded'`, and `KeyError: 'moved_without_evidence'`.
 
-- [ ] **Step 3: Write `grounded`, store the flag in `meet`, extend `tally`, change the line in `prompts.FINAL`**
+- [x] **Step 3: Write `grounded`, store the flag in `meet`, extend `tally`, change the line in `prompts.FINAL`**
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_desks test_engine test_prompts test_weekly -v`
 Expected: `OK`. In the meeting test the team is still split and the size is still cut to small: the seat's last figures stay in the vote, and the split is the wider of the two readings.
 
-- [ ] **Step 5: Run the gate and commit**
+- [x] **Step 5: Run the gate and commit**
 
 ```bash
 git add council/committee.py council/prompts.py review/test_desks.py review/test_engine.py
@@ -1423,3 +1423,5 @@ Task 9: two points with different case-model inputs are never merged as "the sam
 Task 9: the writer gets the unsigned assumptions as text under DECISION, not only as numbers; a second draft is kept only if it has a verdict, keeps signs and leaves no more uncovered than the first; an "unsigned" sent by the chair is dropped.
 Task 9: a red-team assumption that no listed or answered point holds joins the register unstored as number 0; covers is read as "any" and only whole numbers in it count.
 Task 10: the blind answer's board is board_text(blind=True): no red-team analysis, and the Disputes and red-team needs show only their evidence, so that a resumed run's stored views stay out. A stance past -2..2 is read by its sign, a probability past 0..1 is ignored, an empty answer is not stored.
+Task 11: an address counts as a ground when the whole of it, `http(s)` or `owner://`, stands in what the seat was shown; a file name of the owner is compared up to its first space.
+Task 11: the sign test of the blind answer still reads `stances`, which stay what the seats said last; only `median` and `split` use the counted figures.
