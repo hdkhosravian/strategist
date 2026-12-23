@@ -437,17 +437,6 @@ class RunTests(EngineCase):
 
 
 
-class OwnerQuotes(FakeModel):
-    """Reads an answer file as a model would: the quote stands in the owner's file, not on the web page."""
-    rung = 2
-
-    def ask(self, tier, task, schema, context=""):
-        if schema is engine.EXTRACT and "URL: owner://" in context:
-            said = "The owner's answer: " + context.split("The owner's answer: ")[1].splitlines()[0]
-            return dict(rows=[dict(claim=said, quote=said, origin="owner", rung=self.rung, reliability="B", credibility="2")])
-        return super().ask(tier, task, schema, context)
-
-
 class AnswerTests(DeskCase):
     def card(self, eng, needs=()):
         return board.handle("point", dict(run_id=eng.run_id, kind="goal", text="Does the owner want to keep the shop at all?", needs=list(needs),
@@ -470,7 +459,7 @@ class AnswerTests(DeskCase):
 
     def test_an_answer_reaches_only_the_needs_it_names_and_never_a_search(self):
         eng = self.start()
-        eng.model = OwnerQuotes()
+        eng.model = FakeModel()
         named, untouched = self.need("cost"), self.need("notice")
         asking.answer(eng.run_id, [dict(point_id=self.card(eng, [named["id"]]), choice=2)])
         searches = web_mcp.search_web.call_count + web_mcp.fetch.call_count
@@ -495,16 +484,97 @@ class AnswerTests(DeskCase):
         with mock.patch.object(eng, "b", side_effect=lambda action, **r: review if action == "review" else real(action, **r)):
             self.assertEqual(eng.supervise(), 0)                             # public rows would replace the verdict that heard the owner
 
+    def test_a_short_answer_is_stored_by_code_and_changes_the_verdict_without_extraction(self):
+        eng = self.start()
+        named = self.need("cost")
+        card = self.card(eng, [named["id"]])
+        asked, real = [], eng.model.reply
+
+        def reply(schema, task, n):
+            out = real(schema, task, n)
+            return dict(out, verdict="heard") if schema is engine.VERDICT and "exit" in asked[-1][1] else out
+
+        def ask(tier, task, schema, context=""):
+            asked.append((schema, context))
+            return FakeModel.ask(eng.model, tier, task, schema, context)
+        with mock.patch.object(eng.model, "reply", side_effect=reply), mock.patch.object(eng.model, "ask", side_effect=ask):
+            for words, number in (("exit", 1), ("stay", 2)):
+                asking.answer(eng.run_id, [dict(point_id=card, text=words)])
+                eng.read_inbox()
+                eng.read_inbox()
+                self.assertEqual(asking.apply(eng), [named["id"]])
+                self.assertIn(f"Owner's answer {number}: {words}", asked[-1][1])
+        self.assertNotIn(engine.EXTRACT, [schema for schema, _ in asked])
+        self.assertEqual([schema for schema, _ in asked], [engine.VERDICT] * 2)       # nothing else was paid for
+        db = board.connect()
+        verdicts = [r[0] for r in db.execute("SELECT verdict FROM verdicts WHERE need=? ORDER BY id", (named["id"],))]
+        rows = db.execute("SELECT need, claim, url, rung, reliability FROM evidence WHERE run=? ORDER BY rowid", (eng.run_id,)).fetchall()
+        holder = db.execute("SELECT id, title, status FROM needs WHERE run=? AND title LIKE 'Owner material%' AND kind='need'", (eng.run_id,)).fetchall()
+        db.close()
+        self.assertEqual(verdicts[0], "heard")
+        self.assertEqual([(r["need"], r["url"], r["rung"], r["reliability"]) for r in rows],
+                         [(holder[0]["id"], f"owner://answer-{card}-{n}.md", 1, "A") for n in (1, 2)])
+        self.assertIn("Does the owner want to keep the shop at all?", rows[0]["claim"])
+        self.assertEqual((len(holder), holder[0]["status"]), (1, "answered"))
+        for public in (eng.board_text(public=True), eng.digest(public=True)):
+            self.assertNotIn("exit", public)
+        self.assertIn("Owner's answer 1: exit", eng.board_text())
+
+    def test_a_long_answer_is_kept_whole(self):
+        eng = self.start()
+        words = "x" * 1990 + " the end"
+        asking.answer(eng.run_id, [dict(point_id=self.card(eng), text=words)])
+        eng.read_inbox()
+        db = board.connect()
+        claims = "".join(r[0] for r in db.execute("SELECT claim FROM evidence WHERE run=? ORDER BY rowid", (eng.run_id,)))
+        db.close()
+        self.assertIn(words, claims)
+
+    def test_only_the_needs_that_failed_are_retried_and_once(self):
+        eng = self.start()
+        good, bad = self.need("cost"), self.need("notice period")
+        db = board.connect()
+        db.execute("UPDATE needs SET question='What is the notice period?', status='answered', answer='old', reworks=1, expectation='e' WHERE id=?", (bad["id"],))
+        db.commit()
+        card = self.card(eng, [good["id"], bad["id"]])
+        asking.answer(eng.run_id, [dict(point_id=card, choice=2)])
+        eng.read_inbox()
+        calls = []
+
+        def ask(tier, task, schema, context=""):
+            calls.append("notice" if "notice period?" in context else "cost")
+            if calls[-1] == "notice":
+                raise engine.EngineError("no reply")
+            return FakeModel.ask(eng.model, tier, task, schema, context)
+        with mock.patch.object(eng.model, "ask", side_effect=ask):
+            for _ in range(4):
+                asking.apply(eng)
+        self.assertEqual((sorted(calls), eng.progress["answers_applied"]), (["cost", "notice", "notice"], []))
+        self.assertEqual(eng._need_state(bad["id"])["answer"].count("[the review rework was not finished]"), 1)
+        eng.save_state()                                                    # the next start tries the failed need only
+        eng.release()
+        again = engine.Engine(FakeModel(), path=str(self.db), state_dir=self.tmp.name)
+        again.resume(eng.run_id)
+        self.assertEqual(asking.apply(again), [bad["id"]])
+        self.assertEqual(again.progress["answers_applied"], [f"answer-{card}-1.md"])
+        db.close()
+
     def test_an_answer_without_its_row_reopens_nothing_and_is_read_again(self):
         eng = self.start()
         named = self.need("cost")
         card = self.card(eng, [named["id"]])
         asking.answer(eng.run_id, [dict(point_id=card, choice=2)])
-        eng.read_inbox()                                                     # this model quotes nothing from the file
+        real = eng.b
+
+        def refuse(action, **r):
+            if action == "evidence":
+                raise ValueError("refused")
+            return real(action, **r)
+        with mock.patch.object(eng, "b", side_effect=refuse):
+            eng._safe(eng.read_inbox)
         self.assertEqual(asking.apply(eng), [])
         self.assertEqual((eng.progress["answers_applied"], eng._need_state(named["id"])["reworks"]), ([], 0))
         self.assertIn(f"answer-{card}-1.md", eng.errors[-1])
-        eng.model = OwnerQuotes()
         eng.read_inbox()
         self.assertEqual(asking.apply(eng), [named["id"]])
 
@@ -517,7 +587,7 @@ class AnswerTests(DeskCase):
         db.commit()
         board.handle("evidence", dict(run_id=eng.run_id, need_id=named["id"], claim="Clause 7 ends the lease early", url="https://x.example.org/l",
                                       origin="Lease", rung=1, reliability="A", credibility="1", opened=True))     # an answered need has its own
-        eng.model = OwnerQuotes()
+        eng.model = FakeModel()
         card = self.card(eng, [named["id"]])
         for choice, judged in ((1, 1), (2, 2)):
             asking.answer(eng.run_id, [dict(point_id=card, choice=choice)])
@@ -529,7 +599,7 @@ class AnswerTests(DeskCase):
 
     def test_an_answer_whose_need_was_not_reopened_is_applied_by_a_later_call(self):
         eng = self.start()
-        eng.model = OwnerQuotes()
+        eng.model = FakeModel()
         named = self.need("cost")
         card = self.card(eng, [named["id"]])
         asking.answer(eng.run_id, [dict(point_id=card, choice=2)])
@@ -545,7 +615,7 @@ class AnswerTests(DeskCase):
     def gap(self, decisive):
         """A need that ended as a gap with no evidence of its own, and an answer of the owner that names it, read but not applied."""
         eng = self.start()
-        eng.model = OwnerQuotes()
+        eng.model = FakeModel()
         named = self.need("cost")
         db = board.connect()
         db.execute("UPDATE needs SET decisive=? WHERE id=?", (decisive, named["id"]))
@@ -575,8 +645,11 @@ class AnswerTests(DeskCase):
 
     def test_a_failed_or_rejected_verdict_keeps_the_old_one_and_the_answer_for_later(self):
         eng, need_id = self.gap(1)
-        eng.model.rung = 6                                           # too weak for a decisive need: the board refuses the new verdict
         self.read_answer(eng, need_id)
+        db = board.connect()                                         # too weak for a decisive need: the board refuses the new verdict
+        db.execute("UPDATE evidence SET rung=6 WHERE run=? AND url LIKE 'owner://%'", (eng.run_id,))
+        db.commit()
+        db.close()
         old = eng._need_state(need_id)["answer"]
         real = eng.model.reply
 
@@ -595,6 +668,7 @@ class AnswerTests(DeskCase):
         db.execute("UPDATE evidence SET rung=2 WHERE run=? AND url LIKE 'owner://%'", (eng.run_id,))
         db.commit()
         db.close()
+        eng.answer_tries.clear()                                     # one retry in a process: a third try is the next start's
         self.assertEqual(asking.apply(eng), [need_id])
         self.assertEqual((eng._need_state(need_id)["status"], len(eng.progress["answers_applied"])), ("answered", 1))
 
@@ -654,7 +728,7 @@ class RevisionTests(EngineCase):
             self.assertIsNone(engine.interrupted(runs))
 
     def test_a_late_answer_reaches_a_run_whose_map_is_full(self):
-        runs, model = Path(self.tmp.name) / "runs", OwnerQuotes()
+        runs, model = Path(self.tmp.name) / "runs", FakeModel()
         eng = engine.Engine(model, state_dir=runs, job_id="job-test000008")
         eng.run("Will there be a war between Iran and the US?", tier="quick", minutes=20)
         db = board.connect()
@@ -688,6 +762,18 @@ class RevisionTests(EngineCase):
             again.revise(eng.run_id)
         state = json.loads((runs / "job-test00000b.engine.json").read_text(encoding="utf-8"))
         self.assertEqual((state["phase"], state["message"]), ("failed", "KeyError: 'boom'"))
+        self.assertFalse(again.lock_path(eng.run_id).exists())
+
+    def test_a_crash_before_the_memory_is_loaded_keeps_the_memory_file(self):
+        runs = Path(self.tmp.name) / "runs"
+        eng = engine.Engine(FakeModel(), state_dir=runs, job_id="job-test00000c")
+        eng.run("Will there be a war between Iran and the US?", tier="quick", minutes=20)
+        memory = runs / f"memory-{eng.run_id}.json"
+        before = memory.read_text(encoding="utf-8")
+        again = engine.Engine(FakeModel(), state_dir=runs, job_id="job-test00000d")
+        with mock.patch.object(again, "past_lessons", side_effect=KeyError("boom")), self.assertRaises(KeyError):
+            again.revise(eng.run_id)
+        self.assertEqual(memory.read_text(encoding="utf-8"), before)
         self.assertFalse(again.lock_path(eng.run_id).exists())
 
     def test_a_run_that_never_finished_is_not_revised(self):

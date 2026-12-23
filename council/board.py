@@ -655,8 +655,9 @@ def settle(db, request):
     run = _run(db, request.get("run_id"))
     need = _need(db, run["id"], request.get("need_id"))
     if need["status"] == "working" and need["reworks"] and need["answer"]:
-        db.execute("UPDATE needs SET status=?, answer=answer || ' [the review rework was not finished]', closed=? WHERE id=?",
-                   ("gap" if need["gap"] else "answered", _iso(), need["id"]))
+        mark = " [the review rework was not finished]"          # once, however often it fails
+        db.execute("UPDATE needs SET status=?, answer=answer || ?, closed=? WHERE id=?",
+                   ("gap" if need["gap"] else "answered", "" if mark in need["answer"] else mark, _iso(), need["id"]))
         db.commit()
         _publish(db, run["id"])
         return dict(settled=True)

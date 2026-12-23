@@ -386,6 +386,7 @@ class Engine:
         self.used_urls, self.scores, self.errors, self.prices = {}, {}, [], {}
         self.measured = None                     # data that code read and computed for this question (desks.py)
         self.backlog = []                        # proposals of the first map that found no room; offered again in the second wave
+        self.memory_unread, self.answer_tries = False, {}
         self.lessons = []                        # what earlier runs found weak in their own answers (past_lessons)
         self.run_id = None
         self.resumed = False
@@ -448,10 +449,11 @@ class Engine:
             if self.run_id or self.job_id:
                 self.progress["run_id"] = self.run_id
                 self._write(f"{self.job_id or self.run_id}.engine.json", self.progress)
-            if self.run_id:                      # what only this process knows, for a later resume
+            if self.run_id and not self.memory_unread:    # what only this process knows, for a later resume
                 self._write(f"memory-{self.run_id}.json", dict(
                     scores=self.scores, used_urls={k: sorted(v) for k, v in self.used_urls.items()}, prices=self.prices, backlog=self.backlog,
-                    inbox_seen=self.progress.get("inbox_seen", []), answers_applied=self.progress.get("answers_applied", [])))
+                    inbox_seen=self.progress.get("inbox_seen", []), answers_applied=self.progress.get("answers_applied", []),
+                    answers_done=self.progress.get("answers_done", {})))
 
     def _write(self, name, value):
         self._save_text(name, json.dumps(value, ensure_ascii=False))
@@ -1256,6 +1258,9 @@ class Engine:
                                                   (self.run_id, need["id"], f"REWORK: {TOLD}%"))]
             finally:
                 db.close()
+            if not need["expectation"]:            # never worked: the board takes no verdict without one
+                self.b("plan_routes", run_id=self.run_id, need_id=need["id"], expectation="The owner's answer",
+                       routes=[dict(level=n, signature="method:owner", description="the owner's answer") for n in (4, 6, 7)])   # decisive: three
             for lead_id in marks:                  # only the mark: not a question for the second wave of the map
                 self.b("use_lead", run_id=self.run_id, lead_id=lead_id, outcome="the need is concluded again")
             try:
@@ -1277,7 +1282,7 @@ class Engine:
         return again
 
     def conclude(self, need, owner, rows, plan, depth=0, followed=False, private=False):
-        summary = "\n".join(f"- [{r['rung']}{r['reliability']}, {r.get('observed') or 'undated'}] {r['claim'][:450]} "
+        summary = "\n".join(f"- [{r['rung']}{r['reliability']}, {r.get('observed') or 'undated'}] {r['claim'][:2000 if str(r.get('url')).startswith('owner://answer-') else 450]} "
                             f"({r.get('url', '')})" for r in _best_first(rows)[:70])
         tier = "strong" if need.get("decisive") and owner != "analyst-b" else "mid"
         verdict = self.model.ask(tier, (
@@ -1902,16 +1907,49 @@ class Engine:
     def read_inbox(self):
         folder, rows = self.inbox(), 0
         seen = self.progress.setdefault("inbox_seen", [])
-        for path in sorted(folder.iterdir()):
+        every = None
+        for path in sorted(folder.iterdir(), key=lambda p: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", p.name)]):   # 2 before 10
             if path.name in seen or path.suffix.lower() not in (".txt", ".md", ".csv", ".json", ".pdf"):
                 continue
             seen.append(path.name)                  # first: a file that cannot be read is not tried again every round
             try:
-                rows += self._read_file(path)
+                answer, point = re.fullmatch(r"answer-(\d+)-(\d+)\.md", path.name), None
+                if answer:
+                    every = every or {p["id"]: p for p in asking.points(self)}
+                    point = every.get(int(answer[1]))
+                rows += self._owner_answer(path, point, answer[2]) if point else self._read_file(path)
             except EngineStopped:
                 seen.remove(path.name)              # stopped, not read: the next run of it reads the file
                 raise
         return rows
+
+    def _owner_answer(self, path, point, number):
+        """An answer to a point is stored as it was given, without a model: a short answer holds no sentence to quote."""
+        url, title = f"owner://{path.name}", f"{OWNER}: answers"
+        db = board.connect(self.path)
+        try:
+            if db.execute("SELECT 1 FROM evidence WHERE run=? AND url=?", (self.run_id, url)).fetchone():
+                return 0
+            need = db.execute("SELECT id FROM needs WHERE run=? AND title=?", (self.run_id, title)).fetchone()
+        finally:
+            db.close()
+        words = path.read_text(encoding="utf-8", errors="replace").split("\nThe owner's answer: ", 1)[-1].strip()
+        claim = f"Owner's answer {number}: {words}\nTo the point: {point['text']}"
+        need_id = need["id"] if need else self._add_need(dict(
+            lens=OWNER, title=title, question="What did the owner answer?", serves=self.frame["resolution"],
+            changes_if="it contradicts the board", decisive=False, value=0.7, uncertainty=0.5), "practitioner_method", self._titles(), share=None)
+        if not need_id:
+            return 0
+        if not need:
+            self.b("plan_routes", run_id=self.run_id, need_id=need_id, expectation="Owner-supplied evidence",
+                   routes=[dict(level=7, signature="method:owner", description="the owner's answers")])
+        parts = [claim[i:i + 2000] for i in range(0, len(claim), 2000)]             # the board's limit for one row
+        for part in parts:
+            self.b("evidence", run_id=self.run_id, need_id=need_id, claim=part, url=url, origin="owner",
+                   reliability="A", credibility="1", rung=1, opened=True, by="owner")
+        self._safe(lambda: self.b("close", run_id=self.run_id, need_id=need_id, status="answered", owner="analyst-a", answer=claim[:6000],
+                                  confidence="high", timeout=dict.fromkeys(board.TIMEOUT_FIELDS, "the owner's own answer")))
+        return len(parts)
 
     def _read_file(self, path):
         rows = 0
@@ -2182,6 +2220,7 @@ class Engine:
         if run is None or frame is None:
             raise EngineError("unknown run or missing sharpened question")
         self.acquire(run_id)
+        self.memory_unread = True                 # a crash before it is read must not save empty values over it
         self.run_id, self.tier, self.question = run_id, run["tier"], run["question"]
         if hasattr(self.model, "calls"):          # the call budget covers the whole run across resumes
             self.model.calls = max(self.model.calls, int(run["model_calls"] or 0))
@@ -2197,8 +2236,10 @@ class Engine:
             self.backlog = [tuple(item) for item in memory.get("backlog") or []]
             self.progress["inbox_seen"] = list(memory.get("inbox_seen") or [])       # files of the owner that were read already
             self.progress["answers_applied"] = list(memory.get("answers_applied") or [])
+            self.progress["answers_done"] = dict(memory.get("answers_done") or {})
         except (OSError, ValueError, KeyError):
             pass                                  # a run from before this file existed
+        self.memory_unread = False
         try:
             self.b("extend", run_id=run_id, minutes=max(5, min(int(minutes or 30), 720)))
         except ValueError as exc:                 # the board's total of extensions is used up: conclude with what is there

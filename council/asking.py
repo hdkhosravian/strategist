@@ -173,8 +173,15 @@ def apply(eng) -> list[str]:
     if not new:
         return []
     needs = {p["id"]: p["needs"] for p in points(eng)}
-    again = eng.reconclude(list(dict.fromkeys(n for point in new.values() for n in needs.get(point, []))))
-    applied.extend(name for name, point in new.items() if not eng.not_applied.intersection(needs.get(point, [])))
+    done = eng.progress.setdefault("answers_done", {})            # by file: the needs that already got its verdict
+    todo = {name: [n for n in needs.get(point, []) if n not in done.get(name, []) and eng.answer_tries.get((name, n), 0) < 2]
+            for name, point in new.items()}                       # one retry in a process, then the next start
+    again = eng.reconclude(list(dict.fromkeys(n for ids in todo.values() for n in ids)))
+    for name, ids in todo.items():
+        eng.answer_tries.update({(name, n): eng.answer_tries.get((name, n), 0) + 1 for n in ids})
+        done[name] = done.get(name, []) + [n for n in ids if n not in eng.not_applied]
+        if set(needs.get(new[name], [])) <= set(done[name]):
+            applied.append(name)
     return again
 
 def _case(eng, title: str) -> tuple[dict, dict, str]:
