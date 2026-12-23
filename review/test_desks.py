@@ -259,6 +259,37 @@ class CommitteeRules(unittest.TestCase):
                                                "(https://a.example/x2).", "'https://a.example/x2'", "`https://a.example/y`,", "owner://answer-3.md", "owner://other.md")],
                          [False, False, True, True, True, True, True, False])
 
+    def test_the_blind_answer_is_judged_against_the_counted_stances(self):
+        papers = {seat: dict(stance=1) for seat in "ABC"}
+        vote = committee.tally(papers, {seat: dict(stance=-1, grounded=False) for seat in "ABC"})
+        self.assertEqual((vote["counted_stances"], vote["stances"]), (dict(A=1, B=1, C=1), dict(A=-1, B=-1, C=-1)))
+        blind = dict(answer="a", stance=-1, because="b", differs_if="d")
+        self.assertTrue(committee.rival(dict(vote=vote), blind))
+        self.assertEqual(committee.rival(dict(vote={k: v for k, v in vote.items() if k != "counted_stances"}), blind), "")     # stored before the key
+
+    def test_a_true_citation_survives_what_follows_it(self):
+        paper = dict(stance=1, probability=0.7)
+        moved = lambda by, shown: committee.grounded(dict(stance=1, probability=0.4, moved_by=by), paper, shown)
+        x = "see https://a.example/x now"
+        after = ["؟", "!", "?", "۔", "|", "}", "،", "؛", "؟ادامه", "|title", "در گزارش", "\u200cها", "/", "»است"]
+        self.assertEqual([tail for tail in after if not moved("https://a.example/x" + tail, x)], [])
+        self.assertTrue(moved("https://a.example/x", "see https://a.example/x/ now"))
+        self.assertTrue(moved("HTTPS://A.Example/x", x))
+        for other in ("http://a.example/x", "https://a.example/X", "https://a.example/x2", "https://a.example/x?page=2", "https://a.example/xy"):
+            self.assertFalse(moved(other, x), other)
+        fa = ["https://fa.wikipedia.org/wiki/تهران", "https://fa.wikipedia.org/wiki/می\u200cشود", "https://fa.wikipedia.org/wiki/%D8%AA%D9%87",
+              "https://a.example/s?q=تهران", "https://a.example/café"]
+        for url in fa:
+            self.assertEqual([moved(url + tail, f"- claim ({url})") for tail in ("", "؟", "\u200c")], [True] * 3, url)
+        self.assertFalse(moved("https://fa.wikipedia.org/wiki/شیراز", f"- claim ({fa[0]})"))
+
+    def test_an_owner_file_name_is_compared_whole(self):
+        paper, shown = dict(stance=1, probability=0.7), "- [1A] claim owner://my file.md\n- claim (owner://گزارش Q1 (نهایی).PDF)"
+        moved = lambda by: committee.grounded(dict(stance=1, probability=0.4, moved_by=by), paper, shown)
+        self.assertEqual([moved(by) for by in ("the rent in owner://my file.md.", "owner://my file.mdدر", "owner://گزارش Q1 (نهایی).PDF",
+                                               "owner://my other.md", "owner://my", "owner://my file.mdx", "owner://گزارش Q2.pdf")],
+                         [True, True, True, False, False, False, False])
+
     def test_rounding_noise_and_a_missing_figure_are_no_move(self):
         paper = dict(stance=1, probability=0.3)
         self.assertTrue(committee.grounded(dict(stance=1, probability=0.1 + 0.2, moved_by="nothing"), paper, ""))

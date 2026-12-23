@@ -29,7 +29,8 @@ SIZES = ("none", "small", "normal", "large")
 DISPUTES = {"quick": 0, "standard": 2, "deep": 3}     # disputes between seats that get a search of their own
 NO_STOP = ("", "none", "no", "n/a", "unknown")
 LINK = re.compile(r"https?://(?:[^\s()\[\]>\"]|\([^\s()]*\)|\[[^\s\[\]]*\])+")     # an address may hold balanced brackets
-GROUND = re.compile(LINK.pattern.replace("https?", "(?:https?|owner)"))      # the owner's answer is evidence too
+# The owner's answer is evidence too; a file name may hold spaces and ends at an extension that read_inbox takes.
+GROUND = re.compile(r"owner://[^\n\[\]<>\"/]*?\.(?:txt|md|csv|json|pdf)(?![A-Za-z0-9_-]|\.[A-Za-z0-9])|" + LINK.pattern, re.I)
 
 SEAT = {"seat": "str", "owns": "str", "method": "str", "reads": "str", "number": "str", "misses": "str"}
 ASSIGN = {"shares": [{"seat": "str", "items": ["str"]}]}
@@ -88,14 +89,22 @@ def unsupported(evidence, material):
     return sorted(link for link in links if link not in material)
 
 
+def _address(found):
+    """One form for a cited address and a shown one, without the punctuation or Persian words that run on after it."""
+    if found[:8].lower() == "owner://":
+        return found
+    # Persian letters stay where they are part of a path; straight after a Latin letter or digit they are the next word.
+    found = re.split(r"[؟۔،؛|}»”]|(?<=[A-Za-z0-9])[\u0600-\u06ff\u200c]", found)[0].rstrip(".,;:!?'`*’\u200c").removesuffix("/")
+    return re.sub(r"^https?://[^/?#]*", lambda m: m[0].lower(), found, flags=re.I)
+
+
 def grounded(final, paper, shown):
     """Whether a change of figures names evidence: a whole address that the seat was shown. No change needs none."""
     odds = final.get("probability")                              # none given: the paper's figure stands
     before = paper.get("probability")
     if final["stance"] == paper["stance"] and (odds is None or before is not None and round(odds - before, 6) == 0):
         return True
-    # shortcut: the name of an owner's file is compared up to its first space; names with spaces need a stricter match
-    links = lambda text: {m.group().rstrip(".,;:'`*”’»،؛") for m in GROUND.finditer(text)}
+    links = lambda text: {_address(m.group()) for m in GROUND.finditer(text)}
     return bool(links(str(final.get("moved_by") or "")) & links(shown))
 
 
@@ -115,10 +124,11 @@ def tally(papers, finals):
     stops = {seat: p["stop"] for seat, p in last.items() if (p.get("stop") or "").strip().casefold() not in NO_STOP}
     changed = [seat for seat, paper in papers.items() if (last[seat]["stance"], last[seat].get("probability")) != (paper["stance"], paper.get("probability"))]
     moved = [seat for seat in papers if finals.get(seat, {}).get("grounded") is False]      # no flag: stored before the rule
-    _, counted, was_split = _figures({seat: papers[seat] if seat in moved else last[seat] for seat in papers})
+    counted_stances, counted, was_split = _figures({seat: papers[seat] if seat in moved else last[seat] for seat in papers})
     first = _figures(papers)[1].values()
     return dict(stances=stances, probabilities=odds, median=round(statistics.median(counted.values()), 3) if counted else None,
                 split=split or was_split, stops=stops, changed_after_objections=changed, moved_without_evidence=moved,
+                counted_stances=counted_stances,
                 spread_before=round(max(first) - min(first), 3) if len(first) > 1 else None)
 
 
@@ -126,8 +136,9 @@ def rival(room, blind):
     """The blind answer's text when it comes out on another side than the team; "" when it agrees."""
     side = lambda x: (x > 0) - (x < 0)                      # only the sign counts, so a stance past -2..2 needs no clamp
     odds, median = blind.get("probability"), room["vote"]["median"]
+    stances = room["vote"].get("counted_stances") or room["vote"]["stances"]      # a vote stored before the key has none
     apart = odds is not None and 0 <= odds <= 1 and median is not None and round(abs(odds - median), 6) >= SPLIT
-    if not apart and side(blind["stance"]) == side(statistics.median(room["vote"]["stances"].values())):
+    if not apart and side(blind["stance"]) == side(statistics.median(stances.values())):
         return ""
     return (f"BLIND ANSWER, written from the whole evidence without the team's papers: {blind['answer']} "
             f"Because: {blind['because']} It would change if: {blind['differs_if']}\n")
