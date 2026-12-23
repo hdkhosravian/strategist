@@ -83,6 +83,31 @@ Fields of each need:
 
 covered: at least three specific angles of this operator that needs already on the board cover, each with the name of the need. This list is the record that the operator was applied and not skipped."""
 
+OPTIONS = """\
+List four to six options that a person in this position really has for the question. Among them are doing nothing, the person's own idea, a smaller or staged version, and at least one that the question does not mention and that most advice would not give.
+
+Fields of each of the options:
+- name: a short name, different for each option.
+- what: what the person would do.
+- family: which kind it is, such as doing nothing, own idea, staged or not mentioned.
+- must_hold: the one condition that the option depends on most.
+- test: the observation that would show whether the condition holds, worded as a question that public sources can answer and that carries no detail of the person.
+- pass_mark: what result counts as met, fixed now, before anything is looked up."""
+
+RULE = """\
+Judge the condition of each option against the pass mark that was set for it before the research, from the board alone.
+
+rulings holds one entry for each option:
+- option: the name of the option, as written.
+- status: met, failed or open, judged only against the mark that was set. It is open when the board does not show the result either way.
+- evidence: the finding on which the ruling rests."""
+
+RANK = """\
+Rank the options for this person. The rulings say whether each option's condition met the mark that was set before the research.
+
+- order: the name of every option, as written, best first, for this person's intent.
+- why: what decides the first place."""
+
 SCOUT = """\
 Choose what the council's code should measure for this question in open data, before any research starts. Code makes each pull and computes the figures, and they reach every later step as measured data. A pull is worth making when its figure could change the answer, or shows what is normal for a case like this one. Leave out a pull that would only decorate the answer, and one whose figure the measured data in the material already holds.
 
@@ -387,6 +412,8 @@ ANSWER_CASE = (" Show the CASE MODEL as this report's own calculation, in plain 
 ANSWER_OPTIONS = (" Compare the options side by side in one table: at least three, with doing nothing and one that the person did not mention, "
                   "each with money, time, main risk and how to turn back, worked on the person's own figures. Then say which one you would choose "
                   "and why.")
+ANSWER_TESTED = (" The table of options is built from OPTIONS, TESTED: the same options in the pooled order, each with its condition, the mark "
+                 "that was set before the research and whether the evidence met it. Say which option not to take, and why.")
 # Heads the computed trade odds in the editor's material. What the editor does with them is rule 10 of EDIT.
 ODDS = "COMPUTED TRADE ODDS, from resampled past price moves without a trend (arithmetic of the council's code, not an opinion):\n"
 

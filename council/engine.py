@@ -334,6 +334,9 @@ SHARPEN = {"resolution": "str", "horizon_end": "str", "field": "str", "also?": "
 SCOUT = {"pulls": [{"service": "str", "subject": "str", "detail?": "str", "why": "str"}]}
 CASE = {"possible": "bool", "outcome": "str", "unit": "str", "formula": "str", "threshold?": "float", "decides": "str",
         "inputs": [{"name": "str", "value": "float", "low?": "float", "high?": "float", "from": "str", "why?": "str", "meaning": "str"}]}
+OPTIONS = {"options": [{"name": "str", "what": "str", "family": "str", "must_hold": "str", "test": "str", "pass_mark": "str"}]}
+RULE = {"rulings": [{"option": "str", "status": "str", "evidence": "str"}]}
+RANK = {"order": ["str"], "why": "str"}
 NEEDS = {"needs": [{"lens": "str", "title": "str", "question": "str", "serves": "str", "changes_if": "str",
                     "decisive": "bool", "value": "float", "uncertainty": "float"}], "covered": ["str"]}
 SELECT = {"needs": [{"from": ["str"], "lens": "str", "title": "str", "question": "str", "serves": "str", "changes_if": "str",
@@ -540,6 +543,7 @@ class Engine:
             results = list(pool.map(lambda op: self._safe(one, op), operators))
         proposals = [(operator, need) for operator, reply in filter(None, results) for need in reply["needs"]]
         self.add_anchors(titles)
+        proposals += self._safe(self.option_checks) or []
         chosen = self.select(proposals, self._room("expansion"), "strong", self.core_topics(), self._safe(self.specialist_checks) or [])
         return self._grow(chosen, results, titles, "expansion")
 
@@ -1626,6 +1630,62 @@ class Engine:
         docs = self.gather(need, dict(queries=queries[:4], routes=[]), set())
         return need, [row for found in self._parallel(lambda doc: self.extract(need, doc, owner), docs) for row in found or []]
 
+    # options: listed before the research, each with the mark it has to pass
+    def _options(self):
+        """The stored options a table can be built on: a name each, none twice."""
+        found = {}
+        for option in self.bodies("options").get("Options", {}).get("options", []):
+            name = option["name"].strip()
+            if name:
+                found.setdefault(name.casefold(), dict(option, name=name))
+        return list(found.values())[:6]
+
+    def option_checks(self) -> list[tuple[str, dict]]:
+        """The test of each option as a proposal for select(). The tests become searches, so the step that writes them
+        reads the question and nothing else the owner said."""
+        if self.frame.get("is_forecast") or self.tier == "quick":
+            return []
+        if "Options" not in self.bodies("options"):
+            reply = self.model.ask("strong", prompts.OPTIONS, OPTIONS, (
+                f"Question: {self.question}\nResolution: {self.frame['resolution']}\nHypotheses: {self.frame['hypotheses']}"))
+            self.b("analysis", run_id=self.run_id, kind="options", title="Options", body=reply)
+        return [("strategy", dict(lens="Options", title=f"Test of the option: {o['name']}"[:150],
+                                  question=f"{o['test']} Pass mark, set before the search: {o['pass_mark']}"[:1500],
+                                  serves=self.frame["resolution"][:500], changes_if=f"{o['name']} fails its condition: {o['must_hold']}"[:500],
+                                  decisive=False, value=0.9, uncertainty=0.7)) for o in self._options()]
+
+    def rule_options(self, case: str = "", stored: bool = False) -> str:
+        """Each condition judged against its own mark, then three rankings pooled by code. Returns text for the chair and
+        the writer, "" without at least two options. `stored` reads the saved ranking and asks nobody, for a revision."""
+        options = self._options()
+        if len(options) < 2:
+            return ""
+        saved = self.bodies("options").get("Ranking")
+        if saved and (stored or saved.get("case") == case):
+            return _tested(options, saved)
+        if stored:
+            return ""
+        names = [o["name"] for o in options]
+        marks = "\n".join(f"- {o['name']} | must hold: {o['must_hold']} | test: {o['test']} | pass mark: {o['pass_mark']}" for o in options)
+        reply = self.model.ask("mid", prompts.RULE, RULE, f"OPTIONS:\n{marks}\nBOARD:\n{self.board_text(120000)}")
+        ruled = {r["option"].strip().casefold(): r["status"].strip().lower() for r in reply["rulings"]
+                 if r["status"].strip().lower() in ("met", "failed")}
+        rulings = {name: ruled.get(name.casefold(), "open") for name in names}
+
+        def rank(i):
+            turn = i % len(options)                   # each ranker sees another option first
+            listing = "\n".join(f"- {o['name']}: {o['what']}" for o in options[turn:] + options[:turn])
+            return self.model.ask(("strong", "mid", "strong")[i], prompts.RANK, RANK, (
+                f"OPTIONS:\n{listing}\nRULINGS: {json.dumps(rulings, ensure_ascii=False)}\nQuestion: {self.question}\n"
+                f"{self.intent_text()}{case}RESEARCH IN SHORT:\n{self.digest(20000)}"))["order"]
+
+        orders = [known for i in range(3) if (known := _known(self._safe(rank, i) or [], names))]
+        points = borda(orders, names)
+        ranking = dict(order=sorted(names, key=lambda n: (rulings[n] == "failed", -points[n])), points=points, rulings=rulings,
+                       agree=len(orders) == 3 and len({order[0] for order in orders}) == 1, case=case)
+        self.b("analysis", run_id=self.run_id, kind="options", title="Ranking", body=ranking)
+        return _tested(options, ranking)
+
     def red_team(self, leading):
         # The attack writes web queries. When the owner gave files, it sees the conclusion as the public evidence shows it.
         shown = self.digest(20000, public=True) if self.owner_material() or self._told() else leading
@@ -1788,12 +1848,14 @@ class Engine:
         facts = self.frame.get("owner_facts") or []
         # The desk's own points replace that list, also when none of them is to be shown.
         desk = "owner_said" in self.frame and any(p["kind"] in asking.OWNER_KINDS for p in asking.points(self))
-        stand = prompts.ANSWER_STAND if meeting else ""
+        team = meeting and not meeting.startswith("OPTIONS, TESTED")     # the tested options can stand without a meeting
+        stand = prompts.ANSWER_STAND if team else ""
         outline = "\n".join(f"- {part}" for part in committee.house_for(self)["report"])
-        views = (prompts.ANSWER_VIEWS if meeting else "") + (prompts.ANSWER_CASE if case else "")
+        views = (prompts.ANSWER_VIEWS if team else "") + (prompts.ANSWER_CASE if case else "")
         intent = self.intent_text()
         views += prompts.ANSWER_INTENT if intent else ""
         decision = "" if self.frame.get("is_forecast") else prompts.ANSWER_OPTIONS
+        decision += prompts.ANSWER_TESTED if "OPTIONS, TESTED" in meeting else ""
         try:
             text = self.model.ask("strong", (
                 prompts.ANSWER.format(language=language, style=prompts.PERSIAN if self.language == "fa" else "", today=_now().date(),
@@ -2101,14 +2163,15 @@ class Engine:
         hypotheses = self._safe(self.hypotheses_matrix)
         scorecard = self._safe(self.scorecard)
         case = self._safe(self.case_model) or ""
+        tested = self._safe(self.rule_options, case) or ""
         room = self._meet()
         red = self.red_team(committee.summary(room)[:6000] if room else self.answer_draft()[:3000])
         forecast = self.forecast(red)                # its estimators do not see the seats' figures: two independent numbers
         integration = self.integrate(scorecard, hypotheses, forecast)
-        decision = self._safe(committee.decide, self, room, forecast, integration, red, case) if room else None
+        decision = self._safe(committee.decide, self, room, forecast, integration, red, case + tested) if room else None
         self.tidy()                                  # the red team may have added a need and a lens
         points = self._safe(asking.close, self) or ""
-        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision), case, points)
+        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision) + tested, case, points)
         self.b("snapshot", run_id=self.run_id, answer=answer[:40000])
         self._save_text(f"{self.run_id}.answer.md", answer)
         # What the answer leaves out on purpose is kept: how it was reached, and where the research was weak.
@@ -2175,13 +2238,14 @@ class Engine:
         self.close_open()
         self.dismiss_leads("dismissed: a revision adds no research")
         case = self._safe(self.case_model, False, True) or ""
+        tested = self._safe(self.rule_options, case, True) or ""
         room = self._meet()
         forecast = self.bodies("forecast_inputs").get("Independent estimates of the key event")
         integration = self.bodies("integrator").get("Integration and deception check")
         red = self.bodies("red_team").get("Red team")
-        decision = self._safe(committee.decide, self, room, forecast, integration, red, case) if room else None
+        decision = self._safe(committee.decide, self, room, forecast, integration, red, case + tested) if room else None
         points = self._safe(asking.close, self) or ""
-        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision), case, points)
+        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision) + tested, case, points)
         if self.writer_failed:                       # the research notes must not replace an answer that was written
             raise EngineStopped("model", "The final writing step failed; the earlier answer is kept.")
         self.b("snapshot", run_id=self.run_id, answer=answer[:40000])
@@ -2372,6 +2436,30 @@ class Engine:
             lessons.append(f"Hosts that blocked: {', '.join(bad)}; use archives, feeds or equivalents")
         lessons.append(f"Run used {self.model.calls} model calls with {self.model.escalations} escalations")
         return lessons
+
+
+def _known(order, names):
+    """A ranker's order in the options' own names, each once; a name it made up is left out."""
+    by = {name.strip().casefold(): name for name in names}
+    return list(dict.fromkeys(by[n.strip().casefold()] for n in order if n.strip().casefold() in by))
+
+
+def borda(orders: list[list[str]], names: list[str]) -> dict[str, int]:
+    """Points by place, added over the orders, so that no single ranker decides."""
+    points = dict.fromkeys(names, 0)
+    for order in orders:
+        for place, name in enumerate(_known(order, names)):
+            points[name] += len(names) - place
+    return points
+
+
+def _tested(options, ranking):
+    by = {o["name"]: o for o in options}
+    note = ("No ranking came back; the order is the one the options were listed in." if not any(ranking["points"].values()) else
+            "All three rankings put the same option first." if ranking["agree"] else "Not all three rankings put the same option first.")
+    rows = [f"{i}. {name}: {by[name]['what']} | condition: {by[name]['must_hold']} | mark set before the research: {by[name]['pass_mark']} | "
+            f"{ranking['rulings'][name]}" for i, name in enumerate((n for n in ranking["order"] if n in by), 1)]
+    return "\n".join(["OPTIONS, TESTED against marks set before the research:", *rows, note]) + "\n"
 
 
 def _topic(topic):

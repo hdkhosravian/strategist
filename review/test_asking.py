@@ -906,5 +906,88 @@ class IntentTests(DeskCase):
         self.assertEqual(["OWNER'S INTENT" in call.args[3] for call in ask.call_args_list], [False, True])
 
 
+class OptionTests(DeskCase):
+    OPTIONS = dict(options=[
+        dict(name="Stay and renegotiate", what="ask for a three-year lease", family="the owner's idea", must_hold="the landlord accepts under 55 million",
+             test="What did comparable shops on this street renew at this year?", pass_mark="at least two renewals under 55 million"),
+        dict(name="Leave now", what="move before March", family="exit", must_hold="a comparable shop costs under 60 million",
+             test="What do comparable shops nearby cost?", pass_mark="three listings under 60 million"),
+        dict(name="Do nothing", what="let the lease run out", family="do nothing", must_hold="the rent cannot be raised before March",
+             test="Can the rent be raised within the term?", pass_mark="the law bars it"),
+        dict(name="Sublet half", what="share the space", family="not mentioned", must_hold="subletting is allowed",
+             test="Is subletting allowed without consent?", pass_mark="the law allows it")])
+
+    def test_options_come_first_and_their_tests_join_the_map_as_proposals(self):
+        eng = self.start(is_forecast=False, intent=IntentTests.INTENT, owner_said="Reserve is six months.", owner_facts=["What does clause 7 say?"])
+        with mock.patch.object(eng.model, "ask", return_value=self.OPTIONS) as ask:
+            checks = eng.option_checks()
+            self.assertEqual(eng.option_checks(), checks)                    # a resumed run does not ask again
+        self.assertEqual(ask.call_count, 1)
+        for private in ("OWNER'S INTENT", "keep the shop", "Reserve is six months", "clause 7"):
+            self.assertNotIn(private, ask.call_args.args[3])
+        operator, first = checks[0]
+        self.assertEqual((len(checks), operator, first["lens"], first["title"]), (4, "strategy", "Options", "Test of the option: Stay and renegotiate"))
+        self.assertIn("Pass mark, set before the search: at least two renewals under 55 million", first["question"])
+
+    def test_a_forecast_and_a_quick_run_get_no_options(self):
+        for frame, tier in ((dict(is_forecast=True), "standard"), (dict(is_forecast=False), "quick")):
+            eng = self.start(**frame)
+            eng.tier = tier
+            with mock.patch.object(eng.model, "ask") as ask:
+                self.assertEqual((eng.option_checks(), eng.rule_options()), ([], ""))
+            ask.assert_not_called()
+            eng.release()
+
+    def test_the_ranking_is_pooled_by_code_and_a_failed_option_is_last(self):
+        eng = self.start(is_forecast=False)
+        eng.b("analysis", run_id=eng.run_id, kind="options", title="Options", body=self.OPTIONS)
+        rulings = dict(rulings=[dict(option="Stay and renegotiate", status="met", evidence="two renewals at 52"), dict(option="Leave now", status="failed", evidence="listings at 80"),
+                                dict(option="Do nothing", status="unclear", evidence="-"), dict(option="No such option", status="met", evidence="-")])
+        orders = [dict(order=["Leave now", "Stay and renegotiate", "Sublet half", "Do nothing"], why="w"),
+                  dict(order=["Stay and renegotiate", "Sublet half", "Do nothing", "Leave now", "Invented"], why="w"),
+                  dict(order=["Sublet half", "Stay and renegotiate", "Leave now"], why="w")]
+        with mock.patch.object(eng.model, "ask", side_effect=[rulings, *orders]) as ask:
+            text = eng.rule_options("")
+        saved = eng.bodies("options")["Ranking"]
+        self.assertEqual(saved["order"], ["Stay and renegotiate", "Sublet half", "Do nothing", "Leave now"])
+        self.assertEqual(saved["points"], {"Stay and renegotiate": 10, "Sublet half": 9, "Leave now": 7, "Do nothing": 3})
+        self.assertEqual(saved["rulings"], {"Stay and renegotiate": "met", "Leave now": "failed", "Do nothing": "open", "Sublet half": "open"})
+        self.assertFalse(saved["agree"])
+        self.assertTrue(text.startswith("OPTIONS, TESTED against marks set before the research:"))
+        self.assertEqual(eng.rule_options("", stored=True), text)                    # a revision reads the ranking back and asks nobody
+        shown = [call.args[3] for call in ask.call_args_list[1:]]
+        self.assertEqual({s.index("Leave now") < s.index("Sublet half") for s in shown}, {True, False})     # each ranker sees another order
+        with mock.patch.object(eng.model, "ask", side_effect=[dict(text="answer"), dict(edits=[])]) as ask:
+            eng.write_answer(None, None, None, text)
+        self.assertIn("built from OPTIONS, TESTED", ask.call_args_list[0].args[1])
+
+    def test_the_ranking_stays_out_of_what_a_search_is_written_from(self):
+        eng = self.start(is_forecast=False)
+        eng.b("analysis", run_id=eng.run_id, kind="options", title="Ranking", body=dict(order=["SECRET-RANK"]))
+        for text in (eng.board_text(), eng.board_text(public=True), eng.digest(), eng.digest(public=True)):
+            self.assertNotIn("SECRET-RANK", text)
+
+    def test_a_weak_reply_and_failed_rankers_lose_no_ruling(self):
+        eng = self.start(is_forecast=False)
+        options = [dict(self.OPTIONS["options"][0], name=name) for name in ("Stay", "", " stay ", "Leave")]
+        eng.b("analysis", run_id=eng.run_id, kind="options", title="Options", body=dict(options=options))
+        rulings = dict(rulings=[dict(option=" STAY", status="Failed ", evidence="e"), dict(option="stay", status="unsure", evidence="e")])
+        with mock.patch.object(eng.model, "ask", side_effect=[rulings, *[engine.EngineError("down")] * 3]):
+            text = eng.rule_options("")
+        saved = eng.bodies("options")["Ranking"]
+        self.assertEqual((saved["order"], saved["rulings"], saved["agree"]), (["Leave", "Stay"], {"Stay": "failed", "Leave": "open"}, False))
+        self.assertIn("No ranking came back", text)
+        with mock.patch.object(eng.model, "ask") as ask:
+            self.assertEqual(eng.rule_options(""), text)                    # a resumed run with the same case model keeps it
+        ask.assert_not_called()
+
+    def test_one_usable_option_makes_no_table(self):
+        eng = self.start(is_forecast=False)
+        eng.b("analysis", run_id=eng.run_id, kind="options", title="Options", body=dict(options=self.OPTIONS["options"][:1] * 2))
+        with mock.patch.object(eng.model, "ask") as ask:
+            self.assertEqual(eng.rule_options(""), "")
+        ask.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

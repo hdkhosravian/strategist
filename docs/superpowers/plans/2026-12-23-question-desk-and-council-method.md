@@ -966,7 +966,7 @@ Engine.rule_options(self, case: str = "", stored: bool = False) -> str     # tex
   - In `_run()`: `tested = self._safe(self.rule_options, case) or ""` after the case model; `tested` is appended to the text that `committee.decide` gets as `case` and to the `meeting` text of `write_answer`. In `revise()` the same, with `self.rule_options(case, stored=True)`: a revision reuses the ranking.
   - `prompts.ANSWER_TESTED`, exact text, appended to the writer's `decision` part when the meeting text holds `OPTIONS, TESTED`: `" The table of options is built from OPTIONS, TESTED: the same options in the pooled order, each with its condition, the mark that was set before the research and whether the evidence met it. Say which option not to take, and why."`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 class OptionTests(DeskCase):
@@ -1026,21 +1026,21 @@ class OptionTests(DeskCase):
 
 In `FakeModel.reply` add replies for the three schemas: `OPTIONS` returns two options (`"Wait"` and `"Act"`, with any text in the other fields), `RULE` returns `dict(rulings=[])`, `RANK` returns `dict(order=["Wait", "Act"], why="w")`.
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.OptionTests -v`
 Expected: `AttributeError: 'Engine' object has no attribute 'option_checks'`.
 
-- [ ] **Step 3: Write the two methods, `borda`, the three instructions and the hooks**
+- [x] **Step 3: Write the two methods, `borda`, the three instructions and the hooks**
 
 `prompts.OPTIONS` asks for four to six options that a person in this position really has: doing nothing, the person's own idea, a smaller or staged version, and at least one that the question does not mention and that most advice would not give. For each: `name`, `what`, `family`, `must_hold` (the one condition it depends on most), `test` (the observation that would show whether the condition holds, worded as a question that public sources can answer and that carries no detail of the person), `pass_mark` (what result counts as met, fixed now). `prompts.RULE` explains `rulings`, `option`, `status` (met, failed or open, judged only against the mark that was set) and `evidence`. `prompts.RANK` explains `order` (every option, best first, for this person's intent) and `why`.
 
-- [ ] **Step 4: Run the tests and see them pass**
+- [x] **Step 4: Run the tests and see them pass**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking test_prompts test_engine test_board -v`
 Expected: `OK`.
 
-- [ ] **Step 5: Run the gate and commit**
+- [x] **Step 5: Run the gate and commit**
 
 ```bash
 git add council/board.py council/engine.py council/prompts.py review/test_asking.py review/test_engine.py
@@ -1410,3 +1410,7 @@ Task 7: the case model sees the intent only in its final run, not as a draft, be
 Task 7: for the research test the intent's values count as the owner's words, beside `owner_said`; the list under `assumed` holds field names and does not count.
 Task 7: an assumed field with an empty value raises no point; values are put on one line.
 Task 7: the schema takes `intent` as any value and `asking.clean_intent` keeps only the filled fields before the frame is stored, so a gap in it cannot refuse the frame; the field names and their types are told to the model by the prompt alone.
+Task 8: an option with an empty name, or one already listed (case and outer spaces aside), is left out, and at most six are read; fewer than two give no table. Rulings and rankers' names are matched the same way.
+Task 8: a failed ranking call is left out of the pool; with no ranking the options keep their own order, failed ones last. The saved ranking also holds the case model text, and a run asks again only when that text changed (a revision always reuses it).
+Task 8: the rankers are also given the question, after the rulings, since a run without an intent would not tell them what is asked.
+Task 8: tested options without a meeting do not turn on the writer's parts about the team (ANSWER_STAND, ANSWER_VIEWS).

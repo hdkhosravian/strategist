@@ -44,6 +44,12 @@ class FakeModel:
             return dict(resolution="Acknowledged strike before 2027-03-31", horizon_end="2027-03-31", field="geopolitics",
                         is_forecast=True, event="Acknowledged strike", event_by="2027-03-31", paths=["US", "Israel"],
                         actors=["US", "Iran"], hypotheses=["war", "coercion", "deal"], terms_en=["iran strike"], terms_fa=["حمله"])
+        if schema is engine.OPTIONS:
+            return dict(options=[dict(name=name, what="w", family="f", must_hold="m", test="t", pass_mark="p") for name in ("Wait", "Act")])
+        if schema is engine.RULE:
+            return dict(rulings=[])
+        if schema is engine.RANK:
+            return dict(order=["Wait", "Act"], why="w")
         if schema is engine.NEEDS:
             operator = task.split("'")[1] if "'" in task else f"lens{n}"
             if "Inside the lens" in task:
