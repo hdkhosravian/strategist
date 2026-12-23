@@ -182,13 +182,57 @@ Decisions that keep the door open:
 - Later storage: one new table for messages (sender, recipient, node, kind, body, the message it replies to, state). An owner's message to an agent is answered by one model call that sees that agent's rows for the node; it is counted against the run's budget and is never needed for the run to finish. An agent's question to the owner is delivered to the engine between phases, as owner requests are today.
 - Text typed by the owner and text written by an agent are both shown as text, never as markup, like everything else on the page.
 
+### Questions to the owner: the question desk
+
+Status: proposed on 2026-12-23 after the owner asked how an agent could ask a clarifying question without every agent asking, without an endless chain of questions and without ordinary questions reaching them. The owner wants to answer only what is vital and leave the rest to the system. Not approved, not built.
+
+What happens today, measured on the board (21 stored runs):
+
+- Three places in the engine write an `owner_request`: the opening step (facts only the owner has, at most five), the step that selects the research list (at most five more, eight in all, duplicates dropped when 80% of the words match), and `estimate()`, which writes one for every need whose research found nothing, with no limit.
+- Nothing waits. The owner answers in the chat for the next turn, or drops files in the run's inbox, which the engine reads at the start of each research round.
+- 187 owner requests in 14 runs. 180 of them come from `estimate()` and are research tasks, not questions for a person ("fit weekly log gold on two series and report both gaps"). One run holds 60. The gold run's three lists ask for the contract size of the same symbol three times in different words, because the duplicate check compares words.
+- The chair asks three to five questions in its first take (`skills/strategy-council/references/method.md`). The interactive `clarify` tool was taken out of the API path because a question that waits for an answer stalled the turn (`docs/qa/findings.md`).
+
+So the flood the owner fears is already in the record. It has not been felt because nothing waits and nothing shows a counter. The view will show one.
+
+What published work says. These are preprints with small samples; they give direction, not constants.
+
+- Ask only when the expected gain of the answer is larger than the cost of asking. In one study this rule beat a fixed number of questions when a question was cheap and lost when a question was expensive. Our reading: an owner for whom each question is expensive is better served by strict limits in code than by a model's own estimate of a question's worth. (https://arxiv.org/abs/2601.06407)
+- Timing decides the worth of an answer. Information about the goal given after 10% of a run brought success close to the fully informed case (0.78 against 0.80, and 0.40 with none); given after 30% it brought 0.50. Missing inputs kept some worth until about the middle of the run. The same study saw one model ask in 52% of sessions, one in 23% and one in none. (https://arxiv.org/abs/2605.07937)
+- Agents should ask each other first. Short questions at the handoff between two agents raised results by about three points for less than 10% extra cost, with a penalty for repeated questions. (https://arxiv.org/abs/2510.07593)
+- In a multi-agent research system only the lead speaks with the person, and a lead that waits for its workers is the bottleneck. (https://www.anthropic.com/engineering/built-multi-agent-research-system)
+- Research products ask before the research starts, two or three questions, only when the request is unclear, with a limit on turns and a switch to turn it off. (https://developers.openai.com/cookbook/examples/deep_research_api/introduction_to_deep_research_api_agents, https://docs.nvidia.com/aiq-blueprint/2.2.1/architecture/agents/clarifier.html)
+- A framework's interrupt pauses a node until someone answers, with no time limit, and runs the node again from its start afterwards. (https://docs.langchain.com/oss/python/langgraph/interrupts)
+
+Approaches:
+
+1. Questions only before the run starts. The simplest, and what research products do. A fact that only the owner has and that the research uncovers later can no longer be asked for.
+2. Any agent may stop and wait for the owner. One call in a framework. It gives the flood, and a run that hangs when the owner is away.
+3. A question desk: one gate that every question passes, a fixed budget, questions that carry their own default, and no waiting in the middle of a run. Recommended, and described below.
+
+The rules of the desk:
+
+- One gate. No agent addresses the owner. An agent that lacks something files a card: the question in one sentence, the needs it holds up, its kind (goal, limit, a fact only the owner has, a preference), two to four possible answers with what each changes in the conclusion, and the assumption the agent works on in the meantime. Code refuses a card with no assumption, and a card whose answers all lead to the same conclusion.
+- A ladder before the owner. The gate first looks for the answer in what the owner already said, the files they gave, earlier answers and the facts kept from earlier runs. Then it asks whether research can find it; if so the card becomes a need. Then whether another agent or the board holds it. Then whether the work can go on under the assumption, or be computed for both answers; when both give the same conclusion the card is closed. Only what is left can reach the owner.
+- The bar. A card reaches the owner only when it sits on a need marked decisive, only the owner can know the answer, and the answers lead to different conclusions. Cards are ranked by the fields the needs already carry, value times uncertainty. Every other card becomes an assumption that the answer states in plain words, with how the answer changes if it is wrong.
+- A budget in code. At most three questions before the run starts, on one screen, and none when the question is already clear. At most two more during the run, in one batch at a phase boundary, and none after half of the deadline has passed. The total is fixed, so a chain of questions ends. An answer cannot open a new card on the same need. Two cards that ask for the same thing in different words are merged by the gate's own model call, not by counting words. The owner has one setting: never ask, ask only what is vital (the default), or ask more.
+- Who waits. Before the start the whole run waits, because nothing is spent yet and questions about the goal lose their worth first. The owner can say "proceed" and the run starts on its assumptions. During the run nobody waits: the branch goes on under its assumption. An answer that arrives is applied at the start of the next round, where inbox files are read today. When it equals the assumption nothing changes. When it differs, only the needs named on the card are worked again. For a need where work under a wrong assumption would be thrown away, the need can be set aside until the next round or a time limit while the workers take other needs; then the assumption applies. The whole run never waits in the middle.
+- The form. Each question is multiple choice. The recommended answer is first and is the assumption. Each answer says in a few words what it changes. There is a free-text answer, and "you decide" for one question and for all of them. The same card is shown in the view's list of questions for the owner and as text in the chat. In the message shape above it is a message of kind question with its answers and its default; the reply is a message of kind answer that points to it.
+- Between agents. A question from one agent to another goes on the board, gets one reply, and ends in a board row such as a verdict or a position. It counts against the run's limit on model calls. The committee already works this way: position, objection, final position.
+- Memory. An answer that holds across runs, such as the owner's loss limit, horizon or account terms, is kept as a standing fact and found on the first rung of the ladder next time. A kind of question the owner keeps skipping is asked less.
+- `estimate()` passes through the same gate. Research that failed is a gap in the answer, not a question, unless only the owner can hold the fact.
+
+Checks when it is built, none of which needs a live run: unit tests of the gate (budget, merging, one level deep, refusal without an assumption, the time window), and a replay of the stored runs through the gate that counts the questions which survive. The target is five or fewer in every run, against 60 today in the worst one.
+
+Open for the owner: the two numbers of the budget (three before, two during), and whether a costly need is set aside for an answer or always goes on under its assumption.
+
 ## Order of work
 
 1. Replay of a stored run in a browser tab: event extraction, stream, page, drawer. Judged by the owner on the gold run. No model calls.
 2. Following a run in progress, and the link in the chat.
 3. The frame inside the Open WebUI message, after checking with a prepared chat how this version shows an embed.
 4. "Thinking now": a hook in the engine's one model-call function, and the chair's turns without the engine.
-5. Talking with agents: the message table, the route for sending, and the answers. A separate design, written when the owner asks for it.
+5. Talking with agents: the question desk first (it needs no sending from the page to cut today's flood), then the message table, the route for sending, and the answers. A separate design, written when the owner asks for it.
 
 ## Checks
 
