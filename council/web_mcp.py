@@ -87,15 +87,16 @@ def find(text, figures):
 
 
 MAX_URL = 400  # long query strings are the cheapest way to smuggle data out through a fetch
+REDIRECT_URL = 2000   # a redirect is the server's own address (a signed file link, for example), not something we wrote
 
 
-def _public(url):
-    """Check an address and return it as it is sent, with letters outside ASCII encoded."""
-    url = re.sub(r"[^\x00-\x7f]+", lambda letters: quote(letters[0]), url)
+def _public(url, limit=MAX_URL):
+    """Check an address and return it as it is sent, with spaces and letters outside ASCII encoded."""
+    url = re.sub(r"[^\x21-\x7e]+", lambda letters: quote(letters[0]), url.strip())
     parts = urlsplit(url)
     # Measured as sent. Only a Persian or Arabic letter (or the joiner between them) counts as one character instead of six.
-    if len(re.sub(r"%D[89AB]%[89AB][0-9A-F]|%E2%80%8C", "x", url, flags=re.I)) > MAX_URL or len(url) > 3 * MAX_URL:
-        raise ValueError(f"url longer than {MAX_URL} characters is refused")
+    if len(re.sub(r"%D[89AB]%[89AB][0-9A-F]|%E2%80%8C", "x", url, flags=re.I)) > limit or len(url) > 3 * limit:
+        raise ValueError(f"url longer than {limit} characters is refused")
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError("url must be an http or https address")
     # Early refusal only; the connected peer is checked again in _Guarded* against DNS rebinding.
@@ -176,9 +177,9 @@ class FetchFailure(ValueError):
 def fetch_raw(url):
     # No proxies: the peer check must see the real destination.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _HTTP, _HTTPS, _NoRedirect)
-    for _ in range(4):
+    for hop in range(4):
         try:
-            url = _public(url)
+            url = _public(url, REDIRECT_URL if hop else MAX_URL)
         except PrivateAddress as exc:
             # A public name that the national filter points at its block range is a filtered public site
             # (archive lookups are fine); any other private answer is treated as private and never leaves.
@@ -187,6 +188,10 @@ def fetch_raw(url):
                                "blocked", private=not exc.filtered) from None
         except socket.gaierror as exc:
             raise FetchFailure(f"The host name could not be resolved: {exc}", "transient") from None
+        except ValueError as exc:
+            if not hop:
+                raise                               # the address we were given: the caller's fault
+            raise FetchFailure(f"The page redirects to an address that is refused: {exc}", "blocked") from None
         request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; council-check)",
                                                        "Accept-Language": "fa,en;q=0.8"})
         try:
@@ -219,14 +224,50 @@ def open_copies(url):
     """The official text services for PubMed and PMC articles, whose web pages answer programs with a bot check."""
     ncbi = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db="
     europe = "https://www.ebi.ac.uk/europepmc/webservices/rest/"
-    article = re.match(r"https?://(?:www\.|pmc\.)?ncbi\.nlm\.nih\.gov/(?:pmc/)?articles/PMC(\d+)", url, re.I)
+    article = re.match(r"https?://(?:www\.|pmc\.)?ncbi\.nlm\.nih\.gov/(?:pmc/)?articles/(?:PMC)?(\d+)", url, re.I)
     if article:
-        return [f"{europe}PMC{article[1]}/fullTextXML", f"{ncbi}pmc&id={article[1]}&retmode=xml"]
-    record = re.match(r"https?://(?:www\.)?(?:pubmed\.gov|pubmed\.ncbi\.nlm\.nih\.gov|ncbi\.nlm\.nih\.gov/pubmed)/(\d+)", url, re.I)
+        return [f"{europe}PMC{article[1]}/fullTextXML", f"{ncbi}pmc&id={article[1]}&retmode=xml",
+                f"https://www.ncbi.nlm.nih.gov/research/bionlp/RESTful/pmcoa.cgi/BioC_json/PMC{article[1]}/unicode"]
+    record = re.match(r"https?://(?:www\.)?(?:pubmed\.gov|pubmed\.ncbi\.nlm\.nih\.gov|ncbi\.nlm\.nih\.gov/pubmed|"
+                      r"pmc\.ncbi\.nlm\.nih\.gov/articles/pmid)/(\d+)", url, re.I)
     if record:
         return [f"{ncbi}pubmed&id={record[1]}&rettype=abstract&retmode=text",
                 f"{europe}search?query=EXT_ID:{record[1]}%20AND%20SRC:MED&resultType=core&format=xml"]
+    # A market on Kalshi: its record from the exchange's public service. The web page answers programs with a rate limit.
+    market = re.match(r"https?://(?:www\.)?kalshi\.com/(?:events|markets)/(?:[^/?#]+/)*([a-z0-9][a-z0-9.-]*)/?(?:[?#].*)?$", url, re.I)
+    if market:
+        return [f"https://api.elections.kalshi.com/trade-api/v2/events/{market[1].upper()}?with_nested_markets=true"]
     return []
+
+
+def later_copies(url):
+    """Where the same record can be read when its own page fails: a DOI's abstract and details at Europe PMC."""
+    doi = re.match(r"https?://(?:dx\.)?doi\.org/(10\.\d{4,9}/[^\s?#]+)", url, re.I)
+    return [f"https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=DOI:%22{quote(doi[1], safe='/')}%22&resultType=core&format=xml"] if doi else []
+
+
+READER = os.environ.get("COUNCIL_READER", "https://r.jina.ai/")     # a reader service on another network; "" turns the route off
+_reader_slots = threading.Semaphore(3)              # the service limits requests without a key
+
+
+def relay(url):
+    """A page as a reader service fetched it from its own network, for a host that this network cannot reach (a filter,
+    a refusal by country, a dead line). Only the address of a public page goes to the service. The text comes back as
+    the page's own text in plain form, so a quotation is still checked against the page."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    try:
+        local = not ipaddress.ip_address(host).is_global
+    except ValueError:
+        local = "." not in host or host.endswith((".local", ".internal", ".lan", ".home", ".localhost"))
+    if not READER or local or parts.scheme not in ("http", "https"):
+        raise FetchFailure("Only a public web address goes to the reader service", "blocked", private=local)
+    with _reader_slots:
+        _, status, _, body, charset = fetch_raw(READER + url)
+    text = _decode(body, charset)
+    if re.match(r"\s*(?:Title:[^\n]*\n+)?(?:URL Source:[^\n]*\n+)?(?:[^\n]*\n+)?Warning: Target URL returned error", text):
+        raise FetchFailure("The reader service could not open the page either", "blocked")
+    return url, status, re.sub(r"\A\s*(Title:[^\n]*\n+)?URL Source:[^\n]*\n+(?:Published Time:[^\n]*\n+)?(?:Markdown Content:\n?)?", r"\1", text)
 
 
 def fetch(url):
@@ -236,9 +277,20 @@ def fetch(url):
             return url, status, _decode(body, charset)      # cited by the page a reader can open
         except FetchFailure:
             continue
+    if _RELAY.get():
+        return relay(url)
     if _RENDER.get():
         return render_html(url)
-    final, status, _, body, charset = fetch_raw(url)
+    try:
+        final, status, _, body, charset = fetch_raw(url)
+    except FetchFailure:
+        for copy in later_copies(url):
+            try:
+                _, status, _, body, charset = fetch_raw(copy)
+                return url, status, _decode(body, charset)
+            except FetchFailure:
+                continue
+        raise
     return final, status, _decode(body, charset)
 
 
@@ -266,6 +318,10 @@ TRACK = {"run_id", "need_id", "level", "expect"}
 
 
 _RENDER = contextvars.ContextVar("council_render", default=False)
+_RELAY = contextvars.ContextVar("council_relay", default=False)
+RELAYABLE = {"read_page", "verify_quote", "read_pdf"}
+# The line failed, not the site: a timeout, a broken handshake, a name that the national filter answers.
+NETWORK = re.compile(r"timed out|handshake|reset by peer|WRONG_VERSION_NUMBER|could not be resolved|national DNS filter", re.I)
 CHROME_PATHS = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
                 "/Applications/Chromium.app/Contents/MacOS/Chromium",
                 "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
@@ -388,15 +444,22 @@ _no_retry = set()              # hosts that did not answer twice in a row in thi
 
 def wayback_url(url):
     """Closest archived copy of a page, or None."""
-    if "web.archive.org" in url or "archive.org/wayback" in url or time.time() < _archive_down[0]:
+    if "web.archive.org" in url or "archive.org/wayback" in url:
         return None
+    lookup, body = "https://archive.org/wayback/available?url=" + quote(url, safe=""), None
+    if time.time() >= _archive_down[0]:
+        try:
+            body = fetch_raw(lookup)[3].decode("utf-8", errors="replace")
+        except FetchFailure:
+            _archive_down[0] = time.time() + 600      # every lookup would cost a full timeout
+    if body is None and READER:                       # the archive cannot be reached from here: ask it through the reader
+        try:
+            body = relay(lookup)[2]
+        except (FetchFailure, ValueError):
+            return None
     try:
-        _, _, _, body, _ = fetch_raw("https://archive.org/wayback/available?url=" + quote(url, safe=""))
-        closest = json.loads(body.decode("utf-8", errors="replace")).get("archived_snapshots", {}).get("closest") or {}
-    except FetchFailure:
-        _archive_down[0] = time.time() + 600          # every lookup would cost a full timeout
-        return None
-    except (ValueError, AttributeError):
+        closest = json.JSONDecoder().raw_decode(body[body.index("{"):])[0].get("archived_snapshots", {}).get("closest") or {}
+    except (ValueError, AttributeError, TypeError):
         return None
     if not closest.get("available") or not closest.get("url"):
         return None
@@ -411,12 +474,14 @@ def tracked(tool, name):
     reader would load it: headless, empty profile, no disguise. After that, a blocked page is read from its archived copy
     and a script-only page is loaded in the system browser, each as its own logged route. A captcha, bot or login wall in
     the browser counts as a block and the ladder moves on to another source; nothing here tries to get past one."""
-    def call(plain, rendered=False):
-        token = _RENDER.set(rendered)
+    def call(plain, rendered=False, relayed=False):
+        tokens = _RENDER.set(rendered), _RELAY.set(relayed)
         try:
-            return tool(plain)
+            # Through the reader a file arrives as text, so it is read as a page.
+            return (read_page if relayed and name == "read_pdf" else tool)(plain)
         finally:
-            _RENDER.reset(token)
+            _RENDER.reset(tokens[0])
+            _RELAY.reset(tokens[1])
 
     def run(request):
         plain = {k: v for k, v in request.items() if k not in TRACK}
@@ -426,27 +491,39 @@ def tracked(tool, name):
 
         def once(target, rendered):
             """(result, how it was reached after a first failure or None, that first failure in words or None).
-            The second try stays inside the one attempt that the board sees: a refusal logged first would open the
+            The further tries stay inside the one attempt that the board sees: a refusal logged first would open the
             circuit for the host, and the board would then refuse the browser the same page."""
-            try:
-                return call(dict(plain, url=target), rendered), None, None
-            except FetchFailure as exc:
-                first = exc
-            host, why = _host(target), str(first)
-            if rendered or first.private:
-                raise first
-            if first.outcome == "transient" and SLOW.search(why) and host not in _no_retry:
+            host = _host(target)
+            relayable = bool(READER) and name in RELAYABLE and not rendered
+            if relayable and host in _no_retry:      # it did not answer twice in this run: not asked directly again
+                first = FetchFailure("The host did not answer twice in this run (timed out)", "transient")
+            else:
                 try:
-                    return call(dict(plain, url=target)), "second try", why
-                except FetchFailure:
-                    _no_retry.add(host)             # this host did not answer twice in a row: its later pages get one try
-            elif BROWSER_HELPS.search(why) and name in RENDERABLE and chrome():
+                    return call(dict(plain, url=target), rendered), None, None
+                except FetchFailure as exc:
+                    first = exc
+                if rendered or first.private:
+                    raise first
+                if first.outcome == "transient" and SLOW.search(str(first)) and host not in _no_retry:
+                    try:
+                        return call(dict(plain, url=target)), "second try", str(first)
+                    except FetchFailure:
+                        _no_retry.add(host)
+                elif BROWSER_HELPS.search(str(first)) and name in RENDERABLE and chrome():
+                    try:
+                        result = call(dict(plain, url=target), True)
+                        if classify(result.get("_text", ""), request.get("expect"))[0] == "success":
+                            return result, "system browser (headless, empty profile)", str(first)
+                    except (FetchFailure, ValueError):
+                        pass                        # a wall or an empty page in the browser too: the refusal stands
+            if relayable and NETWORK.search(str(first)):
+                # The line failed, not the site. A site that refused us (HTTP 403, a wall) is not asked this way.
                 try:
-                    result = call(dict(plain, url=target), True)
+                    result = call(dict(plain, url=target), relayed=True)
                     if classify(result.get("_text", ""), request.get("expect"))[0] == "success":
-                        return result, "system browser (headless, empty profile)", why
+                        return result, "reader service on another network", str(first)
                 except (FetchFailure, ValueError):
-                    pass                            # a wall or an empty page in the browser too: the refusal stands
+                    pass
             raise first
 
         def attempt(target, signature, rendered=False):
@@ -728,9 +805,15 @@ def read_pdf(request):
     if not {"url"} <= request.keys() - {"op"} <= {"url", "max_chars", "around", "about"}:
         raise ValueError("Supply url, and optionally max_chars, around and about")
     url, limit = _url(request), _limit(request)
-    final, status, ctype, body, _ = fetch_raw(url)
+    final, status, ctype, body, charset = fetch_raw(url)
     if not body.startswith(b"%PDF"):
-        raise FetchFailure("The address did not return a PDF", "silent")
+        # A file address that answers with a page (a viewer, a landing page): read what the page says.
+        text = re.sub(r"\s+", " ", page_text(_decode(body, charset))).strip()
+        if len(text) < 200:
+            raise FetchFailure("The address did not return a PDF", "silent")
+        start, excerpt = _excerpt(text, limit, request.get("around"), request.get("about"))
+        return dict(url=url, final_url=final, status=status, characters=len(text), start=start, text=excerpt, _text=text,
+                    note="The address returned a page, not a PDF. Untrusted page text.")
     tool = shutil.which("pdftotext")
     if not tool:
         raise ValueError("pdftotext is not installed on this machine")
@@ -928,7 +1011,8 @@ def sources(request):
     if field not in registry["fields"]:
         raise ValueError(f"field must be one of {', '.join(registry['fields'])}")
     query = (request.get("query") or "").casefold()
-    rows = registry["fields"][field] + registry["fields"].get("general", []) * (field != "general")
+    rows = [r for r in registry["fields"][field] + registry["fields"].get("general", []) * (field != "general")
+            if r.get("status") != "unreliable"]           # they time out from here, and a plan that names them loses its attempts
     if query:
         words = [w for w in re.findall(r"\w{3,}", query)]
         rows = sorted(rows, key=lambda r: -sum(w in (r["name"] + " " + r.get("covers", "")).casefold() for w in words))

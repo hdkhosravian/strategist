@@ -147,6 +147,7 @@ class EngineCase(unittest.TestCase):
             mock.patch.object(engine.desks, "measure", return_value=None),
             mock.patch.object(engine.desks, "event_section", return_value=None),
             mock.patch.object(web_mcp, "wayback_url", return_value=None),
+            mock.patch.object(web_mcp, "READER", ""),          # no test sends an address to the live reader service
         ]
         for p in self.patches:
             p.start()

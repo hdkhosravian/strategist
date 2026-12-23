@@ -389,3 +389,33 @@ The skill is read from where it is installed (`~/.claude/skills/persian-writing`
 
 A correction of the second editor may now delete text: the reply check used to reject an empty replacement, although the editor's brief allows it.
 
+### Tenth round (2026-12-23): other ways to the data when a page does not open
+
+The owner asked whether the data behind pages that do not open can be collected another way. The attempt logs of five runs (four old ones and the gold run in progress) hold 336 pages that were not read:
+
+| Why the page was not read | Pages | Typical hosts |
+|---|---|---|
+| The line failed: timeout or broken handshake | 140 | query1.finance.yahoo.com, ofac.treasury.gov, en.wikipedia.org, archive.org, boj.or.jp |
+| The site refused the program (HTTP 4xx) | 86 | kalshi.com, optioncharts.io, tradingview.com, ssga.com |
+| A bot wall or a script-only page | 81 | wikihoghoogh.net, pmc.ncbi.nlm.nih.gov, stooq.com |
+| Our own handling of the address | 17 | addresses with spaces or Persian letters, a file address that answers with a page |
+| Other (redirect loops, server errors, empty data files) | 12 | dx.doi.org, sums.ac.ir |
+
+The largest group is not a refusal by the site: the host cannot be reached from this network at all. Each cause got the route that fits it, and a refusal by a site is still respected.
+
+| Cause | Route added | Tried on real addresses |
+|---|---|---|
+| A host that this network cannot reach | A reader service on another network (`web_mcp.relay`, r.jina.ai, free and without a key). Only the address of a public page is sent. The page's own text comes back, so a quotation is still checked against it, and the page is cited by its own address. A host that did not answer twice is not asked directly again in the run. Set `COUNCIL_READER=` to turn the route off | wikipedia.org read: 76,422 characters; a second page of the host in 10 seconds instead of 35 |
+| The archive that cannot be reached | The archive's lookup goes through the same reader, so an archived copy of a refused page can be found again | example.com: snapshot found |
+| An address with a space, or a redirect to one | Spaces are encoded like letters outside ASCII | the UCL file that failed as malformed: 54,198 characters |
+| A redirect to a long signed address | A redirect may be up to 2,000 characters; an address we are given stays at 400 | |
+| A file address that answers with a page | The page is read | |
+| A PubMed Central article under another form of its address | `open_copies` knows the forms without the PMC prefix and with a PubMed number, and a third full-text service | both forms read |
+| A market page on Kalshi (rate limit) | Its record from the exchange's public service | 84,969 characters of the record |
+| A DOI whose page loops | Its abstract and details from Europe PMC, cited by the DOI | read |
+| Sources marked unreliable (Yahoo, FRED) | No longer offered to a plan: they time out from here and cost attempts | |
+
+What was not built, on purpose: a way past a site that refused the program (HTTP 403, a bot wall, a login). Those pages go to the browser once and then to another source, as before. wikihoghoogh.net answers every address, also its data interface, with a script page; only the browser reads it.
+
+The reader service is a third party. It sees the addresses of the public pages it is asked for, as a search engine sees the queries; nothing about the owner is sent, and a need that holds an owner's file never fetches at all.
+
