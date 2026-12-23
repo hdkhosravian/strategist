@@ -995,7 +995,7 @@ class Engine:
     def gather(self, need, plan, exclude):
         if _private(need):
             return []
-        wanted = GOOD_DOCS[bool(need["decisive"])]
+        wanted = GOOD_DOCS[bool(need.get("decisive"))]
         docs, tried = [], {_page_key(url) for url in exclude if url}
         routes = []
         for route in sorted(plan["routes"], key=lambda r: r.get("level", 9)):
@@ -1539,7 +1539,9 @@ class Engine:
         self.b("analysis", run_id=self.run_id, kind="red_team", title="Red team", body=dict(attack=attack, ruling=ruling,
                                                                                             new_evidence=len(rows)))
         if need_id:
-            self._safe(self.conclude, dict(id=need_id, title=attack["weakest_assumption"][:150], question=attack["weakest_assumption"], serves=self.frame["resolution"]),
+            # The need as the search made it, with every field a further search asks for: a verdict that calls for one more
+            # look used to fail on a missing field, and the red team's question was then dropped as never reached.
+            self._safe(self.conclude, dict(need, title=attack["weakest_assumption"][:150], question=attack["weakest_assumption"]),
                        "red-team", rows, dict(expectation="Evidence against the conclusion"))
         return dict(attack=attack, ruling=ruling)
 

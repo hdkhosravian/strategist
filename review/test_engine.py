@@ -1039,6 +1039,23 @@ class CaseDepthTests(EngineCase):
         self.assertIn("The reviewer sent this need back. Fix these review findings: no primary source", plan.args[1])
         self.assertNotIn("Fix these review findings", plan.args[3])
 
+    def test_the_red_team_question_is_concluded_also_when_its_verdict_asks_for_one_more_look(self):
+        eng = self.start(field="geopolitics")
+        seen = []
+        real = eng.conclude
+
+        def conclude(need, owner, rows, plan, depth=0, followed=False):
+            seen.append(dict(need))
+            return real(need, owner, rows, plan, depth, followed)
+        with mock.patch.object(eng, "conclude", side_effect=conclude):
+            eng.red_team("The landlord cannot end the lease early.")
+        self.assertTrue(seen and all("decisive" in need and need["title"] for need in seen))
+        self.assertEqual(eng.gather(dict(id=seen[0]["id"], title="t"), dict(queries=[], routes=[]), set()), [])     # a bare need no longer fails
+        db = board.connect(str(self.db))
+        status = db.execute("SELECT status FROM needs WHERE run=? AND title LIKE 'Red team:%'", (eng.run_id,)).fetchone()[0]
+        db.close()
+        self.assertIn(status, ("answered", "gap"))                                     # not left open to be dropped at the end
+
     def test_a_link_that_is_not_a_web_address_is_taken_out_of_the_answer(self):
         eng = self.start()
         text = "ببینید [اینجا](javascript:alert(1)) و [برگه](owner://sheet.txt) و ![نمودار](data:image/png;base64,AAAA) و [محلی](file:///etc/passwd)."
