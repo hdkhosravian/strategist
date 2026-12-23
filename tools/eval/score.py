@@ -42,15 +42,22 @@ def board_criteria(run_id, rerun=None, path=None):
         verified = [e for e in dec_ev if e["opened"] or e["computed"]]
         origins = {n: {e["origin"] for e in primary if e["need"] == n} for n in decisive}
         owners = {n: {r[0] for r in db.execute("SELECT owner FROM verdicts WHERE need=?", (n,))} for n in decisive}
-        urls = {}
+        urls, read = {}, {}
         for e in dec_ev:
             urls.setdefault((e["need"], e["by"]), set()).add(e["url"])
+            if not e["computed"]:                 # a calculation on the shared measured data is not a page that an analyst read
+                read.setdefault((e["need"], e["by"]), set()).add(e["url"])
         owners = {n: {o for o in names if urls.get((n, o))} for n, names in owners.items()}    # a view without evidence is no opinion
-        disjoint = 0
-        for need, names in owners.items():
-            sets = [urls.get((need, o), set()) for o in names]
-            if len(sets) >= 2 and sets[0] and sets[1] and not (sets[0] & sets[1]):
-                disjoint += 1
+
+        def apart(pages):
+            count = 0
+            for need, names in owners.items():
+                sets = [pages.get((need, o), set()) for o in names]
+                count += len(sets) >= 2 and bool(sets[0]) and bool(sets[1]) and not (sets[0] & sets[1])
+            return count
+        # Two analysts are independent on a question when the pages they read do not overlap. `disjoint_rows` is the count
+        # as it was made until 2026-12-23, when both analysts' calculations on the same measured data counted as a shared page.
+        disjoint, disjoint_rows = apart(read), apart(urls)
         kinds = {r[0] for r in db.execute("SELECT DISTINCT kind FROM analyses WHERE run=?", (run_id,))}
         links = db.execute("SELECT outcome FROM links WHERE run=? AND relation='contradicts'", (run_id,)).fetchall()
         red = db.execute("SELECT body FROM analyses WHERE run=? AND kind='red_team'", (run_id,)).fetchone()
@@ -88,6 +95,8 @@ def board_criteria(run_id, rerun=None, path=None):
                 probability=round(min(probability, 100), 1),
                 independence=round(0.6 * pct(disjoint, len(decisive)) + 0.4 * pct(sum(len(o) >= 2 for o in owners.values()),
                                                                                     len(decisive)), 1),
+                independence_rows=round(0.6 * pct(disjoint_rows, len(decisive)) + 0.4 * pct(sum(len(o) >= 2 for o in owners.values()),
+                                                                                              len(decisive)), 1),
                 reproducibility=reproducibility)
 
 
@@ -171,6 +180,7 @@ def main(argv=None):
                    score_claude_judge=combine(scores["claude"]), parts_gpt=judged["gpt"], parts_claude=judged["claude"],
                    claude_minus_gpt={k: round(judged["claude"][k] - judged["gpt"][k], 1) for k in judged["gpt"]},
                    score_with_row_share=combine(dict(panel_mean, access=computed["access_rows"])), old_ruler=combine(old),
+                   score_counting_shared_calculations=combine(dict(panel_mean, independence=computed["independence_rows"])),
                    weights=WEIGHTS, gpt=judged["gpt_detail"], claude=judged["claude_detail"]),
               sys.stdout, ensure_ascii=False, indent=1)
     print()

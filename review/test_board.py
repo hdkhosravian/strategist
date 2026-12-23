@@ -500,6 +500,15 @@ class SecondOpinionTests(unittest.TestCase):
         self.assertTrue(self.closed(run, need, "b", "gap", "low")["closed"])
         self.assertEqual(self.row(need), ("answered", "a says answered", "low", None))
 
+    def test_the_second_analyst_gets_pages_of_its_own(self):
+        run, need = self.prepared()
+        budget = lambda: board.connect(self.path).execute("SELECT budget FROM needs WHERE id=?", (need,)).fetchone()[0]
+        before = budget()
+        self.assertEqual(self.closed(run, need, "a", "answered", "high")["status"], "second_opinion")
+        self.assertEqual(budget(), before + max(4, before // 2))
+        self.assertTrue(self.closed(run, need, "b", "answered", "high")["closed"])
+        self.assertEqual(budget(), before + max(4, before // 2))                  # once, when the question is handed over
+
     def test_a_second_analyst_can_fill_a_gap(self):
         run, need = self.prepared()
         self.assertEqual(self.closed(run, need, "a", "gap", "low")["status"], "second_opinion")

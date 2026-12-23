@@ -560,9 +560,12 @@ def close(db, request):
         confidence = min(confidence, need["confidence"], "moderate" if status != "answered" else "high", key=CONFIDENCE.index)
         answer, status, gap = need["answer"], "answered", None
     final = "second_opinion" if needs_second else status
-    db.execute("UPDATE needs SET status=?, answer=?, confidence=?, likelihood=?, gap=?, timeout=?, closed=? WHERE id=?",
+    # The second analyst gets pages of its own. In the gold run of 2026-12-23 the first analyst had used the whole budget
+    # of five decisive needs, and the second was refused its pages: an opinion without reading is not a second opinion.
+    extra = max(4, need["budget"] // 2) if needs_second else 0
+    db.execute("UPDATE needs SET status=?, answer=?, confidence=?, likelihood=?, gap=?, timeout=?, closed=?, budget=budget+? WHERE id=?",
                (final, answer, confidence, request.get("likelihood"), gap, json.dumps(timeout),
-                _iso() if final != "second_opinion" else None, need["id"]))
+                _iso() if final != "second_opinion" else None, extra, need["id"]))
     db.commit()
     _publish(db, run["id"])
     return dict(closed=final != "second_opinion", status=final, contradiction=contradiction,

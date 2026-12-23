@@ -1250,8 +1250,11 @@ class Engine:
         rows = []
         queries = [f"{need['title']} official data", f"how to estimate {need['title']}",
                    f"{need['title']} {' '.join(self.frame.get('terms_fa', [])[:2])}"]
+        seen = {_page_key(url) for url in self.used_urls.get(need["id"], ())}     # the second analyst reads other pages than the first
         for query in queries:
             for url in self._search(need, query)[:3]:
+                if _page_key(url) in seen:
+                    continue
                 doc, _ = self.fetch(need, url, 3)
                 if doc:
                     rows += self.extract(need, doc, owner)
