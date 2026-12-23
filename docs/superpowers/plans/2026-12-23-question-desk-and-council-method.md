@@ -1396,7 +1396,7 @@ Task 5: a need that a stopped answer left reopened is concluded without a second
 Task 5: a named need that was never concluded is concluded from the owner's evidence alone, without research.
 Task 5: a revision whose writing step fails or stops leaves the earlier answer and record files and saves `phase="stopped"`; it uses the measured data as saved.
 Task 5: a file of the owner gets its need past the tier's cap (`owner_file`, which the chair's tools cannot send); an answer file without an evidence row is not applied and is read again.
-Task 5: an answer file for a point of the run is stored by code, with no extraction: rung 1, A, 1, under one shared need "Owner material: answers", closed without a model; the label "Owner's answer n" says which is latest. Other files of the owner are read as before.
+Task 5: an answer file for a point of the run is stored by code, with no extraction: as an on-record statement (rung 4, A, 2), the claim keeping what was asked apart from the owner's words and a part missing after a stop stored on the next read, under one shared need "Owner material: answers", closed without a model; the label "answer n" says which is latest. Other files of the owner are read as before.
 Task 5: an unfinished answer concludes only the needs that have not had its verdict, at most twice per need in one process; later tries wait for the next start.
 Task 5: a revision that crashes saves `phase="failed"` with the error.
 Task 5: an owner's answer reopens a need whatever the rework limit (`owner_answer`, which the chair's tools cannot send) and does not add to the run's own count beyond one; a need that cannot be reopened leaves the file unapplied for a later call.

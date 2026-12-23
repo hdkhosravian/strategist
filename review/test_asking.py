@@ -503,22 +503,22 @@ class AnswerTests(DeskCase):
                 eng.read_inbox()
                 eng.read_inbox()
                 self.assertEqual(asking.apply(eng), [named["id"]])
-                self.assertIn(f"Owner's answer {number}: {words}", asked[-1][1])
+                self.assertIn(f'The owner answered (answer {number}): "{words}"', asked[-1][1])
         self.assertNotIn(engine.EXTRACT, [schema for schema, _ in asked])
         self.assertEqual([schema for schema, _ in asked], [engine.VERDICT] * 2)       # nothing else was paid for
         db = board.connect()
         verdicts = [r[0] for r in db.execute("SELECT verdict FROM verdicts WHERE need=? ORDER BY id", (named["id"],))]
-        rows = db.execute("SELECT need, claim, url, rung, reliability FROM evidence WHERE run=? ORDER BY rowid", (eng.run_id,)).fetchall()
+        rows = db.execute("SELECT need, claim, url, rung, reliability, credibility FROM evidence WHERE run=? ORDER BY rowid", (eng.run_id,)).fetchall()
         holder = db.execute("SELECT id, title, status FROM needs WHERE run=? AND title LIKE 'Owner material%' AND kind='need'", (eng.run_id,)).fetchall()
         db.close()
         self.assertEqual(verdicts[0], "heard")
-        self.assertEqual([(r["need"], r["url"], r["rung"], r["reliability"]) for r in rows],
-                         [(holder[0]["id"], f"owner://answer-{card}-{n}.md", 1, "A") for n in (1, 2)])
-        self.assertIn("Does the owner want to keep the shop at all?", rows[0]["claim"])
+        self.assertEqual([(r["need"], r["url"], r["rung"], r["reliability"], r["credibility"]) for r in rows],
+                         [(holder[0]["id"], f"owner://answer-{card}-{n}.md", 4, "A", "2") for n in (1, 2)])
+        self.assertEqual(rows[0]["claim"], 'Asked: "Does the owner want to keep the shop at all?". The owner answered (answer 1): "exit"')
         self.assertEqual((len(holder), holder[0]["status"]), (1, "answered"))
         for public in (eng.board_text(public=True), eng.digest(public=True)):
             self.assertNotIn("exit", public)
-        self.assertIn("Owner's answer 1: exit", eng.board_text())
+        self.assertIn('(answer 1): "exit"', eng.board_text())
 
     def test_a_long_answer_is_kept_whole(self):
         eng = self.start()
@@ -529,6 +529,32 @@ class AnswerTests(DeskCase):
         claims = "".join(r[0] for r in db.execute("SELECT claim FROM evidence WHERE run=? ORDER BY rowid", (eng.run_id,)))
         db.close()
         self.assertIn(words, claims)
+        self.assertIn(words[-20:], eng.board_text())                          # the writer's board does not cut the owner off
+
+    def test_a_split_answer_that_stopped_half_way_is_completed_on_the_next_read(self):
+        eng = self.start()
+        named = self.need("cost")
+        card = self.card(eng, [named["id"]])
+        words = "x" * 1990 + " the end"
+        asking.answer(eng.run_id, [dict(point_id=card, text=words)])
+        real, stored = eng.b, []
+
+        def once(action, **r):
+            if action == "evidence":
+                stored.append(1)
+                if len(stored) == 2:
+                    raise ValueError("disk")
+            return real(action, **r)
+        with mock.patch.object(eng, "b", side_effect=once):
+            eng.read_inbox()
+            self.assertEqual(asking.apply(eng), [])                          # half an answer is not judged
+        eng.read_inbox()
+        db = board.connect()
+        claims = [r[0] for r in db.execute("SELECT claim FROM evidence WHERE run=? ORDER BY rowid", (eng.run_id,))]
+        db.close()
+        self.assertEqual(len(claims), 2)
+        self.assertIn(words, "".join(claims))
+        self.assertEqual(asking.apply(eng), [named["id"]])
 
     def test_only_the_needs_that_failed_are_retried_and_once(self):
         eng = self.start()

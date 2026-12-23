@@ -1744,7 +1744,7 @@ class Engine:
             for owner, v in verdicts.get(need["id"], {}).items():
                 if v["answer"] != need["answer"]:
                     text += f"\nSecond view ({v['confidence']}): {v['answer'][:1500]}"
-            blocks.append((text, [f"- [{e['rung']}{e['reliability']}, {e['observed'] or 'undated'}, {e['origin'][:60]}] {e['claim'][:260]} {e['url'] or ''}"
+            blocks.append((text, [f"- [{e['rung']}{e['reliability']}, {e['observed'] or 'undated'}, {e['origin'][:60]}] {e['claim'][:2000 if str(e['url']).startswith('owner://answer-') else 260]} {e['url'] or ''}"
                                   for e in _best_first(evidence.get(need["id"], []))]))
         tail = "" if only is not None or public else "".join(f"\n### {a['kind']}: {a['title']}\n{a['body'][:4000]}" for a in analyses)
         fixed = sum(len(text) for text, _ in blocks) + len(tail)
@@ -1912,8 +1912,9 @@ class Engine:
             if path.name in seen or path.suffix.lower() not in (".txt", ".md", ".csv", ".json", ".pdf"):
                 continue
             seen.append(path.name)                  # first: a file that cannot be read is not tried again every round
+            point = None
             try:
-                answer, point = re.fullmatch(r"answer-(\d+)-(\d+)\.md", path.name), None
+                answer = re.fullmatch(r"answer-(\d+)-(\d+)\.md", path.name)
                 if answer:
                     every = every or {p["id"]: p for p in asking.points(self)}
                     point = every.get(int(answer[1]))
@@ -1921,6 +1922,11 @@ class Engine:
             except EngineStopped:
                 seen.remove(path.name)              # stopped, not read: the next run of it reads the file
                 raise
+            except Exception as exc:
+                if not point:
+                    raise
+                seen.remove(path.name)              # an answer stored in part is completed on the next read
+                self.note_error("answer", ValueError(f"{path.name}: {exc}"))
         return rows
 
     def _owner_answer(self, path, point, number):
@@ -1928,13 +1934,16 @@ class Engine:
         url, title = f"owner://{path.name}", f"{OWNER}: answers"
         db = board.connect(self.path)
         try:
-            if db.execute("SELECT 1 FROM evidence WHERE run=? AND url=?", (self.run_id, url)).fetchone():
-                return 0
+            stored = {r[0] for r in db.execute("SELECT claim FROM evidence WHERE run=? AND url=?", (self.run_id, url))}
             need = db.execute("SELECT id FROM needs WHERE run=? AND title=?", (self.run_id, title)).fetchone()
         finally:
             db.close()
         words = path.read_text(encoding="utf-8", errors="replace").split("\nThe owner's answer: ", 1)[-1].strip()
-        claim = f"Owner's answer {number}: {words}\nTo the point: {point['text']}"
+        claim = f'Asked: "{point["text"]}". The owner answered (answer {number}): "{words}"'       # a figure asked about is not the owner's
+        parts = [claim[i:i + 2000].strip() for i in range(0, len(claim), 2000)]     # the board's limit for one row; it strips each
+        missing = [part for part in parts if part and part not in stored]
+        if not missing:
+            return 0
         need_id = need["id"] if need else self._add_need(dict(
             lens=OWNER, title=title, question="What did the owner answer?", serves=self.frame["resolution"],
             changes_if="it contradicts the board", decisive=False, value=0.7, uncertainty=0.5), "practitioner_method", self._titles(), share=None)
@@ -1943,13 +1952,12 @@ class Engine:
         if not need:
             self.b("plan_routes", run_id=self.run_id, need_id=need_id, expectation="Owner-supplied evidence",
                    routes=[dict(level=7, signature="method:owner", description="the owner's answers")])
-        parts = [claim[i:i + 2000] for i in range(0, len(claim), 2000)]             # the board's limit for one row
-        for part in parts:
+        for part in missing:
             self.b("evidence", run_id=self.run_id, need_id=need_id, claim=part, url=url, origin="owner",
-                   reliability="A", credibility="1", rung=1, opened=True, by="owner")
+                   reliability="A", credibility="2", rung=4, opened=True, by="owner")   # a statement, not a record
         self._safe(lambda: self.b("close", run_id=self.run_id, need_id=need_id, status="answered", owner="analyst-a", answer=claim[:6000],
                                   confidence="high", timeout=dict.fromkeys(board.TIMEOUT_FIELDS, "the owner's own answer")))
-        return len(parts)
+        return len(missing)
 
     def _read_file(self, path):
         rows = 0
