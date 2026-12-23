@@ -85,9 +85,12 @@ def _tells(text: str, said: str, question: str) -> bool:
         for form in (value, value.replace("\u200c", "")):                        # a half-space split, then joined
             found.update(re.findall(r"[^\W_]+(?:[-_./@]+[^\W_]+)*", web_mcp.normalize(form)))
         parts = {part for token in found for part in re.split(r"[-_./@]+", token)}
-        runs = {run for token in found for run in re.findall(r"\d+(?:\.\d+)?|[^\W\d_]+", token)}      # "45m" holds 45 and m
-        return found | parts | runs
-    return bool(tokens(text) & tokens(said) - tokens(question) - COMMON_WORDS)
+        return found | parts
+
+    def runs(found):                                                              # "45m" holds 45 and m
+        return found | {run for token in found for run in re.findall(r"\d+(?:\.\d+)?|[^\W\d_]+", token)}
+    asked = tokens(question)      # only these are exempt: a run inside one of its words frees nothing
+    return bool(runs(tokens(text) - asked) & runs(tokens(said)) - asked - COMMON_WORDS)
 
 def _quoted(quote: str, texts: list[str]) -> bool:
     """At least two words that stand as whole words in one of the texts: "no" is not found inside "now"."""
@@ -254,6 +257,8 @@ def _line(point: dict) -> str:
 
 def close(eng) -> str:
     """Give every point its last state and return the writer's closing list. A revision calls it again."""
+    if "owner_said" not in eng.frame:                 # opened before the desk: the answer keeps its own list of facts
+        return ""
     def change(point, **changes):
         point.update(changes)
         eng.b("point_update", run_id=eng.run_id, point_id=point["id"], **changes)
@@ -268,10 +273,18 @@ def close(eng) -> str:
         swing = swings.get(point["input"])
         if not swing:
             continue
-        flips_at, found = swing["flips_at"], dict(flips_at=swing["flips_at"], unit=unit or None)
-        if flips_at is not None and point["status"] != "answered":          # the answers name the final threshold
+        flips_at, state = swing["flips_at"], (point["status"], point["rung"])
+        found = dict(flips_at=flips_at, unit=unit or None)
+        if flips_at is None:
+            if point["flips_at"] is None or point["status"] == "answered":
+                continue
+            found["options"] = None                           # an earlier model's threshold: this one has none
+            if point["status"] == "assumed" or state == ("expired", "late"):
+                found.update(status="assumed", rung="same_advice")
+        elif point["status"] != "answered":                   # the answers name the final threshold
             found["options"] = numeric_options(float(inputs[point["input"]]["value"]), flips_at, unit)
-            if point["status"] == "assumed" and point["rung"] == "same_advice":
+            # Judged harmless, or never judged by the gate (late and without answers), and it decides after all.
+            if state == ("assumed", "same_advice") or state == ("assumed", "late") and not point["options"]:
                 found.update(status="expired", rung="late")
         change(point, **found)
 
@@ -289,7 +302,7 @@ def close(eng) -> str:
 def ledger(eng) -> str:
     """The record's account of what was asked and what was not, with the test that closed each point."""
     every = points(eng)
-    if not every:
+    if not every or "owner_said" not in eng.frame:
         return ""
     counts = summary(eng)
     answered = [p for p in every if p["status"] == "answered"]
@@ -310,5 +323,5 @@ def ledger(eng) -> str:
 
 def lessons(eng) -> list[str]:
     """What later runs learn from this run's desk: a fixed code, never a word of the point."""
-    decided = any((p["status"], p["rung"]) == ("expired", "late") for p in points(eng))
+    decided = "owner_said" in eng.frame and any((p["status"], p["rung"]) == ("expired", "late") for p in points(eng))
     return [f"WEAKNESS general {eng.frame['field']} assumed_point_decided"] if decided else []

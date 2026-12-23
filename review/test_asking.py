@@ -262,6 +262,12 @@ class GateTests(DeskCase):
         self.assertFalse(asking._tells("What is the usual notice period in such leases?",
                                        "I pay 45m, 40k in fees, to آقای رضاییها.", "Stay or leave?"))
 
+    def test_a_run_of_the_question_s_word_exempts_nothing(self):
+        question, said = "Should we lease the A380?", "It costs 380 million."
+        self.assertTrue(asking._tells("Is 380 usual?", said, question))
+        self.assertFalse(asking._tells("Is the A380 usual?", "The A380 is old.", question))
+        self.assertFalse(asking._tells("Is 45 million usual?", "I pay 45 million.", "Is 45 million a month fair?"))
+
     def test_a_half_space_is_part_of_a_word(self):
         self.assertFalse(asking._quoted("می\u200cروم", ["من می\u200cروم"]))                  # one word
         self.assertFalse(asking._quoted("این کتاب", ["این کتاب\u200cها را خواندم"]))         # the word goes on
@@ -339,6 +345,63 @@ class CloseTests(DeskCase):
         db.close()
         self.assertEqual(asking.close(eng).splitlines()[1:], ["- A document would settle: What does leaving cost?"])
         self.assertIn("Documents that would settle a gap:\n- What does leaving cost?", asking.ledger(eng))
+
+    def case(self, eng, offer=210e6):
+        swings = [dict(CASE["result"]["swings"][0], flips_at=offer), CASE["result"]["swings"][1]]
+        eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model", body=dict(CASE, result=dict(CASE["result"], swings=swings)))
+
+    def states(self, eng):
+        return [(p["status"], p["rung"], p["flips_at"], bool(p["options"])) for p in asking.points(eng)]
+
+    def test_a_run_from_before_the_desk_keeps_its_own_list(self):
+        eng = self.start()
+        need = self.need()
+        asking.supply(eng, need)
+        self.make(eng, "How much cash is in reserve?", "raised", None)
+        db = board.connect()
+        db.execute("UPDATE needs SET status='gap' WHERE id=?", (need["id"],))
+        db.commit()
+        db.close()
+        del eng.frame["owner_said"]
+        self.assertEqual((asking.close(eng), asking.ledger(eng), asking.lessons(eng)), ("", "", []))
+        self.assertEqual([p["status"] for p in asking.points(eng)], ["listed", "raised"])
+
+    def test_points_with_nothing_to_show_bring_no_list_of_facts_back(self):
+        eng = self.start()
+        eng.frame["owner_facts"] = ["What does the landlord offer for leaving?"]
+
+        def prompt():
+            with mock.patch.object(eng.model, "ask", side_effect=[dict(text="answer"), dict(edits=[])]) as ask:
+                eng.write_answer(None, None, None)
+            return ask.call_args_list[0].args[1]
+        self.assertIn(engine.prompts.ANSWER_FACTS, prompt())                  # no point: as before
+        self.make(eng, "Which bank holds the deposit?", "assumed", "same_advice")
+        text = prompt()
+        self.assertNotIn(engine.prompts.ANSWER_FACTS, text)
+        self.assertNotIn(engine.prompts.ANSWER_POINTS, text)
+
+    def test_a_point_the_gate_never_judged_is_moved_up_when_it_decides(self):
+        eng = self.start()
+        self.make(eng, "offer: what the landlord pays", "raised", None, input="offer")
+        self.case(eng)
+        self.assertIn("It changes the answer past 210,000,000 toman.", asking.close(eng))
+        self.assertEqual(self.states(eng), [("expired", "late", 210e6, True)])
+        self.assertEqual(len(asking.lessons(eng)), 1)
+        self.assertIn("showed to decide the answer: 1.", asking.ledger(eng))
+
+    def test_a_threshold_that_the_final_model_drops_is_cleared(self):
+        eng = self.start()
+        old = dict(input="offer", flips_at=210e6, options=TWO)
+        self.make(eng, "Is the offer written?", "assumed", "over_budget", **old)
+        self.make(eng, "Is the offer in cash?", "expired", "late", **old)
+        self.make(eng, "Is the offer final?", "asked", "owner", **old)
+        card = self.make(eng, "Is the offer per year?", "asked", "owner", **old)
+        eng.b("point_update", run_id=eng.run_id, point_id=card, status="answered", answer="exit")
+        self.case(eng, None)
+        self.assertEqual(asking.close(eng).splitlines()[1:], ["- Is the offer final? Not confirmed by you."])
+        self.assertEqual(self.states(eng), [("assumed", "same_advice", None, False)] * 2
+                         + [("expired", "owner", None, False), ("answered", "owner", 210e6, True)])
+        self.assertEqual(asking.lessons(eng), [])
 
     def test_the_writer_gets_the_block_and_an_old_run_keeps_its_list(self):
         eng = self.start()

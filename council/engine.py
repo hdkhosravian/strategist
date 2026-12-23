@@ -1693,6 +1693,8 @@ class Engine:
         if market and abs(market["implied"] - market["own"]) >= 0.1:
             number += prompts.ANSWER_MARKET.format(implied=market["implied"], by=market["by"], own=market["own"])
         facts = self.frame.get("owner_facts") or []
+        # The desk's own points replace that list, also when none of them is to be shown.
+        desk = "owner_said" in self.frame and any(p["kind"] in asking.OWNER_KINDS for p in asking.points(self))
         stand = prompts.ANSWER_STAND if meeting else ""
         outline = "\n".join(f"- {part}" for part in committee.house_for(self)["report"])
         views = (prompts.ANSWER_VIEWS if meeting else "") + (prompts.ANSWER_CASE if case else "")
@@ -1701,7 +1703,7 @@ class Engine:
             text = self.model.ask("strong", (
                 prompts.ANSWER.format(language=language, style=prompts.PERSIAN if self.language == "fa" else "", today=_now().date(),
                                       question=self.question, resolution=self.frame["resolution"], number=number, stand=stand, outline=outline,
-                                      views=views, decision=decision, topics=topics, facts=prompts.ANSWER_POINTS if points else prompts.ANSWER_FACTS if facts else "")), ANSWER,
+                                      views=views, decision=decision, topics=topics, facts=prompts.ANSWER_POINTS if points else prompts.ANSWER_FACTS if facts and not desk else "")), ANSWER,
                 f"FORECAST: {json.dumps(forecast, ensure_ascii=False)}\nINTEGRATION: {json.dumps(integration, ensure_ascii=False)}\n"
                 f"OWNER FACTS, not given: {json.dumps(facts, ensure_ascii=False)}\n{points}{case}{meeting}RED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\n"
                 f"{self.lessons_text()}RESEARCH:\n{self.board_text()}")["text"]

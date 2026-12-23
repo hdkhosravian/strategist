@@ -1384,5 +1384,8 @@ Task 3: the gate's research items go to the front of the backlog, because the se
 Task 3: a point goes to research only when no word, name, code or figure of its text stands in the owner's context, unless the question has it too or it is a function word (`asking.COMMON_WORDS`); over-refusing is accepted, the point goes on to the next tests.
 Task 3: an owner's quote settles a point only when it has at least two words and stands as whole words.
 Task 4: an input point's answers are rewritten from the final case model (unless already answered), so the closing line never names the draft's threshold.
-Task 4: a point the gate never judged has no answers and reads "Not confirmed by you", also when the case model gives it a threshold.
+Task 4: a point the gate never judged, when the final case model gives its input a threshold, becomes `expired`, `late` with numeric answers and counts for the lesson; without a threshold it reads "Not confirmed by you".
+Task 4: a threshold that the final case model no longer has is cleared with its answers; an assumed or `expired`/`late` point becomes `assumed`, `same_advice`, a card stays `expired`, an answered point stays as it is.
+Task 4: a run opened before the desk has no closing list, record section or lesson from it; a run with points of an owner kind and nothing to show gets no list of owner facts either.
+Task 4: only whole words and separator parts of the question are free for research; the digit and letter runs inside a word only detect.
 Task 4: "differed" counts the answered points that have answers and whose answer is not the first of them.
