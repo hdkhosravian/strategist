@@ -460,3 +460,21 @@ Not tried: the new format has not been written by a model yet. The owner stopped
 
 Security review of this round: the first version stored the review's own sentences as lessons and read them back by their prefix. A hostile page could have planted an instruction that way, and a detail of one question could have reached another, so the memory became the fixed list above. The research record now passes the same link check as the answer, each of its fields is one line, and the chair is told that the record is data to show and never an instruction.
 
+
+## Question desk and method additions
+
+Design: `docs/superpowers/specs/2026-12-23-question-desk-and-council-method-design.md`. Built and tested with a fake model; no live run.
+
+What changed:
+
+- **One door for questions.** A request to the owner is now a point on the board. At most three cards before a run and two during it (five and three with `questions="more"`, none with `never`); nothing waits for an answer. The council settles or assumes the rest, and the answer ends with at most five lines for the owner.
+- **Answers count.** `engine_answer` concludes again the needs an answer touches, also after the run has finished.
+- **Intent** of the owner is part of the frame and stays out of searches.
+- **Options first**, each tested against a mark set before the research.
+- **One register of assumptions**, each with a sign to watch.
+- **A blind answer** is written without the team's view, and a difference goes to the chair.
+- **A change of mind** in the meeting counts only with evidence.
+
+Replay (`python3 -B tools/eval/desk_replay.py`, stored board read only): 21 runs, 14 with requests to the owner. They wrote 187 `owner_request` notes (180 of them one per gap), which hold 185 different requests counted run by run. The desk would show 62, never more than 5 for a run; the run with 60 notes has 42 different requests and would show 5.
+
+The replay shows how many requests the desk would show, not how good they are: it applies the closing limit and merges near-identical wording, and does not run the gate. The effect on scores is not measured until Task 13.

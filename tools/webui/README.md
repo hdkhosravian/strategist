@@ -71,3 +71,16 @@ For deep questions the chair starts the engine (`engine_start`, then `engine_wai
 ### Interruptions and limits
 
 An engine job runs outside the chat, so closing the browser or a dropped request does not stop it. If Claude Code hits a usage limit, the login expires or the shim is restarting, the engine pauses (checking every two minutes, up to six hours by default: `COUNCIL_PAUSE_MAX`, `COUNCIL_PAUSE_STEP`) and then continues the same step; paused time is added to the run's deadline. A job whose process stopped can be continued with `engine_resume(run_id)`; `engine_jobs` lists recent jobs. If the organization's access to a model is suspended ("is suspended for this organization until ..."), the shim sends that model nothing until the stated time and the engine waits for it; logging in again does not help. After three safeguard refusals from one model within ten minutes the run stops and waits for your decision instead of sending more. A stopped or crashed run keeps its finished needs, evidence and scores, and `start.sh` continues the newest unfinished run of the last 24 hours by itself under the same job id (not one stopped by refusals). At most three Opus calls run at once (`SHIM_MAX_OPUS`); more are queued. Each run has a model-call budget (quick 150, standard 500, deep 1100); at 85 % it stops second opinions and wraps up. Page fetches run in parallel, with a 15-second timeout (`COUNCIL_FETCH_TIMEOUT`).
+
+### Questions to the owner
+
+The engine does not stop to ask. A run keeps each thing only you can supply as a point, asks the few that would change the advice, goes on under a stated assumption, and ends the answer with at most five of them.
+
+- `questions` (on `engine_start` and `owner_cards`) is your wish about being asked: `vital` (default: at most three cards before a run, two during it), `more` (five and three) or `never` (none; assumptions are stated). Say it to the chair in your own words.
+- `owner_cards` checks the chair's cards before you see them: each is one question with two to four answers and the advice each leads to, the first being the chair's assumption. Reply with the letters, or with "proceed".
+- `engine_answer(run_id, answers=[{"point_id": 12, "choice": 1}])`, or `"text"` in place of `"choice"`, passes on what you wrote. A working run reads it in its next round; a finished run is revised under a new job. `answers=[]` restarts a revision that was cut off.
+- The live board line adds `questions: N raised, N settled without you, N assumed, N for you` once a run has raised a point.
+
+`python3 -B tools/eval/desk_replay.py` counts, for each stored run, what was asked of you and how much the desk would show. It reads the board read only and prints ids and counts.
+
+To use new code after an update, run `tools/webui/stop.sh` and then `tools/webui/start.sh`: this restarts the Hermes gateway (which runs the `council-board` and `council-web` servers) and the relay, and refreshes the chair's instructions. A new engine job starts from the current code by itself; one already running keeps the old code. `start.sh` also continues an unfinished deep run of the last 24 hours, which makes model calls.

@@ -1406,5 +1406,30 @@ class OptionTests(DeskCase):
         ask.assert_not_called()
 
 
+class ReplayTests(DeskCase):
+    def replay(self, *args):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("desk_replay", Path(__file__).resolve().parents[1] / "tools/eval/desk_replay.py")
+        desk_replay = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(desk_replay)
+        return desk_replay.replay(*args)
+
+    def test_the_replay_counts_what_was_written_and_what_the_desk_would_show(self):
+        eng = self.start()
+        note = lambda title, body: eng.b("analysis", run_id=eng.run_id, kind="owner_request", title=title, body=body)
+        note("Facts only the owner has", "- What is the lot size of the contract?\n- How much cash is in reserve?\nDrop files in /x.")
+        note("Facts only the owner has", "- what is the LOT size of the contract\nDrop files in /x.")
+        for i in range(9):
+            note(f"need {i}", f"Anything you can supply on: What does source number {i} say about fees? (export, report, screenshot, contact's answer). Drop files in /x.")
+        row = next(r for r in self.replay() if r["run"] == eng.run_id)
+        self.assertEqual(row, dict(run=eng.run_id, written=11, from_gaps=9, distinct=11, shown=5))
+
+    def test_no_board_and_a_board_without_the_tables_give_an_empty_list_and_are_left_alone(self):
+        missing, bare = Path(self.tmp.name) / "none.sqlite3", Path(self.tmp.name) / "bare.sqlite3"
+        bare.write_bytes(b"")
+        self.assertEqual((self.replay(missing), self.replay(bare)), ([], []))
+        self.assertEqual((missing.exists(), bare.read_bytes()), (False, b""))
+
+
 if __name__ == "__main__":
     unittest.main()

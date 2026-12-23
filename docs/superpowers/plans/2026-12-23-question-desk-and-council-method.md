@@ -1282,7 +1282,7 @@ git commit -m "Count a seat's first figures when it moves without naming evidenc
 - Consumes: the board file, read only; `asking.CLOSING_LINES`.
 - Produces: `desk_replay.replay(path=None) -> list[dict(run, written, from_gaps, distinct, shown)]` and a `main()` that prints one line per run and a last line with the largest `shown`. `written` is the number of `owner_request` notes of the run; `from_gaps` those whose body starts with `Anything you can supply on:`; `distinct` the number left after merging lines that `engine._similar` matches (each `- ` line of a note counts as one); `shown` is `min(distinct, CLOSING_LINES)`. It calls no model and writes nothing.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 class ReplayTests(DeskCase):
@@ -1301,16 +1301,16 @@ class ReplayTests(DeskCase):
         self.assertEqual(row, dict(run=eng.run_id, written=11, from_gaps=9, distinct=11, shown=5))
 ```
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.ReplayTests -v`
 Expected: `FileNotFoundError` for `tools/eval/desk_replay.py`.
 
-- [ ] **Step 3: Write `tools/eval/desk_replay.py`**
+- [x] **Step 3: Write `tools/eval/desk_replay.py`**
 
 A note's body is stored as JSON text; decode it before reading its lines. A line that starts with `Drop files in` is not a request.
 
-- [ ] **Step 4: Run the test, then the replay on the stored board**
+- [x] **Step 4: Run the test, then the replay on the stored board**
 
 Run: `PYTHONPATH=review:. python3.12 -B -m unittest test_asking.ReplayTests -v`
 Expected: `OK`.
@@ -1318,11 +1318,11 @@ Expected: `OK`.
 Run: `python3.12 -B tools/eval/desk_replay.py`
 Expected: one line for each of the stored runs, and a last line in which the largest `shown` is 5 or less. The largest `written` is 60 (the run that the spec measured).
 
-- [ ] **Step 5: Write the documents**
+- [x] **Step 5: Write the documents**
 
 In `docs/qa/score-80-plan.md` add a section "Question desk and method additions" that states, in a few lines each: what changed, the replay's result, and that the effect on scores is not measured until Task 13. In `tools/webui/README.md` describe `owner_cards`, `engine_answer`, the `questions` setting and the desk's part of the live line.
 
-- [ ] **Step 6: Run the gate and commit**
+- [x] **Step 6: Run the gate and commit**
 
 ```bash
 git add tools/eval/desk_replay.py docs/qa/score-80-plan.md tools/webui/README.md review/test_asking.py
@@ -1425,3 +1425,4 @@ Task 9: a red-team assumption that no listed or answered point holds joins the r
 Task 10: the blind answer's board is board_text(blind=True): no red-team analysis, and the Disputes and red-team needs show only their evidence, so that a resumed run's stored views stay out. A stance past -2..2 is read by its sign, a probability past 0..1 is ignored, an empty answer is not stored.
 Task 11: an address counts as a ground when the whole of it, `http(s)` or `owner://`, stands in what the seat was shown; scheme and host case, one trailing slash, closing punctuation and Persian words run on after a Latin address are ignored. An owner's file name may hold spaces and ends at an extension that `read_inbox` takes.
 Task 11: the sign test of the blind answer reads `counted_stances`, the stances behind the counted figures; `stances` stays what the seats said last.
+Task 12: a board that is missing or lacks `runs` or `analyses` replays as an empty list; a gap note counts as its question alone, without the fixed wording around it; every stored run gets a line, also one with no request.
