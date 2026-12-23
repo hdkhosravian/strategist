@@ -1,6 +1,6 @@
 # Live council map: design
 
-Status: proposed on 2026-12-23, waiting for the owner's approval. Nothing is built yet.
+Status: proposed on 2026-12-23. The owner saw a first mockup and asked for a more striking view, easier inspection of the data, and a design that leaves room for talking with agents later. A second mockup ("the chamber", described under The screen) waits for the owner's approval. Nothing is built yet.
 
 ## Intent
 
@@ -30,6 +30,7 @@ Two consequences shape the design:
 ## Non-goals in the first version
 
 - Steering or stopping a run from the graph.
+- Sending a message to an agent, or answering an agent's question, from the view. The view is shaped for it from the first version (see Talking with agents), but nothing is sent.
 - Turns that the chair answers without the engine (chair and delegated workers only). They have far fewer items; they come after the engine view works.
 - A phone layout, comparing two runs, editing anything.
 
@@ -105,6 +106,19 @@ Evidence rows are not nodes: there are thousands. Each one is a spark.
 - A search box finds a need or a host by name.
 - Dark background, in the style of the reference. State is shown by shape and fill as well as colour. Reduced-motion settings of the system are respected. Persian text is drawn right to left.
 
+### The second mockup: the chamber
+
+The owner judged the first mockup (a flat map) not striking enough. The second keeps every rule above and changes the look and the tools for inspection.
+
+- The map is a disc seen at an angle that turns slowly. The owner can drag to turn it, scroll to zoom, switch to a view from above, or stop the turning. The question sits in the centre as a small sun, and becomes the answer when the run ends.
+- Each lens owns an arc of the rim in its colour. The arc fills as the lens's questions close, so progress by lens is readable without opening anything.
+- The agents sit on a fixed bench above the disc, in the order the work passes through them: chair, analysts, lens lead, red team, writer. Under each name is one line saying what the agent does now. A beam of light runs from an agent to every question it holds. The bench does not turn with the disc, so the agents are always readable.
+- When an agent says something (a verdict, an objection, a question for the owner), a short bubble appears under it for a few seconds.
+- The council channel, bottom left: the messages of the run in order. It starts small, showing the newest message, and opens on request. A button shows how many questions the council has asked the owner.
+- The right panel has two tabs: the legend, and a list of all questions that can be filtered by state and ordered by findings or by latest activity. The list is the way to the data for someone who does not want to hunt on the map.
+- The drawer of a question has tabs: overview, findings, sources, trail, talk. The findings can be filtered by text, copied, and saved as a CSV file. Cells that start with `=`, `+`, `-` or `@` are written with a leading apostrophe, so a spreadsheet does not run them as formulas.
+- The search box also searches the text of the findings, and opens the question with that filter set.
+
 ## Approaches considered
 
 **Where the graph lives**
@@ -150,12 +164,31 @@ engine ──writes──▶ board.sqlite3 ◀──reads, once a second── r
 - Text from the board is partly taken from web pages. The page writes it as text, never as markup. Source links open only when they are `http` or `https`, in a new tab, with `noopener`.
 - Putting the frame into Open WebUI means registering one small function in Open WebUI from the start script. That is a lasting setting in the owner's Open WebUI, so it happens only after the owner agrees to it.
 
+## Talking with agents (later)
+
+The owner wants, in a later version, to talk with an agent, to be asked questions by an agent, and to see agents talk with each other. It is not built now. The first version is shaped so that adding it changes no drawing code and no stored data.
+
+What already exists on the board and is shown as conversation from the first version:
+
+- Agent to agent: an analyst's verdict, the second analyst's opinion on the same question, the note where the two differ (`cross_examination`), the committee's position papers and objections, the red team's report.
+- Agent to owner: the questions the council asks the owner (`owner_request` rows). Today the owner answers them in the chat.
+
+Decisions that keep the door open:
+
+- One shape for every message, in the event stream from the first version: time, sender, recipient, the node it is about, a kind, and the text. Sender and recipient are an agent, a committee seat, the council or the owner. The page draws a message the same way whether it was derived from a board row or, later, typed by someone.
+- Messages are grouped by the node they are about. The talk tab of a question, an agent or the centre is a filter over the same list, so a reply needs no new view.
+- The place to write is already on the screen, disabled, in three spots: the channel, the talk tab of each agent, and the list of questions for the owner.
+- Sending will use its own route, separate from the read-only stream, with its own key and a check of the request's origin. The stream stays read-only, so a page that can watch cannot write.
+- Later storage: one new table for messages (sender, recipient, node, kind, body, the message it replies to, state). An owner's message to an agent is answered by one model call that sees that agent's rows for the node; it is counted against the run's budget and is never needed for the run to finish. An agent's question to the owner is delivered to the engine between phases, as owner requests are today.
+- Text typed by the owner and text written by an agent are both shown as text, never as markup, like everything else on the page.
+
 ## Order of work
 
 1. Replay of a stored run in a browser tab: event extraction, stream, page, drawer. Judged by the owner on the gold run. No model calls.
 2. Following a run in progress, and the link in the chat.
 3. The frame inside the Open WebUI message, after checking with a prepared chat how this version shows an embed.
 4. "Thinking now": a hook in the engine's one model-call function, and the chair's turns without the engine.
+5. Talking with agents: the message table, the route for sending, and the answers. A separate design, written when the owner asks for it.
 
 ## Checks
 
@@ -173,5 +206,6 @@ engine ──writes──▶ board.sqlite3 ◀──reads, once a second── r
 
 - Replay is slightly coarser than live: the board stores when a need was created and closed, not each change of state between. In replay "being worked on" runs from the first attempt to the verdict.
 - Contradiction links have no time stamp; they appear when the later of the two needs closes.
+- The glass panels blur what is behind them. On a machine without graphics acceleration this is slow: a test run without it took more than two minutes for what takes a few seconds with it. The real page turns the blur off when frames get slow.
 - Until step 4, the graph cannot show that an agent is inside a long model call. A need that is being worked on breathes, which is true, but for a minute nothing else may move.
 - The inline frame depends on how Open WebUI 0.14.3 sizes embeds. If 300 px cannot be enlarged, the tab stays the main view and the frame becomes a small preview.
