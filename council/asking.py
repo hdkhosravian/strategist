@@ -1,9 +1,10 @@
 """The question desk: everything that could go to the owner comes through this one door and is kept as a point, once.
 The council settles or assumes what it can, so that the owner is asked little and gives documents only where they count."""
+import re
 import threading
 from datetime import datetime
 
-from . import board, calc, prompts
+from . import board, calc, persian, prompts, web_mcp
 
 START_CARDS, RUN_CARDS, CLOSING_LINES = 3, 2, 5
 MORE = dict(start=5, run=3)                    # the limits when the owner asked for more questions
@@ -67,11 +68,25 @@ def check_card(card: dict) -> list[str]:
         problems.append("the answers lead to the same advice")
     return problems
 
+def _tells(text: str, said: str, question: str) -> bool:
+    """Whether a text repeats a figure or two words in a row that only the owner gave: it must not become a web query."""
+    def marks(value):
+        plain = web_mcp.normalize(str(value).translate(persian.ARABIC))
+        words = re.findall(r"\w+", plain)
+        pairs = {pair for pair in zip(words, words[1:]) if all(len(w) >= 3 and w.isalpha() for w in pair)}
+        return pairs | set(re.findall(r"\d+(?:\.\d+)?", plain))
+    return bool(marks(text) & marks(said) - marks(question))
+
+def _quoted(quote: str, texts: list[str]) -> bool:
+    """At least two words that stand as whole words in one of the texts: "no" is not found inside "now"."""
+    return len(re.findall(r"\w+", quote)) >= 2 and any(re.search(rf"(?<!\w){re.escape(quote)}(?!\w)", text) for text in texts)
+
 def numeric_options(value: float, flips_at: float, unit: str) -> list[dict]:
     """The two answers of a number, the assumed side first."""
     side, other = ("below", "above") if value < flips_at else ("above", "below")
-    return [dict(label=f"{side} {calc.show(flips_at)} {unit} (assumed: {calc.show(value)})", leads_to="the advice as written"),
-            dict(label=f"{other} {calc.show(flips_at)} {unit}", leads_to="the advice changes")]
+    at = f"{calc.show(flips_at)} {unit}".strip()                # a draft may give no unit
+    return [dict(label=f"{side} {at} (assumed: {calc.show(value)})", leads_to="the advice as written"),
+            dict(label=f"{other} {at}", leads_to="the advice changes")]
 
 def half_passed(eng) -> bool:
     """A card late in a run is not answered in time."""
@@ -97,6 +112,12 @@ def gate(eng) -> dict:
         if item["from"] == "assumption":
             raise_point(eng, f"{name}: {item['meaning']}", source="case_model", input=name)
     every = {p["id"]: p for p in points(eng)}
+
+    def show_cards():                                     # every open card of the run: a resumed round keeps the earlier ones
+        rank = {point_id: i for i, point_id in enumerate(done["asked"])}       # earlier cards first, then this round's by rank
+        held = sorted((p for p in every.values() if p["status"] == "asked"), key=lambda p: rank.get(p["id"], -1))
+        eng.save_state(cards=[dict(id=p["id"], text=p["text"], options=p["options"]) for p in held])
+    show_cards()
     waiting = [p for p in every.values() if p["status"] == "raised"]
     if not waiting:
         return done
@@ -126,7 +147,7 @@ def gate(eng) -> dict:
             done[status].append(point["id"])
 
     own = [_norm(text) for text in (eng.question, said, *files)]
-    open_ids, left = {p["id"] for p in waiting}, []
+    open_ids, left, research = {p["id"] for p in waiting}, [], []
     for item in reply["points"]:
         if item["id"] not in open_ids:                    # unknown, closed before, or already judged by this reply
             continue
@@ -143,13 +164,13 @@ def gate(eng) -> dict:
             other["needs"] = list(dict.fromkeys([*other["needs"], *point["needs"]]))
             eng.b("point_update", run_id=eng.run_id, point_id=other["id"], needs=other["needs"])
             close(point, "withdrawn", "merged")
-        elif quote and any(quote in text for text in own):
+        elif _quoted(quote, own):
             close(point, "settled", "said", answer=item["said"][:4000])
         elif _norm(item.get("found")) in answered:
             close(point, "settled", "found")
-        elif item["researchable"] and eng.owner_material() == 0:          # a need becomes web queries
+        elif item["researchable"] and eng.owner_material() == 0 and not _tells(point["text"], said, eng.question):   # it becomes web queries
             close(point, "settled", "research")
-            eng.backlog.append(("assumptions", dict(
+            research.append(("assumptions", dict(
                 lens="Case inputs", title=point["text"][:150], question=point["text"], serves=eng.frame["resolution"][:500],
                 changes_if="the result of the case model crosses its threshold", decisive=False,
                 value=0.9 if swing and swing["flips_at"] is not None else 0.6, uncertainty=0.8)))
@@ -158,8 +179,8 @@ def gate(eng) -> dict:
                 if swing["flips_at"] is None:
                     close(point, "assumed", "same_advice", input=name)
                     continue
-                unit = draft["request"]["unit"][:40]
-                found = dict(input=name, flips_at=swing["flips_at"], unit=unit,
+                unit = draft["request"]["unit"][:40].strip()
+                found = dict(input=name, flips_at=swing["flips_at"], unit=unit or None,
                              options=numeric_options(float(inputs[name]["value"]), swing["flips_at"], unit))
             elif _advices(item["options"]) < 2:
                 close(point, "assumed", "same_advice")
@@ -175,20 +196,19 @@ def gate(eng) -> dict:
             else:
                 left.append(point)
 
+    eng.backlog[:0] = research                            # in front: the second wave offers the first thirty and drops the rest
     left.sort(key=lambda p: (p["flips_at"] is None, -max((weight.get(n, 0) for n in p["needs"]), default=0.5), p["id"]))
     limit = dict(never=0, vital=RUN_CARDS, more=MORE["run"])[eng.frame.get("questions", "vital")]
     room = limit - sum(p["rung"] == "owner" for p in every.values())
-    late, cards = half_passed(eng), []
+    late = half_passed(eng)
     for point in left:
         if late:
             close(point, "assumed", "late")
         elif check_card(point):
             close(point, "assumed", "bad_card")
-        elif len(cards) < room:
+        elif len(done["asked"]) < room:
             close(point, "asked", "owner")
-            cards.append(dict(id=point["id"], text=point["text"], options=point["options"]))
         else:
             close(point, "assumed", "over_budget")
-    done["asked"] = [card["id"] for card in cards]
-    eng.save_state(cards=cards)
+    show_cards()
     return done

@@ -197,6 +197,71 @@ class GateTests(DeskCase):
         with mock.patch.object(eng.model, "ask", side_effect=lambda *a, **k: self.judge(eng, {text: dict(researchable=True)})):
             asking.gate(eng)
         self.assertEqual((eng.backlog, [p["rung"] for p in asking.points(eng)]), ([], ["owner"]))
+    def decide(self, eng, plain):
+        """Run the gate with one reply for every point: `plain` maps a point's text to the fields that differ."""
+        with mock.patch.object(eng.model, "ask", side_effect=lambda *a, **k: self.judge(eng, plain)):
+            return asking.gate(eng)
+
+    def test_the_gate_s_research_goes_ahead_of_a_full_backlog(self):
+        eng = self.start()
+        waiting = [("leads", dict(title=f"older {i}")) for i in range(40)]
+        eng.backlog = list(waiting)
+        texts = ["What is the usual notice period in such leases?", "Which law covers a commercial tenant here?"]
+        for text in texts:
+            asking.raise_point(eng, text)
+        self.decide(eng, {text: dict(researchable=True) for text in texts})
+        self.assertEqual([item["question"] for _, item in eng.backlog[:2]], texts)      # deepen offers the first thirty only
+        self.assertEqual(eng.backlog[2:], waiting)
+
+    def test_a_point_that_repeats_the_owner_s_details_is_not_searched(self):
+        eng = self.start("My landlord Karimi Holdings wants ۱٬۲۰۰ a month. I run a flower shop. The rent is 45 million a month.")
+        held = ["Is Karimi Holdings known for disputes?", "Is 1200 a month usual here?", "What licence does a flower shop need?"]
+        free = ["What is the usual notice period in such leases?", "Is 45 million a month a usual rent?"]     # the question says it too
+        for text in held + free:
+            asking.raise_point(eng, text)
+        self.decide(eng, {text: dict(researchable=True) for text in held + free})
+        rungs = {p["text"]: p["rung"] for p in asking.points(eng)}
+        self.assertEqual([rungs[text] == "research" for text in held + free], [False] * 3 + [True] * 2, rungs)
+        self.assertEqual([item["question"] for _, item in eng.backlog], free)
+
+    def test_a_draft_without_a_unit_does_not_stop_the_gate(self):
+        eng = self.start()
+        eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model draft",
+              body=dict(CASE, request=dict(CASE["request"], unit="")))
+        done = self.decide(eng, {"offer: what the landlord pays": dict(input="offer"), "months: months until the lease ends": dict(input="months")})
+        offer = next(p for p in asking.points(eng) if p["input"] == "offer")
+        self.assertEqual((done["asked"], offer["unit"]), ([offer["id"]], None))
+        self.assertEqual([o["label"] for o in offer["options"]], ["above 210,000,000 (assumed: 300,000,000)", "below 210,000,000"])
+
+    def test_the_owner_s_words_count_only_as_two_whole_words(self):
+        eng = self.start("I will leave now if I can.")
+        short, part, whole = "Would a move be welcome?", "Is leaving possible at all?", "Is the owner ready to leave?"
+        for text in (short, part, whole):
+            asking.raise_point(eng, text, "goal")
+        self.decide(eng, {short: dict(said="leave"), part: dict(said="leave no"), whole: dict(said="leave now")})
+        rungs = {p["text"]: p["rung"] for p in asking.points(eng)}
+        self.assertEqual([rungs[t] == "said" for t in (short, part, whole)], [False, False, True], rungs)
+
+    def test_the_cards_of_a_resumed_round_keep_the_earlier_ones(self):
+        eng = self.start()
+        first, second = "Does the owner want to keep the shop at all?", "Is the owner allowed to sublet?"
+        asking.raise_point(eng, first, "goal")
+        one = self.decide(eng, {first: dict(kind="goal")})["asked"]
+        eng.progress.pop("cards")                                             # a new process knows only the board
+        self.assertEqual(asking.gate(eng)["asked"], [])
+        self.assertEqual([card["id"] for card in eng.progress["cards"]], one)
+        asking.raise_point(eng, second, "goal")
+        two = self.decide(eng, {second: dict(kind="goal")})["asked"]
+        self.assertEqual([card["id"] for card in eng.progress["cards"]], one + two)
+
+    def test_a_failing_call_leaves_the_points_waiting(self):
+        eng = self.start()
+        asking.raise_point(eng, "Is the owner allowed to sublet?", "authority")
+        with mock.patch.object(eng.model, "ask", side_effect=engine.EngineError("no reply")):
+            self.assertEqual(asking.gate(eng), dict(asked=[], assumed=[], settled=[]))
+        self.assertEqual([p["status"] for p in asking.points(eng)], ["raised"])
+        self.assertIn("gate: EngineError: no reply", eng.errors)
+
 
 if __name__ == "__main__":
     unittest.main()

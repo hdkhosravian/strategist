@@ -197,6 +197,14 @@ class EngineRunTests(EngineCase):
         self.assertEqual(progress["run_id"], eng.run_id)
         self.assertTrue(board.handle("lens_library", {"field": "geopolitics"})["lenses"])
 
+    def test_below_fifteen_per_cent_of_the_budget_neither_draft_nor_gate_runs(self):
+        for left, expected in ((0.1, 0), (0.9, 1)):
+            eng = engine.Engine(model=FakeModel(), state_dir=Path(self.tmp.name) / f"runs{expected}")
+            with mock.patch.object(eng, "budget_left", return_value=left), mock.patch.object(engine.asking, "gate") as gate, \
+                    mock.patch.object(eng, "case_model", return_value="") as case:
+                eng.run("Stay or leave?", tier="standard", minutes=60)
+            self.assertEqual((gate.call_count, case.call_args_list.count(mock.call(True))), (expected, expected))
+
 
 class MapTests(EngineCase):
     def engine(self, tier="standard"):
