@@ -12,6 +12,14 @@ MODES = ("never", "vital", "more")
 OWNER_KINDS = ("goal", "limit", "risk", "fact", "authority")
 STATUS = dict(supply="listed", world="assumed")          # every other kind waits as "raised"
 _door = threading.Lock()      # the needs are worked in threads: looking for a point and adding it is one step
+COMMON_WORDS = frozenset(""" a an the this that these those such some any each all no not only also other same more most
+    i me my we us our you your he him his she her it its they them their one s t
+    is are am was were be been being has have had do does did can could will would shall should may might
+    of in on at to for from by with without about into over under between after before during than as per
+    and or but if so then because while there here
+    what which who whom whose when where why how much many
+    من ما تو شما او آن این آنها اینها ایشان خود هر همه هیچ یک دو که و یا اما ولی اگر تا را در از به با بی برای بر
+    است هست نیست بود باشد شود شده می ها های ی ای تر ترین هم نیز چه چی کی کجا چرا چگونه چطور چند چقدر کدام آیا """.split())
 GATE = {"points": [{"id": "int", "kind": "str", "said?": "str", "found?": "str", "researchable": "bool", "undoable": "bool",
                     "sign?": "str", "input?": "str", "same_as?": "int", "options": [{"label": "str", "leads_to": "str"}]}]}
 
@@ -69,13 +77,13 @@ def check_card(card: dict) -> list[str]:
     return problems
 
 def _tells(text: str, said: str, question: str) -> bool:
-    """Whether a text repeats a figure or two words in a row that only the owner gave: it must not become a web query."""
-    def marks(value):
-        plain = web_mcp.normalize(str(value).translate(persian.ARABIC))
-        words = re.findall(r"\w+", plain)
-        pairs = {pair for pair in zip(words, words[1:]) if all(len(w) >= 3 and w.isalpha() for w in pair)}
-        return pairs | set(re.findall(r"\d+(?:\.\d+)?", plain))
-    return bool(marks(text) & marks(said) - marks(question))
+    """Whether a text holds a word, name, code or figure that only the owner used: it must not become a web query.
+    It fails closed; a refused point only goes on to the next tests."""
+    def tokens(value):
+        plain = web_mcp.normalize(str(value).translate(persian.ARABIC))         # a half-space counts as a space here
+        found = set(re.findall(r"[^\W_]+(?:[-_./@]+[^\W_]+)*", plain))
+        return found | {part for token in found for part in re.split(r"[-_./@]+", token)}
+    return bool(tokens(text) & tokens(said) - tokens(question) - COMMON_WORDS)
 
 def _quoted(quote: str, texts: list[str]) -> bool:
     """At least two words that stand as whole words in one of the texts: "no" is not found inside "now"."""

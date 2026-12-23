@@ -242,6 +242,18 @@ class GateTests(DeskCase):
         rungs = {p["text"]: p["rung"] for p in asking.points(eng)}
         self.assertEqual([rungs[t] == "said" for t in (short, part, whole)], [False, False, True], rungs)
 
+    def test_no_word_that_only_the_owner_used_is_searched(self):
+        said = ("Karimi owns the building, Al Noor manages it under file QXB-CD. I run a flower shop. "
+                "صاحب ملک آقای رضایی است.")
+        for text in ("Is Karimi known for disputes?",                         # one surname
+                     "Is Al Noor a known agent?",                             # a two-letter word and a name
+                     "What does the code qxb-cd stand for?",                  # an alphanumeric code
+                     "Which licence covers a shop that sells each flower?",   # the words in another order
+                     "آیا رضایی خوش\u200cنام است؟"):                        # a Persian name
+            self.assertTrue(asking._tells(text, said, "Stay or leave?"), text)
+        for text in ("What is the usual notice period in such leases?", "دوره\u200cی معمول اطلاع قبلی چقدر است؟"):
+            self.assertFalse(asking._tells(text, said, "Stay or leave?"), text)
+
     def test_a_half_space_is_part_of_a_word(self):
         self.assertFalse(asking._quoted("می\u200cروم", ["من می\u200cروم"]))                  # one word
         self.assertFalse(asking._quoted("این کتاب", ["این کتاب\u200cها را خواندم"]))         # the word goes on

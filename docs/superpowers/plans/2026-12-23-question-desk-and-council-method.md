@@ -1381,5 +1381,5 @@ Task 3: a draft case model without a threshold has no value at which the advice 
 Task 3: the reply's kind is stored on every judged point; a kind the board does not know leaves the old one and ends as `not_owner`.
 Task 3: the number format of the case model moved to `calc.show`, so the card and the case model share it.
 Task 3: the gate's research items go to the front of the backlog, because the second wave offers its first thirty and drops the rest.
-Task 3: a point that repeats a figure or two words in a row (three letters or more each) that stand in the owner's context and not in the question is not sent to research; it goes on to the next tests.
+Task 3: a point goes to research only when no word, name, code or figure of its text stands in the owner's context, unless the question has it too or it is a function word (`asking.COMMON_WORDS`); over-refusing is accepted, the point goes on to the next tests.
 Task 3: an owner's quote settles a point only when it has at least two words and stands as whole words.
