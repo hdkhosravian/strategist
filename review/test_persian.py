@@ -43,6 +43,16 @@ class WithoutTheSkill(unittest.TestCase):
         self.assertFalse(persian.same_facts("قیمت ۴٬۱۲۵ دلار است", "قیمت ۴٬۱۵۲ دلار است"))
         self.assertFalse(persian.same_facts("[الف](https://a.example.org/x)", "[الف](https://a.example.org/y)"))
         self.assertFalse(persian.same_facts("در ۳ روز", "در چند روز"))
+        # Order, sign, percent and magnitude are part of a figure; a range keeps its two ends.
+        for before, after in (("از ۳ تا ۵ روز", "از ۵ تا ۳ روز"), ("تغییر -۵ بود", "تغییر ۵ بود"), ("رشد ۵٪ بود", "رشد ۵ بود"),
+                              ("۳ میلیون تومان", "۳ میلیارد تومان"), ("۳ میلیون تومان", "۳ تومان")):
+            self.assertFalse(persian.same_facts(before, after), before)
+        self.assertTrue(persian.same_facts("بازهٔ ۲۶-۲۷ ژانویه، ۲٫۳۹٪", "بازهٔ ۲۶–۲۷ ژانویه، 2.39 %"))
+        # A link of any scheme, as a Markdown target or bare, and an image.
+        for after in ("متن [اینجا](javascript:alert(1))", "متن [اینجا](HTTP://b.example.org/)", "متن ftp://b.example.org/x", "متن ![x](https://b.example.org/p.png)",
+                      "متن www.b.example.org"):
+            self.assertFalse(persian.same_facts("متن", after), after)
+        self.assertFalse(persian.same_facts("[الف](https://a.example.org/x) و [ب](https://b.example.org/y)", "[الف](https://b.example.org/y) و [ب](https://a.example.org/x)"))
 
     def test_a_cleaner_that_changes_a_figure_or_fails_leaves_the_text_alone(self):
         wrong = mock.Mock(edit_persian=lambda text: text.replace("4,125", "4,152"), fix_bidi=lambda text: text + " 7")
@@ -57,11 +67,13 @@ class WithoutTheSkill(unittest.TestCase):
 @unittest.skipUnless(INSTALLED, "the persian-writing skill is not installed")
 class WithTheSkill(unittest.TestCase):
     def test_typography_is_fixed_and_facts_stay(self):
-        fixed = persian.tidy("قيمت طلا 4,125 دلار است و كتاب ها می شود ([منبع](https://a.example.org/x_1)).")
+        text = "قيمت طلا 4,125 دلار است و كتاب ها می شود ([منبع](https://a.example.org/x_1))."
+        fixed = persian.tidy(text)
         self.assertIn("می\u200cشود", fixed)
         self.assertIn("کتاب\u200cها", fixed)
         self.assertIn("https://a.example.org/x_1", fixed)
-        self.assertTrue(persian.same_facts("4,125 https://a.example.org/x_1", fixed))
+        self.assertTrue(persian.same_facts(text, fixed))
+        self.assertNotEqual(text, fixed)
 
     def test_a_latin_start_is_a_finding_in_prose_and_a_mark_on_a_source(self):
         text = "- RSI روی ۴۱ است و بازار آرام است.\n- [Reuters، ۲۰ دسامبر](https://www.reuters.example.org/a) دربارهٔ بازار طلا نوشت."

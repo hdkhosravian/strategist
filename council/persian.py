@@ -15,7 +15,11 @@ from pathlib import Path
 from .committee import LINK
 
 SKILL = Path(os.environ.get("COUNCIL_PERSIAN_SKILL") or Path.home() / ".claude" / "skills" / "persian-writing")
-DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩٫٬", "01234567890123456789.,")
+DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩٫٬٪−", "01234567890123456789.,%-")
+# A figure with what changes its meaning: a sign, a percent sign, a word of magnitude.
+FIGURE = re.compile(r"((?<!\w)[-+])?(\d+(?:[.,/:]\d+)*)\s?(%)?(?:\s?(هزار|میلیون|میلیارد|تریلیون|thousand|million|billion|trillion)(?!\w))?")
+TARGET = re.compile(r"\]\(\s*([^)\s]*)")                        # the target of every Markdown link or image, whatever its scheme
+BARE = re.compile(r"[a-z][a-z0-9+.-]*://[^\s()\[\]>\"]+|www\.[^\s()\[\]>\"]+", re.I)
 ARABIC = str.maketrans({"ي": "ی", "ك": "ک", "٠": "۰", "١": "۱", "٢": "۲", "٣": "۳", "٤": "۴", "٥": "۵", "٦": "۶", "٧": "۷", "٨": "۸", "٩": "۹"})
 FA = "\u0600-\u06ff\u200c"
 LETTER = "\u0621-\u063a\u0641-\u064a\u067e\u0686\u0698\u06a9\u06af\u06cc"     # letters only: a dash between two digits is a range
@@ -56,13 +60,15 @@ def _tools():
     return _loaded[key]
 
 
-def _numbers(text):
-    return sorted(re.findall(r"\d+(?:[.,/:]\d+)*", text.translate(DIGITS)))
+def _facts(text):
+    figures = ["".join(part.replace("+", "") for part in found) for found in FIGURE.findall(text.translate(DIGITS))]
+    return figures, TARGET.findall(text), BARE.findall(text), text.count("![")
 
 
 def same_facts(before, after):
-    """Whether two versions of a text carry the same figures and the same links."""
-    return _numbers(before) == _numbers(after) and sorted(LINK.findall(before)) == sorted(LINK.findall(after))
+    """Whether two versions of a text carry the same figures and the same links, in the same order. A figure counts with
+    its sign, its percent sign and its word of magnitude; a link with any scheme, as a Markdown target or bare."""
+    return _facts(before) == _facts(after)
 
 
 def tidy(text):

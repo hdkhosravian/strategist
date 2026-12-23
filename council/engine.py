@@ -1685,8 +1685,9 @@ class Engine:
             self.note_error("answer", exc)
             text = (f"{forecast['event']}: {forecast['probability']:.0%}\n\n" if forecast else "") + self.digest(40000)
             return self.check_answer(text, forecast)
-        text = self.check_answer(self.edit_answer(text, self._safe(self.trade_odds, text) or "", case + meeting), forecast)
-        return self._safe(self.polish, text) or text
+        text = self.edit_answer(text, self._safe(self.trade_odds, text) or "", case + meeting)
+        text = self._safe(self.polish, text) or text
+        return self.check_answer(text, forecast)     # last, so that its checks of links and of the headline hold for what is returned
 
     def polish(self, text):
         """The Persian of the answer. Code fixes the typography; sentences that read as bureaucratic or machine-made go
@@ -1702,8 +1703,11 @@ class Engine:
         done = 0
         for change in edits[:40]:
             old, new = change["old"], change["new"]
-            if isinstance(new, str) and old.strip() and text.count(old) == 1 and persian.same_facts(old, new):
-                text, done = text.replace(old, new), done + 1
+            if not (isinstance(new, str) and old.strip() and text.count(old) == 1):
+                continue
+            changed = text.replace(old, new)
+            if persian.same_facts(text, changed):     # the whole text, so that a passage cut through a figure cannot hide a change
+                text, done = changed, done + 1
         self.b("analysis", run_id=self.run_id, kind="answer_edit", title="Persian style", body=dict(flagged=len(found), asked=len(edits), done=done))
         return persian.mark_direction(persian.tidy(text))
 
@@ -1768,6 +1772,8 @@ class Engine:
         unknown = sorted({url for url in committee.LINK.findall(text) if _page_key(url.rstrip(".,;")) not in known})
         for url in unknown:
             text = re.sub(r"\[([^\]]*)\]\(" + re.escape(url) + r"\)", r"\1", text).replace(url, "")
+        # A link target of any other kind (a script, a local file) is taken out as well; the owner's own files keep theirs.
+        text = re.sub(r"!?\[([^\]]*)\]\(\s*(?!https?://|owner://)(?:[^()]|\([^()]*\))*\)", r"\1", text, flags=re.I)
         missing = bool(forecast) and f"{forecast['probability'] * 100:.0f}" not in web_mcp.normalize(text)
         if missing:
             text = f"**{forecast['probability']:.0%}** · {forecast['event']}\n\n{text}"

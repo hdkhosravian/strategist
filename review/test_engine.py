@@ -907,12 +907,14 @@ class CaseDepthTests(EngineCase):
         text = "قیمت طلا ۴٬۱۲۵ دلار می‌باشد ([منبع](https://a.example.org/x)). لازم به ذکر است که حجم ۳ روز کم بود."
         edits = dict(edits=[dict(old="دلار می‌باشد", new="دلار است", why="copula"),
                             dict(old="لازم به ذکر است که حجم ۳ روز کم بود", new="حجم ۵ روز کم بود", why="changes a figure"),
+                            dict(old="۴٬۱۲۵ دلار", new="۴٬۱۲۵ دلار ([بیشتر](javascript:x))", why="adds a link"),
                             dict(old="not in the text", new="x", why="absent"), dict(old="قیمت طلا", new=None, why="no text")])
         with mock.patch.object(eng.model, "ask", return_value=edits) as ask:
             out = eng.polish(text)
         self.assertIn("دلار است", out)
         self.assertIn("حجم ۳ روز کم بود", out)                                        # a replacement that changes a figure is refused
         self.assertIn("https://a.example.org/x", out)
+        self.assertNotIn("javascript", out)                                            # nor one that adds a link
         self.assertIn("copula inflation", ask.call_args.args[3])                       # the findings reach the editor
         self.assertIn("Write the Persian of a careful Iranian analyst", ask.call_args.args[1])
         with mock.patch.object(eng.model, "ask") as quiet:
@@ -1035,6 +1037,11 @@ class CaseDepthTests(EngineCase):
         plan = next(c for c in ask.call_args_list if c.args[2] is engine.PLAN)
         self.assertIn("The reviewer sent this need back. Fix these review findings: no primary source", plan.args[1])
         self.assertNotIn("Fix these review findings", plan.args[3])
+
+    def test_a_link_that_is_not_a_web_address_is_taken_out_of_the_answer(self):
+        eng = self.start()
+        text = "ببینید [اینجا](javascript:alert(1)) و [برگه](owner://sheet.txt) و ![نمودار](data:image/png;base64,AAAA) و [محلی](file:///etc/passwd)."
+        self.assertEqual(eng.check_answer(text, None), "ببینید اینجا و [برگه](owner://sheet.txt) و نمودار و محلی.")
 
     def test_a_source_address_with_brackets_is_kept(self):
         eng = self.start()
