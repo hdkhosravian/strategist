@@ -97,6 +97,8 @@ class FakeModel:
         if schema is engine.INTEGRATE:
             return dict(causal_chain="c", agreement="lenses agree", staging_check="no staging seen",
                         non_obvious=[dict(finding="f", evidence="e", common_view="v", so_what="s")])
+        if schema is engine.INSIGHT:
+            return dict(findings=[dict(n=1, known=False, carrier="the tankers", changes="the date", swap_true=False)])
         if schema is engine.REDTEAM:
             return dict(pre_mortem=["a", "b", "c"], weakest_assumption="posture stays", searches=["counter evidence"],
                         bold_case="sudden strike")

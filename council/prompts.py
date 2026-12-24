@@ -341,6 +341,16 @@ Integrate the research into one picture. The writer takes the findings of this s
 - staging_check: what we would see if someone wanted us to believe this, and whether we see it.
 - non_obvious: 5 to 7 findings, the best first. Look for a price, a date or an act that contradicts the common story; two facts from separate topics that together mean something neither says alone; who gains from the present story; a limit or deadline that will force a move; a cause that is widely expected and turns out not to matter; what an adjacent profession sees and the main specialist of the field skips; an assumption that nobody stated and the evidence does not support; an effect of the second order that undoes the first. Each finding has: finding; evidence (the dated facts with their links); common_view (what most people assume instead); so_what (what the reader should do or expect differently)."""
 
+INSIGHT = """\
+Each numbered finding below was put forward as something a well-read person would not already know. Beside them stands a list written before the research: what a well-read adviser would have said anyway. Judge each finding once, as it is worded. It is a normal result that none is new.
+
+findings: one entry for each finding on the list, each with
+- n: the number of the finding.
+- known: true when the earlier list already says it, also in other words.
+- carrier: the fact of this case on which it rests, or "none".
+- changes: what would be different without it in the choice, its size, its timing or its safeguard, or "none".
+- swap_true: true when the sentence would read just as true about another person's case."""
+
 RED_TEAM = """\
 Attack the leading conclusion. The council will search for the evidence you ask for and then rule on whether the conclusion survives, so an attack is useful when it names something that can be looked up. Assume that the conclusion has turned out wrong, and ask what made it so.
 
@@ -423,6 +433,8 @@ ANSWER_VIEWS = (" Where the SEPARATE VIEWS disagree in a way that matters to the
                 "argument; the table of views belongs to the research record, not here.")
 ANSWER_INTENT = (" Where the material holds the OWNER'S INTENT, the advice says how it serves the stated objective and what it does to each "
                  "thing the owner will not lose; a part of the intent that is marked as assumed is written as an assumption.")
+ANSWER_NEW = (" Only a finding marked new may be presented as something the reader would not expect. The others are used where they matter, as "
+              "plain reasons. When usual_view_stands is true, say that the usual view holds here, and why that is worth knowing.")
 ANSWER_CASE = (" Show the CASE MODEL as this report's own calculation, in plain words: what was computed, the result, and for the one or two "
                "inputs on which it hangs, the value at which the answer changes.")
 ANSWER_OPTIONS = (" Compare the options side by side in one table: at least three, with doing nothing and one that the person did not mention, "

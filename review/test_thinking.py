@@ -190,7 +190,7 @@ class BeforehandTests(DeskCase):
         answer = eng.run("The rent is 45 million a month. Stay or leave?", "standard", 60)
         self.assertEqual(eng.expected()["usual_answer"], "SEALED-1")
         told = [schema for schema, task, context in model.seen if "SEALED" in task + context]
-        self.assertEqual([schema for schema in told if schema is not getattr(engine, "INSIGHT", None)], [])
+        self.assertEqual([schema for schema in told if schema is not engine.INSIGHT], [])
         self.assertNotIn("SEALED", answer)
 
     def test_expected_signs_become_proposals_for_the_same_places(self):
@@ -217,3 +217,63 @@ class BeforehandTests(DeskCase):
         again.run(None, run_id=eng.run_id, minutes=30)
         self.assertEqual(again.model.shown(engine.BEFOREHAND), [])
         self.assertEqual(again.expected(), self.PLAIN)
+
+
+class InsightTests(DeskCase):
+    GOOD = dict(known=False, carrier="clause 7 of the lease", changes="the date of leaving", swap_true=False)
+
+    def gate(self, rows, count=5, expected=True):
+        eng = self.start(is_forecast=False)
+        if expected:
+            eng.b("analysis", run_id=eng.run_id, kind="beforehand", title="Beforehand", body=BeforehandTests.PLAIN)
+        eng.model = Recorder(INSIGHT=dict(findings=[dict(row, n=row.get("n", n)) for n, row in enumerate(rows, 1)]))
+        self.given = dict(agreement="a", non_obvious=[dict(finding=f"f{n}", so_what="s") for n in range(1, count + 1)])
+        return eng.insight_gate(self.given)
+
+    def test_a_finding_is_new_only_when_all_four_hold(self):
+        good = self.GOOD
+        rows = [good, dict(good, known=True), dict(good, carrier="none"), dict(good, changes="None."), dict(good, swap_true=True)]
+        done = self.gate(rows)
+        self.assertEqual([(f["finding"], f["new"]) for f in done["non_obvious"]],
+                         [("f1", True), ("f2", False), ("f3", False), ("f4", False), ("f5", False)])
+        self.assertFalse(done["usual_view_stands"])
+        self.assertIn("SEALED-2", self.eng.model.shown(engine.INSIGHT)[0])
+
+    def test_a_new_finding_comes_first(self):
+        done = self.gate([dict(self.GOOD, known=True), self.GOOD], 2)
+        self.assertEqual([f["finding"] for f in done["non_obvious"]], ["f2", "f1"])
+
+    def test_no_new_finding_is_a_valid_result(self):
+        done = self.gate([dict(self.GOOD, known=True)] * 5)
+        self.assertEqual(([f["finding"] for f in done["non_obvious"]], done["usual_view_stands"]), (["f1", "f2", "f3", "f4", "f5"], True))
+        self.eng.write_answer(None, done, None)
+        self.assertIn("say that the usual view holds here", self.eng.model.shown(engine.ANSWER)[0])
+
+    def test_a_judgement_of_an_unknown_finding_changes_nothing(self):
+        done = self.gate([dict(self.GOOD, n=0), dict(self.GOOD, n=9), dict(self.GOOD, n=1), dict(self.GOOD, n=1, known=True)])
+        self.assertEqual([f.get("new") for f in done["non_obvious"]], [True, None, None, None, None])
+        self.assertFalse(done["usual_view_stands"])
+
+    def test_an_older_run_is_revised_without_the_gate(self):
+        self.assertIs(self.gate([self.GOOD], expected=False), self.given)
+        self.assertEqual(self.eng.model.calls, 0)
+        eng = engine.Engine(FakeModel(), path=str(self.db), state_dir=self.tmp.name)
+        eng.run(QUESTION, "quick", 20)
+        again = engine.Engine(Recorder(), path=str(self.db), state_dir=self.tmp.name)
+        self.assertIsNotNone(again.revise(eng.run_id))
+        self.assertEqual((again.model.shown(engine.INSIGHT), again.model.shown(engine.BEFOREHAND)), ([], []))
+        self.assertNotIn("marked new", again.model.shown(engine.ANSWER)[0])
+
+    def test_a_revision_reads_the_judged_findings_back(self):
+        eng = engine.Engine(Recorder(), path=str(self.db), state_dir=self.tmp.name)
+        eng.run(QUESTION, "standard", 60)
+        self.assertEqual(len(eng.model.shown(engine.INSIGHT)), 1)
+        again = engine.Engine(Recorder(), path=str(self.db), state_dir=self.tmp.name)
+        again.revise(eng.run_id)
+        self.assertEqual(again.model.shown(engine.INSIGHT), [])
+        self.assertIn('"new": true', again.model.shown(engine.ANSWER)[0])
+
+    def test_the_required_items_reach_the_reader(self):
+        self.gate([self.GOOD])
+        self.eng.write_answer(None, None, None)
+        self.assertIn("1. the notice period", self.eng.model.shown(engine.READER)[0])

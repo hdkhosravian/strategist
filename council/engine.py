@@ -368,6 +368,7 @@ DESK = {"actor": "str", "wants": "str", "fears": "str", "can_do": "str", "constr
 BACKCAST = {"preconditions": [{"step": "str", "observable": "str", "lead_time": "str", "cost_to_fake": "str"}]}
 INTEGRATE = {"causal_chain": "str", "agreement": "str", "staging_check": "str",
              "non_obvious": [{"finding": "str", "evidence": "str", "common_view": "str", "so_what": "str"}]}
+INSIGHT = {"findings": [{"n": "int", "known": "bool", "carrier": "str", "changes": "str", "swap_true": "bool"}]}
 REDTEAM = {"pre_mortem": ["str"], "weakest_assumption": "str", "searches": ["str"], "bold_case": "str"}
 REDVERDICT = {"verdict": "str", "survives": "bool"}
 CHALLENGER = {"answer": "str", "stance": "int", "probability?": "float", "because": "str", "differs_if": "str"}
@@ -1592,6 +1593,27 @@ class Engine:
             self.note_error("integrate", exc)
             return None
 
+    def insight_gate(self, integration: dict | None) -> dict | None:
+        """The integration with each finding judged: new only when the sealed expectation does not hold it, a fact of the case
+        carries it, something in the decision changes without it, and it is not true of anybody's case. New ones come first
+        and none is dropped or reworded. Without a stored expectation the integration goes on as it is."""
+        expected, findings = self.expected(), (integration or {}).get("non_obvious") or []
+        if not expected or not findings:
+            return integration
+        rows = self.model.ask("mid", prompts.INSIGHT, INSIGHT, (
+            f"Question: {self.question}\nWRITTEN BEFORE THE RESEARCH:\n{expected['usual_answer']}\n" + "\n".join(f"- {point}" for point in expected["usual_points"])
+            + "\nFINDINGS:\n" + "\n".join(f"{n}. {json.dumps(finding, ensure_ascii=False)}" for n, finding in enumerate(findings, 1))))["findings"]
+        judged = {}
+        for row in rows:                             # the first judgement of a finding counts; a number that is not on the list does not
+            judged.setdefault(row["n"], row)
+        named = lambda text: text.casefold().strip(' ."') not in committee.NO_STOP
+        done = [dict(finding, new=not row["known"] and not row["swap_true"] and named(row["carrier"]) and named(row["changes"]))
+                if (row := judged.get(n)) else finding for n, finding in enumerate(findings, 1)]
+        result = dict(integration, non_obvious=sorted(done, key=lambda finding: not finding.get("new")),
+                      usual_view_stands=all(finding.get("new") is False for finding in done))
+        self.b("analysis", run_id=self.run_id, kind="integrator", title="Insight gate", body=dict(result, judged=rows))
+        return result
+
     def case_model(self, draft: bool = False, fresh: bool = False) -> str:
         """The case as one calculation: its result, its range, and the inputs on which the answer hangs (calc.study).
         Returns text for the chair, the writer and the editor, "" when the case cannot be computed. It holds the owner's
@@ -1926,6 +1948,7 @@ class Engine:
         stand += prompts.ANSWER_UNSIGNED if '"unsigned"' in meeting else ""
         outline = "\n".join(f"- {part}" for part in committee.house_for(self)["report"])
         views = (prompts.ANSWER_VIEWS if team else "") + (prompts.ANSWER_CASE if case else "")
+        views += prompts.ANSWER_NEW if "usual_view_stands" in (integration or {}) else ""
         intent = self.intent_text()
         views += prompts.ANSWER_INTENT if intent else ""
         decision = "" if self.frame.get("is_forecast") else prompts.ANSWER_OPTIONS
@@ -1945,7 +1968,7 @@ class Engine:
             text = (NOT_WRITTEN + " Below are the council's research notes; the tool engine_answer with answers=[] has the answer written.\n\n"
                     + (f"{forecast['event']}: {forecast['probability']:.0%}\n\n" if forecast else "") + self.digest(40000))
             return self.check_answer(text, forecast)
-        text = self.edit_answer(text, self._safe(self.trade_odds, text) or "", case + meeting, self._safe(self.cold_read, text) or "")
+        text = self.edit_answer(text, self._safe(self.trade_odds, text) or "", case + meeting, self._safe(self.cold_read, text, self.expected().get("must_cover") or []) or "")
         text = self._safe(self.polish, text) or text
         return self.check_answer(text, forecast)     # last, so that its checks of links and of the headline hold for what is returned
 
@@ -2276,6 +2299,7 @@ class Engine:
         red = self.red_team(committee.summary(room)[:6000] if room else self.answer_draft()[:3000], rival=bool(rival))
         forecast = self.forecast(red)                # its estimators do not see the seats' figures: two independent numbers
         integration = self.integrate(scorecard, hypotheses, forecast)
+        integration = self._safe(self.insight_gate, integration) or integration
         self.tidy()                                  # the red team may have added a need and a lens
         points = self._safe(asking.close, self) or ""                  # first: it gives the register's points their last state
         register = self._safe(asking.register, self) or []
@@ -2357,7 +2381,11 @@ class Engine:
         if room:
             room["vote"]["rival"] = bool(rival)
         forecast = self.bodies("forecast_inputs").get("Independent estimates of the key event")
-        integration = self.bodies("integrator").get("Integration and deception check") or self.integrate(None, None, forecast)
+        stored = self.bodies("integrator")
+        integration = stored.get("Insight gate") or stored.get("Integration and deception check")
+        if not integration:                          # only the test bench takes it out, to have it made again
+            integration = self.integrate(None, None, forecast)
+            integration = self._safe(self.insight_gate, integration) or integration
         red = self.bodies("red_team").get("Red team")
         points = self._safe(asking.close, self) or ""
         register = self._safe(asking.register, self) or []
