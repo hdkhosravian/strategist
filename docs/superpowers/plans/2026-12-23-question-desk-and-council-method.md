@@ -1331,6 +1331,8 @@ git commit -m "Replay the stored runs through the desk and describe the new tool
 
 ### Task 13: The live comparison (waits for the owner's word)
 
+If the plan `2026-12-24-council-thinking.md` is carried out first, its Task 12 takes the place of this one.
+
 Live runs, rewrites and scoring have been stopped by the owner since 2026-12-23. Nothing in this task starts until the owner allows it. It adds no code.
 
 **Files:**
