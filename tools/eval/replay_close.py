@@ -24,6 +24,8 @@ def replay(run_id, out, drop=("decision",), live=False, model=None):
     source, out = board._db_path().resolve(), Path(out).resolve()
     if out.is_relative_to(source.parent.parent) or source.is_relative_to(out):
         raise ValueError("the copy needs a folder of its own, away from the stored board")
+    if out.exists() and (out.stat().st_uid != os.getuid() or out.stat().st_mode & 0o077):
+        raise ValueError(f"{out} is open to other users, and the copy holds what the owner said: use a new folder")
     copy = out / "board" / "board.sqlite3"
     if copy.exists():
         raise ValueError(f"{copy} exists already: give each replay a new folder")
@@ -33,7 +35,8 @@ def replay(run_id, out, drop=("decision",), live=False, model=None):
             raise ValueError("only a finished run can be replayed")
         if not live:
             return None
-        copy.parent.mkdir(parents=True)
+        out.mkdir(mode=0o700, parents=True, exist_ok=True)
+        copy.parent.mkdir()
         with closing(sqlite3.connect(copy)) as target:
             stored.backup(target)
             target.executemany("DELETE FROM analyses WHERE run=? AND kind=?", [(run_id, kind) for kind in drop])

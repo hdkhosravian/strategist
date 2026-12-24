@@ -124,7 +124,7 @@ class FakeModel:
             return dict(position="revised view", stance=-1, probability=0.2, answer="a", moved_by="a count")
         if schema is engine.committee.DECISION:
             return dict(decision="wait", size="large", common_view="c", our_view="o", edge="e", has_edge=True, unknown="u",
-                        dissent=dict(seat="Precedents", argument="a", why_not="w"), reverses=[dict(sign="s", threshold="t", by="2027-01-10")])
+                        dissent=dict(seat="Precedents", argument="a", why_not="w"), reverses=[dict(sign="s", threshold="t", by="2027-01-10", then="sell half on that day")])
         if schema is engine.CALCS:
             return dict(calculations=[])
         if schema is engine.SCOUT:

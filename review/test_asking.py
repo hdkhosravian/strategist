@@ -531,7 +531,7 @@ class RegisterTests(DeskCase):
         self.assertIn(f"[{offer}] What the landlord pays (the answer changes past 210,000,000 toman)", text)
         decision = FakeModel().reply(engine.committee.DECISION, "", 1)
         self.assertEqual(engine.committee.uncovered(decision, [world, offer]), [world, offer])
-        covered = dict(decision, reverses=[dict(sign="a written offer arrives", threshold="any sum", by="2027-01-10", covers=[offer, 999])])
+        covered = dict(decision, reverses=[dict(sign="a written offer arrives", threshold="any sum", by="2027-01-10", covers=[offer, 999], then="sign the offer")])
         room = engine.committee.meet(eng, engine.committee.staff([], "geopolitics"))
         with mock.patch.object(eng.model, "ask", side_effect=[decision, covered]) as ask:
             made = engine.committee.decide(eng, room, None, None, None, register=register)
@@ -553,10 +553,10 @@ class RegisterTests(DeskCase):
         second = asking.raise_point(eng, "the lease is renewed", "world", source="red_team")
         register = asking.register(eng)
         room = engine.committee.meet(eng, engine.committee.staff([], "geopolitics"))
-        sign = lambda *ids: [dict(sign="s", threshold="t", by="2027-01-10", covers=list(ids))]
+        sign = lambda *ids: [dict(sign="s", threshold="t", by="2027-01-10", covers=list(ids), then="give notice")]
         draft = dict(FakeModel().reply(engine.committee.DECISION, "", 1), reverses=sign(first), unsigned=["made up"])
         for again in (engine.EngineError("down"), dict(draft, decision=" "), dict(draft, reverses=sign(999)),
-                      dict(draft, reverses=[dict(sign="s", threshold="t", by="2027-01-10")])):
+                      dict(draft, reverses=[dict(sign="s", threshold="t", by="2027-01-10", then="give notice")])):
             with self.subTest(again=again), mock.patch.object(eng.model, "ask", side_effect=[draft, again]) as ask:
                 made = engine.committee.decide(eng, room, None, None, None, register=register)
                 self.assertEqual((ask.call_count, made["decision"], made["reverses"], made["unsigned"]), (2, "wait", sign(first), [second]))

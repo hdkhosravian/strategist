@@ -28,6 +28,9 @@ SPLIT = 0.3                              # seats this far apart in probability a
 SIZES = ("none", "small", "normal", "large")
 DISPUTES = {"quick": 0, "standard": 2, "deep": 3}     # disputes between seats that get a search of their own
 NO_STOP = ("", "none", "no", "n/a", "unknown")
+# What a sign must not end in: to look again is a postponed decision, not an act.
+LOOK = re.compile(r"\W*(?:(?:take|have) (?:a|another) (?:fresh |new |second )?look|look|check|review|reassess|reconsider|monitor|watch|"
+                  r"بررسی|بازبینی|مرور|بازنگری)", re.I)
 LINK = re.compile(r"https?://(?:[^\s()\[\]>\"]|\([^\s()]*\)|\[[^\s\[\]]*\])+")     # an address may hold balanced brackets
 # The owner's answer is evidence too; a file name may hold spaces and ends at an extension that read_inbox takes.
 GROUND = re.compile(r"owner://[^\n\[\]<>\"/]*?\.(?:txt|md|csv|json|pdf)(?![A-Za-z0-9_-]|\.[A-Za-z0-9])|" + LINK.pattern, re.I)
@@ -40,7 +43,8 @@ OBJECTION = {"to": "str", "objection": "str", "evidence": "str", "would_settle":
 FINAL = {"position": "str", "stance": "int", "probability?": "float", "answer": "str", "moved_by": "str", "stop?": "str"}
 DECISION = {"decision": "str", "size": "str", "common_view": "str", "our_view": "str", "edge": "str", "has_edge": "bool",
             "dissent": {"seat": "str", "argument": "str", "why_not": "str"},
-            "reverses": [{"sign": "str", "threshold": "str", "by": "str", "covers?": "any"}], "unknown": "str"}
+            "reverses": [{"sign": "str", "threshold": "str", "by": "str", "covers?": "any", "then?": "any", "false_alarm?": "any",
+                          "lock?": "any"}], "unknown": "str"}
 
 
 def house(field):
@@ -272,8 +276,14 @@ def uncovered(decision, ids):
     return [i for i in ids if i not in covered]
 
 
+def toothless(decision):
+    """The numbers, from 1, of the signs that no act follows."""
+    acts = [str(sign.get("then") or "").strip() for sign in decision["reverses"]]
+    return [n for n, act in enumerate(acts, 1) if act.casefold().strip(" .") in NO_STOP or LOOK.match(act)]
+
+
 def decide(eng, room, forecast, integration, red, case="", register=(), rival=""):
-    """Step 6: the chair. Where a registered assumption gets no sign, the chair is asked once more."""
+    """Step 6: the chair. Where a registered assumption gets no sign, or a sign no act, the chair is asked once more."""
     from . import asking                                     # asking reaches this module through persian
     from .engine import EngineError                          # engine imports this module
     h = house_for(eng)
@@ -287,14 +297,21 @@ def decide(eng, room, forecast, integration, red, case="", register=(), rival=""
         return eng.model.ask("strong", prompts.DECISION.format(institution=h["institution"], rule=h["rule"], asks=" ".join(h["asks"]), again=again),
                              DECISION, context)
     decision, ids = ask(), [p["id"] for p in register]
-    left = uncovered(decision, ids)
-    if left:
+    left, idle = uncovered(decision, ids), toothless(decision)
+    if left or idle:
+        again = ""
+        if left:
+            again += (f"\n\nA first draft left assumptions without a sign: no sign covers the assumptions {', '.join(map(str, left))}. "
+                      "Add a sign for each, or say under unknown that none can be observed in time.")
+        if idle:
+            weak = "; ".join(f"sign {n} ({decision['reverses'][n - 1]['sign'][:200]})" for n in idle)
+            again += (f"\n\nA first draft named signs that no act follows: {weak}. Keep each sign that is worth keeping and say under then what is "
+                      "done on that day, with its amount.")
         try:
-            second = ask(f"\n\nA first draft left assumptions without a sign: no sign covers the assumptions {', '.join(map(str, left))}. "
-                         "Add a sign for each, or say under unknown that none can be observed in time.")
+            second = ask(again)
             missing = uncovered(second, ids)
             # A second draft that lost something is dropped whole: the first one was a good decision.
-            if second["decision"].strip() and len(missing) <= len(left) and (second["reverses"] or not decision["reverses"]):
+            if second["decision"].strip() and len(missing) <= len(left) and len(toothless(second)) <= len(idle) and (second["reverses"] or not decision["reverses"]):
                 decision, left = second, missing
         except EngineError as exc:
             eng.note_error("signs", exc)

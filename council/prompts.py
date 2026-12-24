@@ -397,7 +397,8 @@ ANSWER_MARKET = (" The market gives {implied:.0%} by {by}; the estimates here gi
                  "the market, why, and that the date itself will show who was right.")
 ANSWER_STAND = (" Say what most people, the price or the standard advice assume here (common_view), and whether this answer differs from it and on "
                 "which evidence (our_view, edge). When DECISION has no edge, say plainly that the usual view stands. The size of the step is the one "
-                "in DECISION, in plain words.")
+                "in DECISION, in plain words. Give each sign in reverses with its date, its act and its lock, and say when a sign often appears "
+                "by chance.")
 ANSWER_UNSIGNED = " Where DECISION lists unsigned assumptions, the answer says for each that no early sign of its failure was found."
 
 ANSWER_FACTS = (" End the details with a short list, headed as a request to the reader: the facts that only the reader has and that would change the "
@@ -563,7 +564,7 @@ This house puts these questions to every decision: {asks} The decision has to ho
 - edge: the evidence that makes the difference credible, and why the others have not used it.
 - has_edge: false when the common view explains the evidence as well. The decision then follows the common view.
 - dissent: the strongest view that lost: seat, argument with its evidence, and why_not. Where the material holds a BLIND ANSWER, either adopt it or say under why_not what it missed.
-- reverses: 2 to 5 observable signs that turn the decision round, each with sign, threshold and by (a date). Under covers give, as a list of numbers, the listed assumptions that this sign would show failing.
+- reverses: 2 to 5 observable signs that turn the decision round, each with sign, threshold and by (a date). Under covers give, as a list of numbers, the listed assumptions that this sign would show failing. then: the act that follows on that day, with its amount; "look again" is not an act. false_alarm: how likely the sign is to appear although this decision is right, with its ground; where computed trade odds are given, use them. A sign that will probably appear anyway is a poor sign: choose another threshold. lock: what makes the act happen, the strongest that this person really has: it runs by itself, another person decides, or a dated appointment, which is weak and is called weak. Where only a weak lock exists and the possible loss is large, the size is one step smaller.
 - unknown: what nobody in the room could show, and how much it matters.{again}"""
 
 CHALLENGER = """\
