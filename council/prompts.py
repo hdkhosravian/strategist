@@ -66,6 +66,15 @@ Question: {question}
 - owner_facts: up to 5 facts of the case that only the person has and that could change the answer, each as one short question that says where the fact stands: which contract clause, lab sheet, bill or statement. The answer will ask for them and show at which value each one changes it. Leave out what the question already gives.
 - intent: what the person wants from the decision, taken from their own words: objective, the outcome they want; success, how they would measure it; keep, what they are not willing to lose; risk, how much risk they accept; default, what happens if they do nothing; irreversible, what cannot be undone. Where the person did not say one of these, give the most likely reading and list its name under assumed. keep and assumed are lists, the others text. The intent stays in this field and is not repeated in resolution, event, terms or actors, because those go to searches. Leave the whole field out for a pure forecast with no decision behind it."""
 
+BEFOREHAND = """\
+Before any research starts, write down what is to be expected. The council compares its findings with this list later, so that it notices what it did not find and does not present the well-known as news. You have general knowledge only; say what is usual, not what is true here.
+
+- usual_answer: the answer that a well-read adviser would give today without research, in two or three sentences.
+- usual_points: up to 8 points that such an adviser would make.
+- signs: up to 4 things that should be observable now if the usual answer holds, each with sign and question: a question that public sources can answer and that carries no detail of the person.
+- must_cover: up to 8 things that a complete answer to this question contains, each short and specific enough to be ticked off.
+- also_matters: objectives of a person in this position that the question does not name. People list fewer than half of what matters to them, so give at least five."""
+
 EXPAND = """\
 Apply the expansion operator '{operator}': {help}.
 

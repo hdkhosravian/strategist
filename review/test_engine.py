@@ -44,6 +44,9 @@ class FakeModel:
             return dict(resolution="Acknowledged strike before 2027-03-31", horizon_end="2027-03-31", field="geopolitics",
                         is_forecast=True, event="Acknowledged strike", event_by="2027-03-31", paths=["US", "Israel"],
                         actors=["US", "Iran"], hypotheses=["war", "coercion", "deal"], terms_en=["iran strike"], terms_fa=["حمله"])
+        if schema is engine.BEFOREHAND:
+            return dict(usual_answer="Talks go on.", usual_points=["Neither side wants a war"], signs=[], must_cover=["the state of the talks"],
+                        also_matters=["the safety of the family"])
         if schema is engine.OPTIONS:
             return dict(options=[dict(name=name, what="w", family="f", must_hold="m", test="t", pass_mark="p") for name in ("Wait", "Act")])
         if schema is engine.RULE:

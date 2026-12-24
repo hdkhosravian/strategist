@@ -164,3 +164,56 @@ class ReaderTests(DeskCase):
         for forecast in (False, True):
             eng, _ = self.written(is_forecast=forecast)
             self.assertEqual("one first act with verb, amount and date" in eng.model.shown(engine.ANSWER)[0], not forecast)
+
+
+class BeforehandTests(DeskCase):
+    PLAIN = dict(usual_answer="SEALED-1", usual_points=["SEALED-2"], signs=[dict(sign=f"sign {n}", question=f"Is trace {n} public?") for n in range(5)],
+                 must_cover=["the notice period"], also_matters=["sleep", "the staff"])
+
+    def expect(self, eng, **changes):
+        eng.model = Recorder(BEFOREHAND=dict(self.PLAIN, **changes))
+        return eng.beforehand()
+
+    def test_the_expectation_reads_the_question_only(self):
+        eng = self.start(context="I want to keep the shop.")
+        self.assertEqual(self.expect(eng), self.PLAIN)
+        shown = eng.model.shown(engine.BEFOREHAND)[0]
+        self.assertIn("Stay or leave?", shown)
+        self.assertNotIn("keep the shop", shown)
+        eng.tier, eng.model = "quick", Recorder()
+        with mock.patch.object(eng, "expected", return_value={}):
+            self.assertEqual((eng.beforehand(), eng.model.calls), ({}, 0))
+
+    def test_the_usual_answer_stays_sealed(self):
+        model = Recorder(BEFOREHAND=self.PLAIN)
+        eng = engine.Engine(model, path=str(self.db), state_dir=self.tmp.name)
+        answer = eng.run("The rent is 45 million a month. Stay or leave?", "standard", 60)
+        self.assertEqual(eng.expected()["usual_answer"], "SEALED-1")
+        told = [schema for schema, task, context in model.seen if "SEALED" in task + context]
+        self.assertEqual([schema for schema in told if schema is not getattr(engine, "INSIGHT", None)], [])
+        self.assertNotIn("SEALED", answer)
+
+    def test_expected_signs_become_proposals_for_the_same_places(self):
+        eng = self.start()
+        self.expect(eng)
+        checks = eng.sign_checks()
+        self.assertEqual([(operator, need["lens"], need["title"]) for operator, need in checks], [("footprints", "Expected signs", f"sign {n}") for n in range(3)])
+        room = eng._room("expansion")
+        eng.expand(["actors", "footprints"])
+        self.assertIn("P7 | Expected signs | sign 0 | Is trace 0 public?", eng.model.shown(engine.SELECT)[0])
+        self.assertLessEqual(eng._count(), room)
+
+    def test_objectives_are_marked_as_not_stated(self):
+        eng = self.start(intent=dict(objective="keep the shop"))
+        self.expect(eng)
+        self.assertIn("Often matters to people in this position, not stated by the owner: sleep; the staff", eng.intent_text())
+        eng.frame.pop("intent")
+        self.assertEqual(eng.intent_text(), "")
+
+    def test_a_resumed_run_does_not_ask_twice(self):
+        eng = self.start()
+        self.expect(eng)
+        again = engine.Engine(Recorder(), path=str(self.db), state_dir=self.tmp.name)
+        again.run(None, run_id=eng.run_id, minutes=30)
+        self.assertEqual(again.model.shown(engine.BEFOREHAND), [])
+        self.assertEqual(again.expected(), self.PLAIN)

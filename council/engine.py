@@ -338,6 +338,8 @@ CASE = {"possible": "bool", "outcome": "str", "unit": "str", "formula": "str", "
 OPTIONS = {"options": [{"name": "str", "what": "str", "family": "str", "must_hold": "str", "test": "str", "pass_mark": "str"}]}
 RULE = {"rulings": [{"option": "str", "status": "str", "evidence": "str"}]}
 RANK = {"order": ["str"], "why": "str"}
+BEFOREHAND = {"usual_answer": "str", "usual_points": ["str"], "signs": [{"sign": "str", "question": "str"}], "must_cover": ["str"],
+              "also_matters": ["str"]}
 NEEDS = {"needs": [{"lens": "str", "title": "str", "question": "str", "serves": "str", "changes_if": "str",
                     "decisive": "bool", "value": "float", "uncertainty": "float"}], "covered": ["str"]}
 SELECT = {"needs": [{"from": ["str"], "lens": "str", "title": "str", "question": "str", "serves": "str", "changes_if": "str",
@@ -530,7 +532,29 @@ class Engine:
         lines = ["OWNER'S INTENT:", *(f"{title}: {asking.intent_value(intent, name)}" for name, (title, _, _) in asking.INTENT.items() if name in intent)]
         if intent.get("assumed"):
             lines.append(f"Assumed, not stated by the owner: {', '.join(intent['assumed'])}")
+        also = self.expected().get("also_matters") or []
+        if also:
+            lines.append("Often matters to people in this position, not stated by the owner: " + "; ".join(item[:200] for item in also[:8]))
         return "\n".join(lines) + "\n"
+
+    def beforehand(self) -> dict:
+        """What is to be expected, written before the research. It reads the question only, because its signs become searches.
+        usual_answer and usual_points stay sealed until insight_gate: nobody who works on the answer is to lean on them."""
+        if self.tier == "quick" or self.expected():
+            return self.expected()
+        reply = self.model.ask("strong", prompts.BEFOREHAND, BEFOREHAND, f"Question: {self.question}\nResolution: {self.frame['resolution']}")
+        self.b("analysis", run_id=self.run_id, kind="beforehand", title="Beforehand", body=reply)
+        return reply
+
+    def expected(self) -> dict:
+        """The stored expectation; {} for a quick run, or one from before this step."""
+        return self.bodies("beforehand").get("Beforehand") or {}
+
+    def sign_checks(self) -> list[tuple[str, dict]]:
+        """What should be visible if the usual answer holds, as proposals for select(): a sign that is absent is a finding."""
+        return [("footprints", dict(lens="Expected signs", title=item["sign"][:150], question=item["question"][:1500], serves=self.frame["resolution"][:500],
+                                    changes_if="the sign is absent although the usual answer needs it", decisive=False, value=0.8, uncertainty=0.6))
+                for item in (self.expected().get("signs") or [])[:3]]
 
     # 2. expansion
     def expand(self, operators):
@@ -551,7 +575,7 @@ class Engine:
             results = list(pool.map(lambda op: self._safe(one, op), operators))
         proposals = [(operator, need) for operator, reply in filter(None, results) for need in reply["needs"]]
         self.add_anchors(titles)
-        proposals += self._safe(self.option_checks) or []
+        proposals += (self._safe(self.option_checks) or []) + (self._safe(self.sign_checks) or [])
         chosen = self.select(proposals, self._room("expansion"), "strong", self.core_topics(), self._safe(self.specialist_checks) or [])
         return self._grow(chosen, results, titles, "expansion")
 
@@ -2178,6 +2202,7 @@ class Engine:
             done = self.resume(run_id, minutes)
         else:
             self.open(question, tier, minutes or board.TIERS[tier]["minutes"], context, questions)
+            self._safe(self.beforehand)
         if not self.measured:
             self.save_state(phase="measuring")
             self.measure()
