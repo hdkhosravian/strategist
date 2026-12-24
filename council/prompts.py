@@ -380,7 +380,7 @@ Adapt it to the question: leave out a section that has nothing to say, and give 
 
 Then a short list of the main sources, at most twelve. The other links stay beside their facts.
 
-How the text is written:
+{order}How the text is written:
 - Facts come from the research only, each with its date, and the ones that carry the answer with their link in Markdown. Your own estimate is welcome and is called an estimate. Each probability says what it is: a rate from past cases, a chance that a price implies (which is not a forecast), or this report's own estimate.
 - One clock: the headline, the conditions and the steps end on the same date, or the text says why not. The headline number is the chance of the thing on which the decision turns.
 - Uncertainty is written as a plain condition where it changes what the reader should do, such as what follows if a contract holds a certain clause. The document does not list the difficulties of the research itself: which sources were blocked, what the team could not find, how the work was organised. Those are kept in the research record, which the reader can ask for.
@@ -401,6 +401,10 @@ ANSWER_STAND = (" Say what most people, the price or the standard advice assume 
                 "by chance.")
 ANSWER_UNSIGNED = " Where DECISION lists unsigned assumptions, the answer says for each that no early sign of its failure was found."
 
+ANSWER_ORDER = """\
+Where the advice is something to do, it comes in this order: what it is for, in one sentence; one first act with verb, amount and date; at most two later acts, each with the condition that starts it and, where one exists, the thing already running that it attaches to; what is normal in the first days, bad news included; the signs that turn it round, each with its act; and how to repair a missed step. Name one common piece of advice that does not fit this person, and why. A number is given on one base throughout, the absolute figure first, and a range says whether it was measured, computed or judged.
+
+"""
 ANSWER_FACTS = (" End the details with a short list, headed as a request to the reader: the facts that only the reader has and that would change the "
                 "answer (OWNER FACTS), each with the value at which it matters where the CASE MODEL gives one.")
 ANSWER_POINTS = (" End the details with a short list, headed as a request to the reader, built from OWNER POINTS and in their order: first what "
@@ -417,6 +421,17 @@ ANSWER_OPTIONS = (" Compare the options side by side in one table: at least thre
                   "and why.")
 ANSWER_TESTED = (" The table of options is built from OPTIONS, TESTED: the same options in the pooled order, each with its condition, the mark "
                  "that was set before the research and whether the evidence met it. Say which option not to take, and why.")
+READER = """\
+You are handed an advice written for someone else, and nothing besides it. Say what a person who follows it would do. Answer from the text only and write "not stated" where it does not say.
+
+- purpose: what the advice is meant to achieve.
+- first_act: the first thing to do, with its amount.
+- by: the date by which it is to be done.
+- stop_sign: what would make the person stop or turn back.
+- stop_act: what the person then does.
+- surprise: the point in the text that you did not expect or could not follow.
+- covers: for each numbered item of the list, when there is one, the item and a passage copied word for word from the text that covers it. Leave out an item that no passage covers."""
+
 # Heads the computed trade odds in the editor's material. What the editor does with them is rule 10 of EDIT.
 ODDS = "COMPUTED TRADE ODDS, from resampled past price moves without a trend (arithmetic of the council's code, not an opinion):\n"
 

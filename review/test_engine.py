@@ -139,6 +139,8 @@ class FakeModel:
             return dict(events=[dict(date="2026-12-01", event="a strike"), dict(date="early December", event="no exact day")])
         if schema is engine.TRADES:
             return dict(trades=[dict(name="buy", spot=101.0, entry=102.0, stop=98.0, target=108.0, days=8.0)])
+        if schema is engine.READER:
+            return dict(purpose="to stay safe", first_act="move 500 today", by="2027-01-02", stop_sign="tankers leave", stop_act="move it back", surprise="none")
         if schema is engine.EDITS:
             return dict(edits=[dict(old="Answer: 30%", new="The answer is 30%", why="plain words")])
         raise AssertionError(f"unexpected schema {schema}")

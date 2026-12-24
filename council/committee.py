@@ -293,22 +293,24 @@ def decide(eng, room, forecast, integration, red, case="", register=(), rival=""
                f"ANSWERS: {json.dumps(room['finals'], ensure_ascii=False)}\n{rival}RED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\n"
                f"INTEGRATION: {json.dumps(integration, ensure_ascii=False)[:12000]}")
 
-    def ask(again=""):
+    def ask(again="", draft=""):
         return eng.model.ask("strong", prompts.DECISION.format(institution=h["institution"], rule=h["rule"], asks=" ".join(h["asks"]), again=again),
-                             DECISION, context)
+                             DECISION, context + draft)
     decision, ids = ask(), [p["id"] for p in register]
     left, idle = uncovered(decision, ids), toothless(decision)
     if left or idle:
-        again = ""
+        again = draft = ""
         if left:
             again += (f"\n\nA first draft left assumptions without a sign: no sign covers the assumptions {', '.join(map(str, left))}. "
                       "Add a sign for each, or say under unknown that none can be observed in time.")
         if idle:
-            weak = "; ".join(f"sign {n} ({decision['reverses'][n - 1]['sign'][:200]})" for n in idle)
-            again += (f"\n\nA first draft named signs that no act follows: {weak}. Keep each sign that is worth keeping and say under then what is "
-                      "done on that day, with its amount.")
+            # The signs are a model's words on untrusted pages: they go with the material, only their numbers into the instruction.
+            draft = "\nSIGNS OF THE FIRST DRAFT:\n" + "\n".join(
+                f"{n}. {json.dumps(sign, ensure_ascii=False)}" for n, sign in enumerate(decision["reverses"], 1))
+            again += (f"\n\nA first draft named signs that no act follows: {', '.join(f'sign {n}' for n in idle)} of SIGNS OF THE FIRST DRAFT. "
+                      "Keep each sign that is worth keeping and say under then what is done on that day, with its amount.")
         try:
-            second = ask(again)
+            second = ask(again, draft)
             missing = uncovered(second, ids)
             # A second draft that lost something is dropped whole: the first one was a good decision.
             if second["decision"].strip() and len(missing) <= len(left) and len(toothless(second)) <= len(idle) and (second["reverses"] or not decision["reverses"]):

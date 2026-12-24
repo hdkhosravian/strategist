@@ -1755,7 +1755,7 @@ class OptionTests(DeskCase):
         self.assertEqual(eng.rule_options("", stored=True), text)                    # a revision reads the ranking back and asks nobody
         shown = [call.args[3] for call in ask.call_args_list[1:]]
         self.assertEqual({s.index("Leave now") < s.index("Sublet half") for s in shown}, {True, False})     # each ranker sees another order
-        with mock.patch.object(eng.model, "ask", side_effect=[dict(text="answer"), dict(edits=[])]) as ask:
+        with mock.patch.object(eng.model, "ask", side_effect=[dict(text="answer"), FakeModel().reply(engine.READER, "", 1), dict(edits=[])]) as ask:
             eng.write_answer(None, None, None, text)
         self.assertIn("built from OPTIONS, TESTED", ask.call_args_list[0].args[1])
 

@@ -107,7 +107,10 @@ class SignTests(DeskCase):
         bare = dict(sign="price at 90", threshold="t", by="2027-01-07")
         made, asked = self.decide([bare], [dict(bare, then="sell half")])
         self.assertEqual((made["reverses"][0]["then"], len(asked)), ("sell half", 2))
-        self.assertIn("sign 1 (price at 90)", asked[1])
+        self.assertIn("no act follows: sign 1 of", asked[1])
+        instruction, material = asked[1].split("Question: ", 1)
+        self.assertNotIn("price at 90", instruction)               # untrusted words stay with the material
+        self.assertIn("price at 90", material)
 
     def test_a_second_draft_that_loses_an_act_is_dropped(self):
         good = dict(sign="s", threshold="t", by="2027-01-07", then="sell half")
@@ -115,3 +118,49 @@ class SignTests(DeskCase):
         with mock.patch.object(asking, "register_text", return_value=""):
             made, asked = self.decide([good], [dict(good, covers=[12], then="")], register=[point])
         self.assertEqual((made["reverses"], made["unsigned"], len(asked)), ([good], [12], 2))
+
+
+class ReaderTests(DeskCase):
+    READ = dict(purpose="keep the shop", first_act="write to the landlord", by="2027-01-05", stop_sign="no reply", stop_act="give notice", surprise="none")
+
+    def written(self, reply=None, **frame):
+        eng = self.start(**dict(dict(is_forecast=False), **frame))
+        eng.b("analysis", run_id=eng.run_id, kind="integrator", title="Integration and deception check", body=dict(agreement="HIDDEN RESEARCH"))
+        eng.model = Recorder(READER=reply or self.READ)
+        text = eng.write_answer(None, dict(agreement="HIDDEN RESEARCH"), None, 'DECISION: {"decision": "HIDDEN DECISION"}\n')
+        return eng, text
+
+    def test_the_reader_sees_the_answer_and_nothing_of_the_research(self):
+        eng, _ = self.written()
+        shown = eng.model.shown(engine.READER)
+        self.assertEqual(len(shown), 1)
+        self.assertIn("Stay or leave?", shown[0])
+        self.assertIn("Answer: 30%", shown[0])
+        self.assertNotIn("HIDDEN", shown[0])
+
+    def test_what_the_reader_could_not_find_reaches_the_editor(self):
+        eng, _ = self.written(dict(self.READ, by="Not stated."))
+        editor = eng.model.shown(engine.EDITS)[0]
+        self.assertIn("A reader who saw only the answer could not find: the date of the first act.", editor)
+        self.assertIn("- the first act: write to the landlord", editor)
+
+    def test_a_passage_that_is_not_in_the_answer_counts_as_absent(self):
+        eng = self.start(is_forecast=True)
+        eng.model = Recorder(READER=dict(self.READ, covers=[dict(item=1, passage="notice is **three months**"), dict(item=2, passage="the deposit comes back"),
+                                                            dict(item=9, passage="notice is three months")]))
+        read = eng.cold_read("The notice is three months from today.", ["the notice period", "the deposit"])
+        self.assertIn("the deposit", read)
+        self.assertNotIn("the notice period", read)
+        self.assertNotIn("the first act", read)                       # a pure forecast has no act to look for
+        eng.model = Recorder()
+        self.assertEqual((eng.cold_read("30%"), eng.model.calls), ("", 0))
+
+    def test_the_answer_is_edited_when_the_reader_fails(self):
+        eng, text = self.written(engine.EngineError("down"))
+        self.assertEqual(len(eng.model.shown(engine.EDITS)), 1)
+        self.assertIn("The answer is 30%", text)
+
+    def test_only_advice_gets_the_order_of_an_act(self):
+        for forecast in (False, True):
+            eng, _ = self.written(is_forecast=forecast)
+            self.assertEqual("one first act with verb, amount and date" in eng.model.shown(engine.ANSWER)[0], not forecast)
