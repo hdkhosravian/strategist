@@ -76,6 +76,32 @@ def _stands_in(value, text):
     return False
 
 
+WORDS = {"%": 0.01, "percent": 0.01, "درصد": 0.01, "thousand": 1e3, "هزار": 1e3, "k": 1e3, "million": 1e6, "میلیون": 1e6, "mn": 1e6, "m": 1e6,
+         "billion": 1e9, "میلیارد": 1e9, "bn": 1e9, "b": 1e9, "trillion": 1e12, "تریلیون": 1e12, "tn": 1e12}
+WORD = "(?:" + "|".join(sorted(map(re.escape, WORDS), key=len, reverse=True)) + r")(?!\w)"
+
+
+def _factor(words):
+    return math.prod(WORDS[word] for word in re.findall(WORD, words))
+
+
+def amounts(value, text, unit=""):
+    """What this number amounts to where it stands in the text, with "million", "bn" or "%" worked in; empty when it does not
+    stand there. `unit` counts only where the text has no such word. A lone k, m or b may also be a metre: both are given."""
+    found, value = set(), abs(value)
+    named = re.search(rf"{WORD}(?:\s*{WORD})*", web_mcp.normalize(unit))
+    for number, words in re.findall(rf"(\d+(?:\.\d+)?)((?:\s*{WORD})*)", web_mcp.normalize(text)):
+        number, factor = float(number), _factor(words)
+        if not any(math.isclose(value, x, rel_tol=1e-6) for x in (number, number * factor)):
+            continue
+        found.add(number * factor)
+        if words.strip() in ("k", "m", "b"):
+            found.add(number)
+        if not words and named:
+            found.add(number * _factor(named[0]))
+    return found
+
+
 def _parts(request, rows, question):
     """Check the inputs and the formula. Returns (tree, values, ranges of the assumptions, rows used, assumptions in words)."""
     inputs = request["inputs"]

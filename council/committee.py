@@ -29,8 +29,10 @@ SIZES = ("none", "small", "normal", "large")
 DISPUTES = {"quick": 0, "standard": 2, "deep": 3}     # disputes between seats that get a search of their own
 NO_STOP = ("", "none", "no", "n/a", "unknown")
 # What a sign must not end in: to look again is a postponed decision, not an act.
-LOOK = re.compile(r"\W*(?:(?:take|have) (?:a|another) (?:fresh |new |second )?look|look|check|review|reassess|reconsider|monitor|watch|"
-                  r"بررسی|بازبینی|مرور|بازنگری)", re.I)
+LOOK = re.compile(r"\W*(?:(?:take|have) (?:a|another) (?:fresh |new |second )?look|look(?! for)|check(?! out)|review|re-?visit|re-?assess|re-?evaluate|"
+                  r"re-?think|reconsider|monitor|watch|بررسی|بازبینی|مرور|بازنگری|تجدید.?نظر|ارزیابی (?:دوباره|مجدد))(?:s|ing)?(?!\w)", re.I)
+# A date or a length of time is no amount: "check again in 3 days" stays without an act, "review and sell 40 units" has one.
+TIMES = re.compile(r"\d{4}-\d\d-\d\d|\d+[\s‌-]*(?:hour|day|week|month|year|ساعت|روز|هفته|ماه|سال)", re.I)
 LINK = re.compile(r"https?://(?:[^\s()\[\]>\"]|\([^\s()]*\)|\[[^\s\[\]]*\])+")     # an address may hold balanced brackets
 # The owner's answer is evidence too; a file name may hold spaces and ends at an extension that read_inbox takes.
 GROUND = re.compile(r"owner://[^\n\[\]<>\"/]*?\.(?:txt|md|csv|json|pdf)(?![A-Za-z0-9_-]|\.[A-Za-z0-9])|" + LINK.pattern, re.I)
@@ -279,7 +281,7 @@ def uncovered(decision, ids):
 def toothless(decision):
     """The numbers, from 1, of the signs that no act follows."""
     acts = [str(sign.get("then") or "").strip() for sign in decision["reverses"]]
-    return [n for n, act in enumerate(acts, 1) if act.casefold().strip(" .") in NO_STOP or LOOK.match(act)]
+    return [n for n, act in enumerate(acts, 1) if act.casefold().strip(" .") in NO_STOP or LOOK.match(act) and not re.search(r"\d", TIMES.sub("", act))]
 
 
 def decide(eng, room, forecast, integration, red, case="", register=(), rival=""):
@@ -313,7 +315,8 @@ def decide(eng, room, forecast, integration, red, case="", register=(), rival=""
             second = ask(again, draft)
             missing = uncovered(second, ids)
             # A second draft that lost something is dropped whole: the first one was a good decision.
-            if second["decision"].strip() and len(missing) <= len(left) and len(toothless(second)) <= len(idle) and (second["reverses"] or not decision["reverses"]):
+            if second["decision"].strip() and len(missing) <= len(left) and len(toothless(second)) <= len(idle) \
+                    and len(second["reverses"]) >= len(decision["reverses"]) - len(idle) and (second["reverses"] or not decision["reverses"]):
                 decision, left = second, missing
         except EngineError as exc:
             eng.note_error("signs", exc)

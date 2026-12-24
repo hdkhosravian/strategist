@@ -123,6 +123,17 @@ class SignTests(DeskCase):
             made, asked = self.decide([good], [dict(good, covers=[12], then="")], register=[point])
         self.assertEqual((made["reverses"], made["unsigned"], len(asked)), ([good], [12], 2))
 
+    def test_a_second_draft_that_loses_good_signs_is_dropped(self):
+        sign = lambda n, then: dict(sign=f"s{n}", threshold="t", by="2027-01-07", then=then)
+        first = [sign(1, ""), *(sign(n, "sell half") for n in range(2, 6))]
+        self.assertEqual(self.decide(first, [sign(1, "sell half")])[0]["reverses"], first)
+        self.assertEqual(self.decide(first, first[1:])[0]["reverses"], first[1:])
+
+    def test_an_act_is_told_from_another_look(self):
+        acts = ["Check out of the lease by paying 90 million", "Look for a buyer and sell 40 units", "بررسی قرارداد و فسخ آن با پرداخت ۹۰ میلیون", "Watchmaker is paid"]
+        looks = ["Revisit the decision", "Re-evaluate the plan", "تجدید نظر", "check again in 3 days", "Review on 2027-01-07", "بررسی دوباره بعد از ۲ هفته"]
+        self.assertEqual(committee.toothless(dict(reverses=[dict(then=then) for then in acts + looks])), [5, 6, 7, 8, 9, 10])
+
 
 class ReaderTests(DeskCase):
     READ = dict(purpose="keep the shop", first_act="write to the landlord", by="2027-01-05", stop_sign="no reply", stop_act="give notice", surprise="none")
@@ -168,6 +179,16 @@ class ReaderTests(DeskCase):
         for forecast in (False, True):
             eng, _ = self.written(is_forecast=forecast)
             self.assertEqual("one first act with verb, amount and date" in eng.model.shown(engine.ANSWER)[0], not forecast)
+
+    def test_a_sloppy_reply_of_the_reader_is_still_used(self):
+        sloppy = dict(self.READ, by=None, stop_sign="ذکر نشده است.", stop_act="Not stated in the text", surprise=None,
+                      covers=[dict(item="1", passage="notice is three months"), dict(item=2, passage=None), "x"])
+        self.assertEqual(engine.check(engine.READER, sloppy), [])
+        eng = self.start(is_forecast=False)
+        eng.model = Recorder(READER=sloppy)
+        read = eng.cold_read("The notice is three months from today.", ["the notice period", "the deposit"])
+        self.assertIn("could not find: the date of the first act; the sign to stop or turn back; what to do when that sign appears; the deposit.", read)
+        self.assertNotIn("نشده", read)
 
 
 class BeforehandTests(DeskCase):
@@ -282,6 +303,18 @@ class InsightTests(DeskCase):
         self.eng.write_answer(None, None, None)
         self.assertIn("1. the notice period", self.eng.model.shown(engine.READER)[0])
 
+    def test_one_empty_field_does_not_cost_the_gate(self):
+        done = self.gate([dict(self.GOOD, carrier=None), self.GOOD], 2)
+        self.assertEqual(engine.check(engine.INSIGHT, dict(findings=[dict(self.GOOD, n=1, carrier=None)])), [])
+        self.assertEqual([(f["finding"], f["new"]) for f in done["non_obvious"]], [("f2", True), ("f1", False)])
+
+    def test_an_outdated_judgement_does_not_outlive_a_new_integration(self):
+        self.gate([self.GOOD], 1)
+        self.eng.model = Recorder(INSIGHT=engine.EngineError("no reply"))
+        newer = dict(agreement="b", non_obvious=[dict(finding="newer", so_what="s")])
+        self.assertEqual(self.eng.judged(newer), newer)
+        self.assertEqual(self.eng.bodies("integrator")["Insight gate"], newer)
+
 
 class KindTests(DeskCase):
     def opened(self, **given):
@@ -294,6 +327,8 @@ class KindTests(DeskCase):
     def test_an_unknown_kind_adds_nothing(self):
         self.assertEqual(self.opened(kinds=["weather", "Diagnosis ", "timing", "how_to"]).frame["kinds"], ["diagnosis", "timing"])
         self.assertEqual(self.opened(kinds="How-to").frame["kinds"], ["how_to"])
+        for kinds in ("diagnosis, timing", "diagnosis/timing", "diagnosis and timing", [{"kind": "diagnosis"}, {"kind": "timing"}]):
+            self.assertEqual(engine._kinds(kinds), ["diagnosis", "timing"])
         for kinds in (["علت"], ["values"], None, 7, [None, {}]):
             with self.subTest(kinds=kinds):
                 eng = self.opened(kinds=kinds)
@@ -463,6 +498,33 @@ class SecondReadingTests(DeskCase):
         self.assertEqual(self.case(percent, page=percent["quote"], request=share, claim="Rent takes 0.12 of sales"), "")
         self.assertEqual(len(self.eng.bodies("second_reading")["Second reading"]["readings"]), 1)
 
+    def compare(self, first, claim, value, unit, quote, meaning="the figure"):
+        """Whether the two readings count as one figure, and what the second reader was shown."""
+        eng = self.start(is_forecast=False)
+        eng.model = Recorder(REREAD=dict(found=True, value=value, unit=unit, whom=None, period=None, quote=quote))
+        with mock.patch.object(eng, "_page", return_value=dict(outcome="success", text=f"Page: {quote}.")):
+            read = eng._reread(dict(name="x", url=self.URL, first=first, claim=claim, meaning=meaning))
+        return read and read["same"], eng.model.shown(engine.REREAD)[0].split("PAGE (")[0]
+
+    def test_units_and_rounding_are_told_from_a_real_difference(self):
+        for same, *given in ((True, 4.2e9, "worth 4.2 billion", 4.2, "billion dollars", "it is worth $4.2bn today"),
+                             (True, 4.2e6, "worth 4.2 million", 4.2, "million dollars", "it is worth $4.2m today"),
+                             (True, 4.2e6, "worth 4,200,000", 4200, "thousand dollars", "(in thousands) total 4,200"),
+                             (True, 12, "a share of 12 percent", 0.12, "share", "a share of 0.12 of sales"),
+                             (True, 4.2, "about 4.2 million", 4.23, "million", "it came to 4.23 million"),
+                             (True, 45, "45 metres long", 45, "m", "the hall is 45 m long"),
+                             (True, 45, "۴۵ هزار میلیارد", 45, "هزار میلیارد", "بودجه ۴۵ هزار میلیارد تومان است"),
+                             (False, 45, "45 million", 54, "million", "rose from 45 million to 54 million"),
+                             (False, 45, "45 million", 45, "billion", "the total is 45 billion a year"),
+                             (None, 45, "45 million", 77, "million", "the total is 45 million a year")):
+            with self.subTest(given=given):
+                self.assertIs(self.compare(*given)[0], same)
+
+    def test_the_first_figure_is_hidden_at_every_scale(self):
+        for first, meaning, shown in ((1950, "monthly rent of 1,950 euro in 2026", "rent of … euro in 2026"), (4.2, "cost of 4,200,000 toman", "cost of … toman"),
+                                      (0.06, "rate of a 30-year loan, 6%", "a 30-year loan, …%")):
+            self.assertIn(shown, self.compare(first, "c", 1, "x", "the page says 1 thing", meaning)[1])
+
     def test_an_unproved_reading_is_ignored(self):
         for reading in (dict(self.OTHER, quote="The rent of the shop is 54 billion a month"), dict(self.OTHER, found=False), dict(self.OTHER, value="none"),
                         dict(self.OTHER, value=77), engine.EngineError("no reply")):
@@ -527,3 +589,14 @@ class FrozenTests(DeskCase):
         newer = self.start()
         newer.freeze(dict(reverses=[sign(f"n{i}", day(-2)) for i in range(6)]), None, None)
         self.assertEqual([s["sign"] for s in board_mcp.engine_jobs({})["signs_due"]], ["n0", "n1", "n2", "n3", "n4"])
+
+
+class LateStepTests(EngineCase):
+    def test_a_stored_difference_does_not_stand_without_a_case_model(self):
+        eng = engine.Engine(Recorder(), path=str(self.db), state_dir=self.tmp.name)
+        eng.run(QUESTION, "quick", 20)
+        again = engine.Engine(Recorder(), path=str(self.db), state_dir=self.tmp.name)
+        with mock.patch.object(again, "case_model", return_value=""), mock.patch.object(again, "second_reading", return_value="SECOND READING") as read:
+            again.revise(eng.run_id)
+        self.assertEqual(read.call_count, 0)
+        self.assertNotIn("SECOND READING", again.model.shown(engine.ANSWER)[0])

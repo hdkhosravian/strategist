@@ -1,6 +1,6 @@
 # Sharper steps for the council: design
 
-Status: proposed on 2026-12-24, not approved, nothing built. The evidence is in `reports/Strategy team thinking and problem types.md` and the six notes in `research_notes/Strategy team thinking and problem types/`; `claim_check.md` there overrules the others. The plan is `docs/superpowers/plans/2026-12-24-council-thinking.md`.
+Status: approved and built on 2026-12-24 (Tasks 1 to 11 of the plan), tested with a fake model only. The live comparison (Task 12) has not been approved or run, so no gain is shown yet. The evidence is in `reports/Strategy team thinking and problem types.md` and the six notes in `research_notes/Strategy team thinking and problem types/`; `claim_check.md` there overrules the others. The plan is `docs/superpowers/plans/2026-12-24-council-thinking.md`.
 
 ## Intent
 

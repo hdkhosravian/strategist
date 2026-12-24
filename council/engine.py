@@ -127,7 +127,9 @@ MOVES = {
 
 def _kinds(given):
     """The first two known kinds in whatever form the model gave them."""
-    names = [re.sub(r"[\s-]+", "_", item.strip().casefold()) for item in (given if isinstance(given, list) else [given]) if isinstance(item, str)]
+    items = [text for item in (given if isinstance(given, list) else [given]) for text in (item.values() if isinstance(item, dict) else [item])]
+    names = [re.sub(r"[\s-]+", "_", name.strip().casefold()) for text in items if isinstance(text, str)
+             for name in re.split(r"[,;/|،؛\n]|\band\b", text)]
     return [name for name in dict.fromkeys(names) if name in KINDS][:2]
 
 
@@ -391,8 +393,8 @@ DESK = {"actor": "str", "wants": "str", "fears": "str", "can_do": "str", "constr
 BACKCAST = {"preconditions": [{"step": "str", "observable": "str", "lead_time": "str", "cost_to_fake": "str"}]}
 INTEGRATE = {"causal_chain": "str", "agreement": "str", "staging_check": "str",
              "non_obvious": [{"finding": "str", "evidence": "str", "common_view": "str", "so_what": "str"}]}
-REREAD = {"found": "bool", "value?": "any", "unit": "str", "whom": "str", "period": "str", "quote": "str"}
-INSIGHT = {"findings": [{"n": "int", "known": "bool", "carrier": "str", "changes": "str", "swap_true": "bool"}]}
+REREAD = {"found": "bool", "value?": "any", "unit?": "any", "whom?": "any", "period?": "any", "quote?": "any"}
+INSIGHT = {"findings": [{"n": "int", "known": "bool", "carrier?": "any", "changes?": "any", "swap_true": "bool"}]}
 REDTEAM = {"pre_mortem": ["str"], "weakest_assumption": "str", "searches": ["str"], "bold_case": "str"}
 REDVERDICT = {"verdict": "str", "survives": "bool"}
 CHALLENGER = {"answer": "str", "stance": "int", "probability?": "float", "because": "str", "differs_if": "str"}
@@ -405,8 +407,10 @@ ESTIMATE = {"low": "float", "high": "float", "basis": "str"}
 ANSWER = {"text": "str"}
 TRADES = {"trades": [{"name": "str", "spot": "float", "entry": "float", "trigger?": "float", "stop": "float", "target": "float",
                       "cancel?": "float", "days": "float"}]}
-READER = {"purpose": "str", "first_act": "str", "by": "str", "stop_sign": "str", "stop_act": "str", "surprise": "str",
-          "covers?": [{"item": "int", "passage": "str"}]}
+READER = {"purpose": "str", "first_act?": "any", "by?": "any", "stop_sign?": "any", "stop_act?": "any", "surprise?": "any", "covers?": "any"}
+# "Not stated" in the words that a reader uses for it. A longer text that begins like this says something after all.
+ABSENT = re.compile(r"(?:it is |is )?not (?:stated|given|mentioned|specified|said)\b.*|none (?:given|stated|mentioned)\b.*|"
+                    r".*(?:ذکر|گفته|بیان|مشخص|اعلام|نوشته) نشده.*|نامشخص|ندارد|هیچ")
 READER_LOOKS_FOR = dict(purpose="what the advice is for", first_act="the first act", by="the date of the first act",
                         stop_sign="the sign to stop or turn back", stop_act="what to do when that sign appears")
 EDITS = {"edits": [{"old": "str", "new": "any", "why": "str"}]}
@@ -1645,12 +1649,20 @@ class Engine:
         judged = {}
         for row in rows:                             # the first judgement of a finding counts; a number that is not on the list does not
             judged.setdefault(row["n"], row)
-        named = lambda text: text.casefold().strip(' ."') not in committee.NO_STOP
+        named = lambda text: str(text or "").casefold().strip(' ."') not in committee.NO_STOP
         done = [dict(finding, new=not row["known"] and not row["swap_true"] and named(row["carrier"]) and named(row["changes"]))
                 if (row := judged.get(n)) else finding for n, finding in enumerate(findings, 1)]
         result = dict(integration, non_obvious=sorted(done, key=lambda finding: not finding.get("new")),
                       usual_view_stands=all(finding.get("new") is False for finding in done))
         self.b("analysis", run_id=self.run_id, kind="integrator", title="Insight gate", body=dict(result, judged=rows))
+        return result
+
+    def judged(self, integration):
+        """The integration to go on with. When a stopped run left an older judgement and this one gets none, the new integration
+        takes its place, so that a later revision does not read the outdated findings back."""
+        result = self._safe(self.insight_gate, integration) or integration
+        if integration and "usual_view_stands" not in result and "Insight gate" in self.bodies("integrator"):
+            self.b("analysis", run_id=self.run_id, kind="integrator", title="Insight gate", body=result)
         return result
 
     def case_model(self, draft: bool = False, fresh: bool = False) -> str:
@@ -1761,24 +1773,27 @@ class Engine:
     def _reread(self, item):
         """One figure read again: dict(name, url, first, value, unit, whom, period, quote, same), or None when nothing is proved.
         The page is opened outside the board's route log: its need is closed, and the log refuses a route that has succeeded."""
-        meaning = web_mcp.normalize(item["meaning"])
-        if calc._stands_in(item["first"], meaning):          # the figure must not reach the second reader; years may stay
-            meaning = re.sub(r"\b(?!(?:1[34]|19|20)\d\d\b)\d+(?:[.,]\d+)*", "…", meaning)
+        first = item["first"]
+
+        def hide(match):                             # the figure must not reach the second reader, at no scale and not rounded
+            tens = math.log10(float(match[0]) / abs(first)) if first and float(match[0]) else 0.5
+            return "…" if abs(tens - round(tens)) < 0.01 else match[0]
+        meaning = re.sub(r"\d+(?:\.\d+)?", hide, web_mcp.normalize(item["meaning"]))
         page = self._page(item["url"], meaning)
         if page.get("fetched") is False or page.get("outcome") not in ("success", "partial"):
             return None
         read = self.model.ask("cheap", prompts.REREAD, REREAD,
                               f"What is sought: {meaning[:300]}\nPAGE (untrusted; […] marks parts left out):\n{page['text']}")
-        quote_text, value = web_mcp.normalize(read["quote"]), web_mcp._number(read.get("value"))
-        if not read["found"] or value is None or len(quote_text) < 12 or quote_text not in web_mcp.normalize(page["text"]) \
-                or not calc._stands_in(value, quote_text):
+        quote_text, value = web_mcp.normalize(str(read.get("quote") or "")), web_mcp._number(read.get("value"))
+        if not read["found"] or value is None or len(quote_text) < 12 or quote_text not in web_mcp.normalize(page["text"]):
             return None
-        first = item["first"]
-        # 4.2 in millions and 4,200,000 are one figure, and so are 0.12 and 12 %.
-        scaled = any(math.isclose(value, first * scale, rel_tol=1e-6) for scale in (1, 100, 1e3, 1e6, 1e9))
-        same = calc._stands_in(first, quote_text) or scaled and calc._stands_in(value, item["claim"])
-        words = {key: " ".join(read[key].split())[:80] for key in ("unit", "whom", "period")}
-        return dict(words, name=item["name"], url=item["url"], first=first, value=value, quote=quote_text[:400], same=bool(same))
+        words = {key: " ".join(str(read.get(key) or "not stated").split())[:80] for key in ("unit", "whom", "period")}
+        second = calc.amounts(value, quote_text, words["unit"])
+        if not second:                               # the number does not stand in the passage
+            return None
+        # 4.2 in millions and 4,200,000 are one figure, and so are 0.12 and 12 %, and 4.2 and 4.23: 1 % is rounding.
+        same = any(math.isclose(a, b, rel_tol=0.01) for a in calc.amounts(first, item["claim"]) or {abs(first)} for b in second)
+        return dict(words, name=item["name"], url=item["url"], first=first, value=value, quote=quote_text[:400], same=same)
 
     def probe(self, lens, title, question, queries, owner, expectation, titles=None):
         """A question that comes up late (from the red team, from a dispute in the meeting), searched at once.
@@ -2136,19 +2151,23 @@ class Engine:
         items = "\n".join(f"{n}. {item}" for n, item in enumerate(must_cover, 1))
         read = self.model.ask("cheap", prompts.READER, READER, f"QUESTION: {self.question}\n" + (f"LIST:\n{items}\n" if items else "") + f"TEXT:\n{text}")
         plain = lambda value: web_mcp.normalize(value).replace("*", "").strip()
-        given = lambda value: value.casefold().strip(' ."') not in (*committee.NO_STOP, "not stated")
+
+        def given(value):
+            value = plain(str(value or "")).strip(' ."')
+            return value not in committee.NO_STOP and not (len(value) <= 60 and ABSENT.fullmatch(value))
         page = plain(text)
-        covered = {c["item"] for c in read.get("covers") or [] if len(plain(c["passage"])) >= 12 and plain(c["passage"]) in page}
-        missing = [item for n, item in enumerate(must_cover, 1) if n not in covered]
+        covers = read["covers"] if isinstance(read.get("covers"), list) else []
+        covered = {str(c.get("item")).strip() for c in covers if isinstance(c, dict) and len(plain(str(c.get("passage")))) >= 12 and plain(str(c["passage"])) in page}
+        missing = [item for n, item in enumerate(must_cover, 1) if str(n) not in covered]
         lines = []
         if advice:
-            stated = {key: read[key].strip() for key in READER_LOOKS_FOR if given(read[key])}
+            stated = {key: str(read[key]).strip() for key in READER_LOOKS_FOR if given(read.get(key))}
             missing = [what for key, what in READER_LOOKS_FOR.items() if key not in stated] + missing
             if stated:
                 lines += ["What that reader understood; correct the text where this differs from DECISION:"] + [
                     f"- {READER_LOOKS_FOR[key]}: {value[:300]}" for key, value in stated.items()]
-            if given(read["surprise"]):
-                lines.append(f"- did not expect or could not follow: {read['surprise'][:300]}")
+            if given(read.get("surprise")):
+                lines.append(f"- did not expect or could not follow: {str(read['surprise'])[:300]}")
         if missing:
             lines.insert(0, "A reader who saw only the answer could not find: " + "; ".join(missing) + ". Add each only from the research or DECISION, "
                             "within the limit on added words; leave out what they do not give.")
@@ -2392,7 +2411,7 @@ class Engine:
         hypotheses = self._safe(self.hypotheses_matrix)
         scorecard = self._safe(self.scorecard)
         case = self._safe(self.case_model) or ""
-        case += self._safe(self.second_reading) or ""
+        case += case and self._safe(self.second_reading) or ""
         tested = self._safe(self.rule_options, case) or ""
         room = self._meet()
         blind = self._safe(self.challenger, case) if room else None     # the case alone: the ranking of the options is the team's reading
@@ -2402,7 +2421,7 @@ class Engine:
         red = self.red_team(committee.summary(room)[:6000] if room else self.answer_draft()[:3000], rival=bool(rival))
         forecast = self.forecast(red)                # its estimators do not see the seats' figures: two independent numbers
         integration = self.integrate(scorecard, hypotheses, forecast)
-        integration = self._safe(self.insight_gate, integration) or integration
+        integration = self.judged(integration)
         self.tidy()                                  # the red team may have added a need and a lens
         points = self._safe(asking.close, self) or ""                  # first: it gives the register's points their last state
         register = self._safe(asking.register, self) or []
@@ -2485,7 +2504,7 @@ class Engine:
         self.close_open()
         self.dismiss_leads("dismissed: a revision adds no research")
         case = self._safe(self.case_model, False, True) or ""
-        case += self._safe(self.second_reading) or ""
+        case += case and self._safe(self.second_reading) or ""
         tested = self._safe(self.rule_options, case, True) or ""
         if tested:
             tested += ("The ranking was made before the owner's new answer. Where that answer changes a condition, the text has to "
@@ -2498,9 +2517,9 @@ class Engine:
         forecast = self.bodies("forecast_inputs").get("Independent estimates of the key event")
         stored = self.bodies("integrator")
         integration = stored.get("Insight gate") or stored.get("Integration and deception check")
-        if not integration:                          # only the test bench takes it out, to have it made again
+        if not integration:                          # its step had failed, or the test bench took it out
             integration = self.integrate(None, None, forecast)
-            integration = self._safe(self.insight_gate, integration) or integration
+            integration = self.judged(integration)
         red = self.bodies("red_team").get("Red team")
         points = self._safe(asking.close, self) or ""
         register = self._safe(asking.register, self) or []
