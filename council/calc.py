@@ -152,22 +152,72 @@ def show(x):
     return f"{x:,.0f}" if abs(x) >= 1000 else f"{x:.4g}"
 
 
+def _flip(at, low, high, threshold):
+    """The value between low and high at which at(value) crosses the threshold; None when both ends lie on one side."""
+    a, b = at(low), at(high)
+    if threshold is None or (a - threshold) * (b - threshold) >= 0:
+        return None
+    near, far = low, high                           # the result at `near` stays on the side of `a`
+    for _ in range(60):
+        middle = (near + far) / 2
+        near, far = (middle, far) if (at(middle) - threshold) * (a - threshold) > 0 else (near, middle)
+    return (near + far) / 2
+
+
+def _limit(request):
+    threshold = request.get("threshold")
+    return float(threshold) if type(threshold) in (int, float) and math.isfinite(threshold) else None
+
+
+def _pair(tree, values, ranges, swings, threshold):
+    """The two assumptions that move the result most, taken together: with the second at its bad end, where the first turns
+    the answer. None when that shows nothing."""
+    if threshold is None or len(swings) < 2:
+        return None
+    first, second = swings[0]["name"], swings[1]["name"]
+    side = _value(tree, values) - threshold         # above or below: the bad end is the one that leads toward the other side
+    if not side:
+        return None
+    room = lambda end: (_value(tree, {**values, second: end}) - threshold) * side
+    worst = min(ranges[second], key=room)
+    flips = _flip(lambda x: _value(tree, {**values, second: worst, first: x}), *ranges[first], threshold)
+    already = room(worst) < 0
+    return dict(first=first, second=second, second_at=worst, flips_at=flips, already=already) if already or flips is not None else None
+
+
 def study(request, rows, question):
     """compute(), and what the result hangs on: for each assumed input the result at both ends of its range and, when the
     request names a `threshold`, the value of that input at which the result crosses it while the others keep their value."""
     tree, values, ranges, used, assumed = _parts(request, rows, question)
-    threshold = request.get("threshold")
-    threshold = float(threshold) if type(threshold) in (int, float) and math.isfinite(threshold) else None
+    threshold = _limit(request)
     swings = []
     for name, (low, high) in ranges.items():
         at = lambda x: _value(tree, {**values, name: x})
-        a, b, flips = at(low), at(high), None
-        if threshold is not None and (a - threshold) * (b - threshold) < 0:
-            near, far = low, high                   # the result at `near` stays on the side of `a`
-            for _ in range(60):
-                middle = (near + far) / 2
-                near, far = (middle, far) if (at(middle) - threshold) * (a - threshold) > 0 else (near, middle)
-            flips = (near + far) / 2
-        swings.append(dict(name=name, low=low, high=high, at_low=a, at_high=b, flips_at=flips))
-    return dict(_span(tree, values, ranges), used=used, assumed=assumed, threshold=threshold,
-                swings=sorted(swings, key=lambda s: -abs(s["at_high"] - s["at_low"])))
+        swings.append(dict(name=name, low=low, high=high, at_low=at(low), at_high=at(high), flips_at=_flip(at, low, high, threshold)))
+    swings.sort(key=lambda s: -abs(s["at_high"] - s["at_low"]))
+    try:
+        pair = _pair(tree, values, ranges, swings, threshold)
+    except ValueError:                              # a point where the formula breaks costs this line, not the whole model
+        pair = None
+    return dict(_span(tree, values, ranges), used=used, assumed=assumed, threshold=threshold, swings=swings, pair=pair)
+
+
+def fragile(request, rows, question):
+    """The inputs taken from an evidence row that turn the answer with a change of at most half, the smallest change first:
+    dict(name, value, flips_at, change). These are the figures worth reading twice."""
+    tree, values, _, _, _ = _parts(request, rows, question)
+    threshold, found = _limit(request), []
+    if threshold is None or _value(tree, values) == threshold:
+        return []
+    for name in (i["name"] for i in request["inputs"] if re.fullmatch(r"row\s*\d+", str(i["from"]).strip().casefold())):
+        value, turns = values[name], []
+        for end in (value * 0.5, value * 1.5):
+            try:
+                turns.append(_flip(lambda x: _value(tree, {**values, name: x}), value, end, threshold))
+            except ValueError:                      # the formula has no value there
+                continue
+        turns = [turn for turn in turns if turn is not None]
+        if value and turns:
+            turn = min(turns, key=lambda t: abs(t - value))
+            found.append(dict(name=name, value=value, flips_at=turn, change=turn / value - 1))
+    return sorted(found, key=lambda f: abs(f["change"]))

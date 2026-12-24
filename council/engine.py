@@ -1708,6 +1708,11 @@ class Engine:
                      else "; inside this range the answer does not change")
             lines.append(f"- {s['name']} ({meaning.get(s['name'], '')}): from {show(s['low'])} to {show(s['high'])} the result runs from "
                          f"{show(s['at_low'])} to {show(s['at_high'])}{flips}.")
+        if pair := result["pair"]:
+            at = f"- When {pair['second']} is at {show(pair['second_at'])} as well, the answer "
+            turn = f"{pair['first']} would have to pass {show(pair['flips_at'])} to turn it back" if pair["flips_at"] is not None else (
+                f"no value of {pair['first']} inside its range turns it back")
+            lines.append(f"{at}already changes; {turn}." if pair["already"] else f"{at}changes when {pair['first']} passes {show(pair['flips_at'])}.")
         if result["assumed"]:
             lines.append("Assumed, not found in any source: " + "; ".join(result["assumed"]) + ".")
         text = "\n".join(lines) + "\n"

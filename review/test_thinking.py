@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from council import asking, board, engine, prompts
+from council import asking, board, calc, engine, prompts
 from council.engine import committee
 from test_asking import DeskCase
 from test_engine import EngineCase, FakeModel
@@ -356,3 +356,59 @@ class OriginTests(DeskCase):
                       reliability="B", credibility="2", rung=2, opened=True, by="analyst-a")
         self.assertEqual(eng.board_text().count("3 rows from 2 origins"), 2)
         self.assertEqual(eng.board_text(public=True).count("3 rows from 2 origins"), 1)       # the owner's file is still left out
+
+
+ROWS = [dict(claim="The rent is 45 million a month", url="https://data.example.org/report")]
+REQUEST = dict(possible=True, outcome="gain of leaving", unit="million", formula="offer - rent * months", threshold=0.0, decides="Above zero leaving pays.", inputs=[
+    dict(name="offer", value=300.0, low=0.0, high=600.0, meaning="what the landlord pays", **{"from": "assumption"}),
+    dict(name="rent", value=45.0, meaning="rent of the shop for a month", **{"from": "row 1"}),
+    dict(name="months", value=6.0, low=3.0, high=9.0, meaning="months until the new shop earns", **{"from": "assumption"})])
+
+
+def changed(**inputs):
+    return dict(REQUEST, inputs=[dict(i, **inputs.get(i["name"], {})) for i in REQUEST["inputs"]])
+
+
+class PairTests(DeskCase):
+    def test_the_second_assumption_moves_the_turning_point_of_the_first(self):
+        pair = calc.study(REQUEST, ROWS, "")["pair"]
+        self.assertEqual((pair["first"], pair["second"], pair["second_at"], pair["already"]), ("offer", "months", 9.0, True))
+        self.assertAlmostEqual(pair["flips_at"], 405.0, places=3)
+
+    def test_a_second_assumption_that_does_not_turn_it_alone_is_shown_with_the_first(self):
+        pair = calc.study(changed(offer=dict(value=500.0)), ROWS, "")["pair"]
+        self.assertEqual((pair["already"], round(pair["flips_at"])), (False, 405))
+
+    def test_a_sourced_figure_close_to_the_turn_is_named(self):
+        found = calc.fragile(REQUEST, ROWS, "")
+        self.assertEqual([f["name"] for f in found], ["rent"])
+        self.assertAlmostEqual(found[0]["flips_at"], 50.0, places=3)
+        self.assertAlmostEqual(found[0]["change"], 1 / 9, places=3)
+
+    def test_no_threshold_or_one_assumption_gives_no_pair(self):
+        bare = {k: v for k, v in REQUEST.items() if k != "threshold"}
+        self.assertIsNone(calc.study(bare, ROWS, "")["pair"])
+        self.assertEqual(calc.fragile(bare, ROWS, ""), [])
+        single = changed(months={"from": "row 1"})
+        rows = [dict(claim="45 million for 6 months")]
+        self.assertIsNone(calc.study(single, rows, "")["pair"])
+        self.assertEqual(calc.fragile(changed(offer=dict(value=270.0)), ROWS, ""), [])                      # the result stands on the threshold
+        self.assertEqual(calc.fragile(changed(rent=dict(value=0.0)), [dict(claim="0 rent")], ""), [])       # nothing to change by a half
+
+    def test_a_formula_that_breaks_between_the_ends_costs_only_the_line(self):
+        with mock.patch.object(calc, "_pair", side_effect=ValueError("no value there")):
+            self.assertEqual((calc.study(REQUEST, ROWS, "")["pair"], calc.study(REQUEST, ROWS, "")["value"]), (None, 30.0))
+
+    def model(self, request):
+        eng = self.start(is_forecast=False)
+        need = self.need()
+        eng.b("evidence", run_id=eng.run_id, need_id=need["id"], claim=ROWS[0]["claim"], url=ROWS[0]["url"], origin="Exchange",
+              reliability="A", credibility="1", rung=1, opened=True, by="analyst-a")
+        eng.model = Recorder(CASE=request)
+        return eng, eng.case_model()
+
+    def test_the_case_model_says_it_in_one_line(self):
+        _, text = self.model(REQUEST)
+        self.assertIn("- When months is at 9 as well, the answer already changes; offer would have to pass 405 to turn it back.", text)
+        _, text = self.model(changed(offer=dict(value=500.0)))
+        self.assertIn("- When months is at 9 as well, the answer changes when offer passes 405.", text)
