@@ -336,3 +336,23 @@ class ActorTests(unittest.TestCase):
         self.assertIn('begins with "guess:"', prompts.ACTOR)
         for key in engine.DESK:
             self.assertIn(f"- {key}:", prompts.ACTOR)
+
+
+class OriginTests(DeskCase):
+    def test_one_origin_in_several_spellings_counts_once(self):
+        names = ("Reuters", "reuters ", "The Reuters", "Reuters (via MSN)", "World Bank")
+        self.assertEqual(len({engine._origin_key(dict(origin=n, url="https://a.org/x")) for n in names}), 2)
+        self.assertEqual(engine._origin_key(dict(origin="", url="https://www.a.org/x")), engine._origin_key(dict(origin=None, url="https://a.org/y")))
+        self.assertEqual(engine._origin_key(dict(origin="a.org", url="")), engine._origin_key(dict(origin=None, url="https://a.org/y")))
+        self.assertNotEqual(engine._origin_key(dict(origin="بانک مرکزی")), engine._origin_key(dict(origin="مرکز آمار")))
+        self.assertEqual(engine._origin_key(dict(origin=None, url=None)), "")
+
+    def test_the_board_shows_rows_and_origins(self):
+        eng = self.start()
+        needs = [self.need("rent of the street"), self.need(f"{engine.OWNER} 1")]
+        for need in needs:
+            for n, origin in enumerate(("Reuters", "reuters (via MSN)", "World Bank")):
+                eng.b("evidence", run_id=eng.run_id, need_id=need["id"], claim=f"Rent is {n}", url=f"https://a{n}.example.org/x", origin=origin,
+                      reliability="B", credibility="2", rung=2, opened=True, by="analyst-a")
+        self.assertEqual(eng.board_text().count("3 rows from 2 origins"), 2)
+        self.assertEqual(eng.board_text(public=True).count("3 rows from 2 origins"), 1)       # the owner's file is still left out

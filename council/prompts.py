@@ -295,7 +295,7 @@ Every sentence of the answer states something about this case: a figure with its
 - direction: -2 to 2, how this finding moves the resolution toward yes or the decision toward acting.
 - probability: low and high, only when the need estimates a likelihood.
 - key_figure: the one number that carries the finding, when there is one.
-- confidence: high, moderate or low.
+- confidence: high, moderate or low. Several rows from one origin count as one.
 - checks: contrary_evidence (the rows that point the other way), other_explanation (another reading of the same rows), worst_case (the consequence if this verdict is wrong).
 - gap: when status is gap: why, decision_impact and would_close.
 - searches: 2 or 3 web queries that would find exactly the missing part, or the official record or document behind a claim that only the press reports. Queries go to public search engines and name the subject only.
@@ -591,7 +591,7 @@ The seat {name} answers the objections to its paper. Where the material holds NE
 DECISION = """\
 You chair the decision meeting of {institution}. Its rule: {rule}
 
-Decide from the papers, the objections, the answers and the counted vote. The number of seats on a side does not decide; the evidence does. The person who asked will carry the decision out, so it has to be something they can do this week, sized to what the evidence supports.
+Decide from the papers, the objections, the answers and the counted vote. The number of seats on a side does not decide; the evidence does. A finding with many rows and one origin rests on one source. The person who asked will carry the decision out, so it has to be something they can do this week, sized to what the evidence supports.
 
 This house puts these questions to every decision: {asks} The decision has to hold against each of them. Where nobody in the room could answer one, say so under unknown. Where the material holds a CASE MODEL, the decision and its size agree with it, and the decision names the input on which the result hangs most and the value at which the answer changes.
 

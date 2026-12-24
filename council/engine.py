@@ -1932,7 +1932,7 @@ class Engine:
             verdicts, evidence = {}, {}
             for v in db.execute("SELECT need, owner, verdict, answer, confidence FROM verdicts WHERE run=? ORDER BY id", (self.run_id,)):
                 verdicts.setdefault(v["need"], {})[v["owner"]] = v
-            for e in db.execute("SELECT need, claim, url, rung, reliability, observed, origin FROM evidence WHERE run=?", (self.run_id,)):
+            for e in db.execute("SELECT need, claim, url, rung, reliability, observed, origin, computed FROM evidence WHERE run=?", (self.run_id,)):
                 evidence.setdefault(e["need"], []).append(dict(e))
             analyses = db.execute("SELECT kind, title, body FROM analyses WHERE run=? AND kind IN ('actor_desk','backcast',"
                                   "'cross_examination','hypotheses','red_team','owner_request') ORDER BY kind", (self.run_id,)).fetchall()
@@ -1949,6 +1949,10 @@ class Engine:
             for owner, v in {} if theirs else verdicts.get(need["id"], {}).items():
                 if v["answer"] != need["answer"]:
                     text += f"\nSecond view ({v['confidence']}): {v['answer'][:1500]}"
+            read = [e for e in evidence.get(need["id"], []) if not e["computed"]]
+            if read:
+                origins = len({_origin_key(e) for e in read})
+                text += f"\n{len(read)} row{'s' * (len(read) != 1)} from {origins} origin{'s' * (origins != 1)}"
             blocks.append((text, [f"- [{e['rung']}{e['reliability']}, {e['observed'] or 'undated'}, {e['origin'][:60]}] {e['claim'][:2000 if str(e['url']).startswith('owner://answer-') else 260]} {e['url'] or ''}"
                                   for e in _best_first(evidence.get(need["id"], []))]))
         tail = "" if only is not None or public else "".join(f"\n### {a['kind']}: {a['title']}\n{a['body'][:4000]}" for a in analyses
@@ -2744,6 +2748,13 @@ def _listing(url):
 def _host(url):
     host = (urlsplit(url).hostname or "").casefold() if isinstance(url, str) else ""
     return host[4:] if host.startswith("www.") else host
+
+
+def _origin_key(row):
+    """One name for one origin, however it is spelled; the host where no origin is given."""
+    name = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", web_mcp.normalize(row.get("origin") or ""))
+    words = re.findall(r"\w+", name) or re.findall(r"\w+", _host(row.get("url")))
+    return " ".join(words[1:] if words[0:1] == ["the"] and len(words) > 1 else words)
 
 
 def _overlap(a, b):
