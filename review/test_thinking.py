@@ -1,5 +1,6 @@
 """The sharper steps of docs/superpowers/plans/2026-12-24-council-thinking.md. No model is called."""
 import os
+import re
 import sys
 from pathlib import Path
 from unittest import mock
@@ -277,3 +278,51 @@ class InsightTests(DeskCase):
         self.gate([self.GOOD])
         self.eng.write_answer(None, None, None)
         self.assertIn("1. the notice period", self.eng.model.shown(engine.READER)[0])
+
+
+class KindTests(DeskCase):
+    def opened(self, **given):
+        """A run whose first step answered with these fields."""
+        reply = dict(FakeModel().reply(engine.SHARPEN, "", 1), is_forecast=False, intent=dict(objective="keep the shop"), **given)
+        self.eng = engine.Engine(Recorder(SHARPEN=reply), path=str(self.db), state_dir=self.tmp.name)
+        self.eng.open("The rent is 45 million a month. Stay or leave?", "standard", 60)
+        return self.eng
+
+    def test_an_unknown_kind_adds_nothing(self):
+        self.assertEqual(self.opened(kinds=["weather", "Diagnosis ", "timing", "how_to"]).frame["kinds"], ["diagnosis", "timing"])
+        self.assertEqual(self.opened(kinds="How-to").frame["kinds"], ["how_to"])
+        for kinds in (["علت"], ["values"], None, 7, [None, {}]):
+            with self.subTest(kinds=kinds):
+                eng = self.opened(kinds=kinds)
+                before = eng.model.calls
+                self.assertEqual((eng.kind_checks(), eng.model.calls), ([], before))
+
+    def test_a_kind_never_removes_a_step(self):
+        asked = []
+        for kinds in ([], ["fact_check"]):
+            eng = self.opened(kinds=kinds)
+            eng.expand(["actors", "time"])
+            tasks = [task for schema, task, _ in eng.model.seen if schema is engine.NEEDS]
+            asked.append({task.split("'")[1] for task in tasks})
+        self.assertEqual(asked, [{"actors", "time"}, {"actors", "time", "fact_check"}])
+
+    def test_a_kind_adds_proposals_and_no_places(self):
+        counts = []
+        for kinds in ([], ["diagnosis"]):
+            eng = self.opened(kinds=kinds)
+            eng.expand(["actors", "time"])
+            listing = eng.model.shown(engine.SELECT)[0]
+            self.assertEqual("| Kind of question | diagnosis need 0 |" in listing, bool(kinds))
+            counts.append(re.search(r"at most (\d+) needs", listing)[1])
+        self.assertEqual(counts[0], counts[1])
+
+    def test_the_need_behind_the_question_stays_out_of_searches(self):
+        reply = dict(FakeModel().reply(engine.SHARPEN, "", 1), is_forecast=False, intent=dict(objective="keep the shop"), asked_need="SECRET NEED", kinds=["timing"])
+        eng = engine.Engine(Recorder(SHARPEN=reply), path=str(self.db), state_dir=self.tmp.name)
+        eng.run("The rent is 45 million a month. Stay or leave?", "standard", 60)
+        self.assertIn("SECRET NEED", eng.intent_text())
+        shown = {name: eng.model.shown(getattr(engine, name)) for name in ("NEEDS", "SELECT", "PLAN", "OPTIONS", "REDTEAM", "BEFOREHAND", "CHECKS", "SCOUT")}
+        self.assertTrue(all(shown[name] for name in ("NEEDS", "SELECT", "PLAN", "OPTIONS", "REDTEAM", "BEFOREHAND")))
+        for name, texts in shown.items():
+            self.assertNotIn("SECRET NEED", "".join(texts), name)
+        self.assertIn("SECRET NEED", eng.model.shown(engine.ANSWER)[0])

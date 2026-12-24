@@ -108,6 +108,28 @@ def board_timeout(verdict):
                 alternatives=checks["other_explanation"] or "none found", worst_case=checks["worst_case"] or "none stated")
 
 
+# The kind of question adds moves to the map and never switches one off. The kinds without a move are covered by the options,
+# the forecast and the intent; they are recorded only.
+KINDS = ("diagnosis", "how_to", "proposal", "choice", "other_side", "forecast", "timing", "values", "direction", "fact_check")
+MOVES = {
+    "diagnosis": "what was observed, by whom, when and how much, and what is not affected, before any cause; then candidate causes taken from a "
+                 "manual, a register or past cases of this kind, one unlikely cause that would be costly to miss, and the one fact that separates "
+                 "the leading two",
+    "how_to": "what the goal itself serves, which other means reach it, what already runs in such a case that the step can be attached to, and where "
+              "people who tried this usually got stuck",
+    "other_side": "what the other party has said, done and signed in comparable cases, the rules, deadlines and incentives that bind it, and what it "
+                  "did when nothing was agreed",
+    "timing": "what waiting costs for each week or month, what would become known by waiting, and the observable sign that ends the wait",
+    "fact_check": "the original record behind the claim, who first stated it, and which conditions were lost on the way",
+}
+
+
+def _kinds(given):
+    """The first two known kinds in whatever form the model gave them."""
+    names = [re.sub(r"[\s-]+", "_", item.strip().casefold()) for item in (given if isinstance(given, list) else [given]) if isinstance(item, str)]
+    return [name for name in dict.fromkeys(names) if name in KINDS][:2]
+
+
 TOLD = "The owner answered a point that this need depends on."     # also marks, on the board, the needs that heard it
 
 
@@ -331,7 +353,7 @@ class Model:
 SHARPEN = {"resolution": "str", "horizon_end": "str", "field": "str", "also?": "str", "is_forecast": "bool",
            "event": "str", "event_by": "str", "paths": ["str"], "actors": ["str"],
            "hypotheses": ["str"], "terms_en": ["str"], "terms_fa?": ["str"], "readings?": ["str"], "owner_facts?": ["str"],
-           "intent?": "any"}      # asking.clean_intent takes what is filled: a gap in this field must not cost the frame
+           "kinds?": "any", "asked_need?": "any", "intent?": "any"}      # asking.clean_intent takes what is filled: a gap in this field must not cost the frame
 SCOUT = {"pulls": [{"service": "str", "subject": "str", "detail?": "str", "why": "str"}]}
 CASE = {"possible": "bool", "outcome": "str", "unit": "str", "formula": "str", "threshold?": "float", "decides": "str",
         "inputs": [{"name": "str", "value": "float", "low?": "float", "high?": "float", "from": "str", "why?": "str", "meaning": "str"}]}
@@ -503,6 +525,9 @@ class Engine:
             except ValueError:
                 frame[key] = (_now() + timedelta(days=90)).date().isoformat()
         frame["intent"] = asking.clean_intent(frame.get("intent"))
+        frame["kinds"] = _kinds(frame.get("kinds"))
+        need = frame.get("asked_need")            # may repeat what the owner said: intent_text() is the only place it goes
+        frame["asked_need"] = need.strip()[:500] if isinstance(need, str) else ""
         started = self.b("start", question=question[:4000], resolution=frame["resolution"][:4000], tier=tier,
                          deadline_minutes=minutes)
         frame["owner_said"] = context[:8000]      # the owner's own words: never part of a step that writes web queries
@@ -533,6 +558,8 @@ class Engine:
         lines = ["OWNER'S INTENT:", *(f"{title}: {asking.intent_value(intent, name)}" for name, (title, _, _) in asking.INTENT.items() if name in intent)]
         if intent.get("assumed"):
             lines.append(f"Assumed, not stated by the owner: {', '.join(intent['assumed'])}")
+        if self.frame.get("asked_need"):
+            lines.append(f"What the answer is needed for, as understood here: {self.frame['asked_need']}")
         also = self.expected().get("also_matters") or []
         if also:
             lines.append("Often matters to people in this position, not stated by the owner: " + "; ".join(item[:200] for item in also[:8]))
@@ -557,18 +584,25 @@ class Engine:
                                     changes_if="the sign is absent although the usual answer needs it", decisive=False, value=0.8, uncertainty=0.6))
                 for item in (self.expected().get("signs") or [])[:3]]
 
+    def kind_checks(self, context: str = "") -> list[tuple[str, dict]]:
+        """The extra moves that the kind of question calls for, as proposals for select()."""
+        kinds = [kind for kind in self.frame.get("kinds") or [] if kind in MOVES and self.tier != "quick"]
+        replies = self._parallel(lambda kind: self.model.ask(
+            "mid", prompts.EXPAND.format(operator=kind, help=MOVES[kind], minimum=MIN_NEEDS[self.tier]), NEEDS, context), kinds)
+        return [("practitioner_method", dict(need, lens="Kind of question")) for reply in filter(None, replies) for need in reply["needs"][:8]]
+
     # 2. expansion
     def expand(self, operators):
         """The first map, drawn before anything is read: the field's standard topics, the team's checks and the best
         proposals of the expansion operators. What the findings call for comes later, in deepen()."""
         previous = self.b("lens_library", field=self.frame["field"])["lenses"]
         titles = self._titles()
+        context = (f"Question: {self.question}\nResolution: {self.frame['resolution']}\nField: {self.frame['field']}\n"
+                   f"Lenses on the board (reuse one of these names when a need fits): {self._lens_names()}\n"
+                   f"Hypotheses: {self.frame['hypotheses']}\nLenses used for this field before: {previous}\n"
+                   f"Needs already on the board: {sorted(titles)[:80]}")
 
         def one(operator):
-            context = (f"Question: {self.question}\nResolution: {self.frame['resolution']}\nField: {self.frame['field']}\n"
-                       f"Lenses on the board (reuse one of these names when a need fits): {self._lens_names()}\n"
-                       f"Hypotheses: {self.frame['hypotheses']}\nLenses used for this field before: {previous}\n"
-                       f"Needs already on the board: {sorted(titles)[:80]}")
             return operator, self.model.ask("mid", (
                 prompts.EXPAND.format(operator=operator, help=OPERATOR_HELP[operator], minimum=MIN_NEEDS[self.tier])), NEEDS, context)
 
@@ -576,7 +610,7 @@ class Engine:
             results = list(pool.map(lambda op: self._safe(one, op), operators))
         proposals = [(operator, need) for operator, reply in filter(None, results) for need in reply["needs"]]
         self.add_anchors(titles)
-        proposals += (self._safe(self.option_checks) or []) + (self._safe(self.sign_checks) or [])
+        proposals += (self._safe(self.option_checks) or []) + (self._safe(self.sign_checks) or []) + (self._safe(self.kind_checks, context) or [])
         chosen = self.select(proposals, self._room("expansion"), "strong", self.core_topics(), self._safe(self.specialist_checks) or [])
         return self._grow(chosen, results, titles, "expansion")
 
