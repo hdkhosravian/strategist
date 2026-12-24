@@ -2301,7 +2301,7 @@ class Engine:
         if room:
             room["vote"]["rival"] = bool(rival)
         forecast = self.bodies("forecast_inputs").get("Independent estimates of the key event")
-        integration = self.bodies("integrator").get("Integration and deception check")
+        integration = self.bodies("integrator").get("Integration and deception check") or self.integrate(None, None, forecast)
         red = self.bodies("red_team").get("Red team")
         points = self._safe(asking.close, self) or ""
         register = self._safe(asking.register, self) or []
