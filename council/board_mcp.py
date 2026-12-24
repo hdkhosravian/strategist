@@ -351,7 +351,7 @@ def engine_answer(request):
         return dict(done, next="Nothing was saved or started. Correct the answers named in refused and call again.")
     runs = board._db_path().parent / "runs"
     if _alive(runs, run_id):
-        return dict(done, next="An engine is working this run. It reads the answer at its next round if one is still to come. If none is, "
+        return dict(done, next="An engine is working this run. It reads the answer at its next round and once more before it concludes. If it comes later, "
                                "the answer is kept, and engine_wait says when the job is done that engine_answer(run_id, answers=[]) has to use it.")
     if note is None:
         return dict(done, next="The run is not finished and no engine works it: call engine_resume(run_id).")

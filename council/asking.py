@@ -6,7 +6,6 @@ import threading
 import unicodedata
 import uuid
 from collections import Counter
-from datetime import datetime
 
 from . import board, calc, persian, prompts, web_mcp
 
@@ -145,16 +144,6 @@ def numeric_options(value: float, flips_at: float, unit: str, decides: str = "")
     at = f"{calc.show(flips_at)} {unit}".strip()                # a draft may give no unit
     return [dict(label=f"{side} {at} (assumed: {calc.show(value)})", leads_to="the advice as written"),
             dict(label=f"{other} {at}", leads_to="the advice changes" + (f": {decides}" if decides else ""))]
-
-def half_passed(eng) -> bool:
-    """A card late in a run is not answered in time."""
-    db = board.connect(eng.path)
-    try:
-        created, deadline = db.execute("SELECT created, deadline FROM runs WHERE id=?", (eng.run_id,)).fetchone()
-    finally:
-        db.close()
-    created, deadline = datetime.fromisoformat(created), datetime.fromisoformat(deadline)
-    return board._now() - created > (deadline - created) / 2
 
 def _inbox_file(run_id: str, point_id: int, text: str) -> None:
     """Written whole under a free number: the engine never reads half an answer, and two answers never share a file."""
@@ -352,7 +341,7 @@ def gate(eng) -> dict:
     left.sort(key=lambda p: (p["flips_at"] is None, -max((weight.get(n, 0) for n in p["needs"]), default=0.5), p["id"]))
     limit = dict(never=0, vital=RUN_CARDS, more=MORE["run"])[eng.frame.get("questions", "vital")]
     room = limit - sum(p["rung"] == "owner" for p in every.values())
-    late = half_passed(eng)
+    late = eng.deadline_passed()                          # until then an answer is read once more, before the conclusion
     for point in left:
         same = next((p for p in every.values() if p is not point and point["input"] and p["input"] == point["input"]
                      and (p["status"] == "answered" or point["flips_at"] is not None and (p["status"], p["rung"]) in (("asked", "owner"), ("expired", "owner")))), None)

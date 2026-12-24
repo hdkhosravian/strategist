@@ -178,7 +178,7 @@ A point that research could find and that also flips the draft case model is the
 | Moment | Who decides | Limit | What it may ask |
 |---|---|---|---|
 | Before a run (the chair's first take) | the chair, through the new tool `owner_cards` | 3 cards, often none | goals, limits, risk, authority, and facts that change what is researched |
-| After the first research round | `gate()` | 2 cards in one batch | facts, and nothing after half of the run's time has passed |
+| After the first research round | `gate()` | 2 cards in one batch | facts, until the run's deadline (changed 2026-12-24, see below) |
 | Before the answer is written | `close()` | 0 new cards | open cards become `expired`; the closing list of the answer is built, at most 5 lines |
 
 The limits are constants in code (`START_CARDS = 3`, `RUN_CARDS = 2`, `CLOSING_LINES = 5`). A run holds at most 40 points; beyond that a new point is refused and counted. The gate and the draft case model are skipped when less than 15% of the run's call budget is left; the waiting points are then assumed at the close.
@@ -187,12 +187,14 @@ The owner can set how much to be asked, per run or as a standing wish told to th
 
 Goals and limits are asked before the start because their value falls as the work proceeds (R3), and because that is the one moment when the owner is certainly present and nothing is running. Facts can still be used in the middle of a run.
 
+**Changed on 2026-12-24: the cut-off at half of the time is gone.** It stood for "a card late in a run is not answered in time", but the clock was the wrong measure. In the five latest finished runs of 60 or 90 minutes the first round ended at 40 to 88% of the time, so the cut-off would have refused the cards of the gold (54%), kidney (63%) and lease (88%) runs. A later fraction would not have helped by itself: answers were read only at the start of a round, and in the gold run the last reading came about 3 minutes after the gate, while the run concluded 32 minutes after it. So the run now reads the inbox once more before it concludes, and a card is refused only after the deadline, when no further round comes. The last reading gives the gold, lease and kidney runs about 32, 13 and 13 minutes. In one field study people answered 54% of phone notifications within five minutes and 76% within an hour ([Heinisch et al. 2022](https://arxiv.org/pdf/2207.03405), about 18 people). Against this stands R3's source: in its benchmark, facts kept their value to about half of the work and later answers did harm. There the agent had to undo its work; here a late answer only has needs concluded again, without new research. The limit of two cards stays, and an answer after the conclusion still starts a revision.
+
 ### Who waits
 
 | Moment | Who waits | If no answer comes | If the answer comes late |
 |---|---|---|---|
 | Before the start | The whole run, which has not begun and costs nothing. "Proceed" starts it on the stated assumptions. | Nothing runs until the owner writes again; the chair has already given its first take. | The run starts with the answers. |
-| During a run | Nobody. Every worker goes on under the assumption printed on the card. | The card expires when the answer is written. The answer shows the assumption as not confirmed, with the value at which it would matter. | The answer is applied at the start of the next research round; only the needs named on the card are concluded again. |
+| During a run | Nobody. Every worker goes on under the assumption printed on the card. | The card expires when the answer is written. The answer shows the assumption as not confirmed, with the value at which it would matter. | The answer is applied at the start of the next research round, or once more just before the run concludes; only the needs named on the card are concluded again. |
 | After the answer | Nobody; the run is finished. | The answer stands as a conditional one: "if A, do X; if B, do Y" for the cards that mattered. | `engine_answer` reopens the run for a revision: the case model, the decision and the answer are redone; no research and no forecast is repeated. |
 
 So the answer to "do all agents wait, or one branch?" is: before the start everyone, because nobody has begun; after the start, no one.

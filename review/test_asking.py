@@ -175,20 +175,24 @@ class GateTests(DeskCase):
             for text in texts:
                 asking.raise_point(eng, text, "goal")
             with mock.patch.object(eng.model, "ask", side_effect=lambda *a, **k: self.judge(eng, {t: dict(kind="goal") for t in texts})), \
-                    mock.patch.object(asking, "half_passed", return_value=late):
+                    mock.patch.object(eng, "deadline_passed", return_value=late):
                 done = asking.gate(eng)
             self.assertEqual((len(done["asked"]), {p["rung"] for p in asking.points(eng, "assumed")}), (asked, rungs), frame)
             eng.release()
 
-    def test_half_of_the_time_is_read_from_the_board(self):
-        eng = self.start()
-        self.assertFalse(asking.half_passed(eng))
-        db = board.connect()
-        db.execute("UPDATE runs SET created=?, deadline=? WHERE id=?", (board._iso(board._now() - timedelta(minutes=50)),
-                                                                     board._iso(board._now() + timedelta(minutes=10)), eng.run_id))
-        db.commit()
-        db.close()
-        self.assertTrue(asking.half_passed(eng))
+    def test_a_card_is_asked_until_the_deadline_and_not_after_it(self):
+        text = "Does the owner want to keep the shop at all?"
+        for minutes_left, asked in ((10, 1), (-1, 0)):              # 50 minutes gone in both: past the half, then past the end
+            eng = self.start()
+            db = board.connect()
+            db.execute("UPDATE runs SET created=?, deadline=? WHERE id=?", (board._iso(board._now() - timedelta(minutes=50)),
+                                                                         board._iso(board._now() + timedelta(minutes=minutes_left)), eng.run_id))
+            db.commit()
+            db.close()
+            asking.raise_point(eng, text, "goal")
+            with mock.patch.object(eng.model, "ask", side_effect=lambda *a, **k: self.judge(eng, {text: dict(kind="goal")})):
+                self.assertEqual(len(asking.gate(eng)["asked"]), asked, minutes_left)
+            eng.release()
 
     def test_a_run_that_holds_a_file_of_the_owner_offers_nothing_to_research(self):
         eng = self.start()
@@ -1477,6 +1481,26 @@ class BlindAnswerTests(DeskCase):
 
 
 class RevisionTests(EngineCase):
+    def test_an_answer_given_in_the_last_round_reaches_the_answer_of_the_same_run(self):
+        runs = Path(self.tmp.name) / "runs"
+        eng = engine.Engine(FakeModel(), state_dir=runs, job_id="job-test000009")
+        gate, seen = asking.gate, []
+
+        def last_round(eng):
+            done = gate(eng)
+            card = board.handle("point", dict(run_id=eng.run_id, kind="goal", text="Does the owner want to keep the shop at all?", needs=[],
+                                              source="open", status="asked", rung="owner", options=TWO))["point_id"]
+            asking.answer(eng.run_id, [dict(point_id=card, text="Six months at most.")])
+            eng.deadline_passed = lambda: True                       # no further round comes
+            return done
+        real = eng.model.ask
+        with mock.patch.object(asking, "gate", side_effect=last_round), \
+                mock.patch.object(eng.model, "ask", side_effect=lambda tier, task, schema, context="": seen.append((schema, context)) or real(tier, task, schema, context)):
+            eng.run("Will there be a war between Iran and the US?", tier="standard", minutes=60)
+        self.assertEqual(len(eng.progress["answers_applied"]), 1)
+        self.assertIn("Six months at most.", next(context for schema, context in seen if schema is engine.ANSWER))
+        self.assertFalse(board_mcp._answer_waits(runs, eng.run_id))         # nothing is left for a revision
+
     def test_a_late_answer_rewrites_the_answer_without_new_research(self):
         model = FakeModel()
         eng = engine.Engine(model=model, state_dir=Path(self.tmp.name) / "runs", job_id="job-test000003")

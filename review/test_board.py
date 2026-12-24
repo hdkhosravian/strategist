@@ -430,7 +430,7 @@ class DeskToolTests(unittest.TestCase):
                 self.assertIn("engine_resume", unfinished["next"])
                 with mock.patch.object(engine, "alive", return_value=True):
                     told = board_mcp.engine_answer({"run_id": run, "answers": [dict(point_id=point, choice=1)]})["next"]
-                    self.assertIn("next round if one is still to come", told)
+                    self.assertIn("once more before it concludes", told)
                     self.assertIn("engine_wait says when the job is done", told)
                 db = board.connect()
                 db.execute("UPDATE runs SET status='finished', closing_note='saturated' WHERE id=?", (run,))

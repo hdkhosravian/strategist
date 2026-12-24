@@ -2192,6 +2192,8 @@ class Engine:
             if state["saturated"] and round_number >= MAX_ROUNDS[self.tier] and not grown:     # what the wave added gets a full round
                 break
         self.work_round()
+        self._safe(self.read_inbox)                  # an answer given in the last round still counts for this answer
+        self._safe(asking.apply, self)
         for need in self.open_needs():               # anything still open is closed explicitly
             if self._safe(self.keep_verdict, need):
                 continue
