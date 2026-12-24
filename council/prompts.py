@@ -66,6 +66,7 @@ Question: {question}
 - owner_facts: up to 5 facts of the case that only the person has and that could change the answer, each as one short question that says where the fact stands: which contract clause, lab sheet, bill or statement. The answer will ask for them and show at which value each one changes it. Leave out what the question already gives.
 - kinds: one or two words for what is being asked: diagnosis (why something happens), how_to (how to reach a goal), proposal (whether to do one named thing), choice (between named options), other_side (a rival, a dispute or a negotiation), forecast, timing (now or later), values (which of two duties or goods weighs more), direction (what to work on at all) or fact_check (whether a claim is true).
 - asked_need: what the person needs the answer for, in one sentence. Where the question rests on a cause or a label that nobody has shown, name it here as assumed. The question is still answered as it was asked. Like the intent, it is not repeated in the fields that go to searches.
+- asked: the topics and the options that the person asked to have examined or weighed, in the question or in the context: up to 10, each an entry of its own, in three to twelve general words. An option they merely mention counts as well, such as another use of the same money, a share of one thing, a split, or improving what they already have. Each becomes research, so it names the subject and carries no amount, no name and no detail of the person. An empty list when they asked for nothing beyond the question.
 - intent: what the person wants from the decision, taken from their own words: objective, the outcome they want; success, how they would measure it; keep, what they are not willing to lose; risk, how much risk they accept; default, what happens if they do nothing; irreversible, what cannot be undone. Where the person did not say one of these, give the most likely reading and list its name under assumed. keep and assumed are lists, the others text. The intent stays in this field and is not repeated in resolution, event, terms or actors, because those go to searches. Leave the whole field out for a pure forecast with no decision behind it."""
 
 BEFOREHAND = """\
@@ -95,7 +96,7 @@ Fields of each need:
 covered: at least three specific angles of this operator that needs already on the board cover, each with the name of the need. This list is the record that the operator was applied and not skipped."""
 
 OPTIONS = """\
-List four to six options that a person in this position really has for the question. Among them are doing nothing, the person's own idea, a smaller or staged version, and at least one that the question does not mention and that most advice would not give.
+List four to eight options that a person in this position really has for the question. Every option that the person named or asked to have weighed is among them, each on its own and not folded into another. Beside those come doing nothing, a smaller or staged version, and at least one that the question does not mention and that most advice would not give.
 
 Fields of each of the options:
 - name: a short name, different for each option.
@@ -203,10 +204,11 @@ Make the final research list from the numbered items: at most {room} needs. Each
 
 How the list is built:
 - Merge items that one piece of research would answer, and drop what the needs already on the board cover.
+- A items are what the person asked to have examined. Each one is carried by a need of its own or by a need that answers it completely, with the figures it takes to weigh it. None is dropped as unimportant: that is for the answer to show.
 - C items are the standard topics of the field. Each one is carried by a need, made concrete for this question with its actors, places, products and dates. One need may carry two or three related C items.
 - M items are the checks that the case team ordered. Carry each one with its method, its measure and its inputs written into the question, and let it carry the C topics that it answers, so that no need asks for a general overview.
 - The room that is left goes to the P items that add a really different angle. Many P items ask for the same missing fact in different words: they are one need.
-- An item that only the person who asks can answer, from their own contract, lab sheet, accounts or plans, is not a research need. Leave it out of needs and write it under ask_owner as one short question that says where the fact stands.
+- An item that only the person who asks can answer, from their own contract, lab sheet, accounts or plans, is not a research need. Leave it out of needs and write it under ask_owner as one short question that says where the fact stands. What was already asked of the owner is not asked again in other words.
 
 Fields of each need:
 - from: the item numbers it carries, exactly as they are listed.
@@ -443,11 +445,13 @@ ANSWER_VIEWS = (" Where the SEPARATE VIEWS disagree in a way that matters to the
                 "argument; the table of views belongs to the research record, not here.")
 ANSWER_INTENT = (" Where the material holds the OWNER'S INTENT, the advice says how it serves the stated objective and what it does to each "
                  "thing the owner will not lose; a part of the intent that is marked as assumed is written as an assumption.")
+ANSWER_ASKED = (" Every line of WHAT THE PERSON ASKED TO HAVE EXAMINED gets its own result in the details, with its figure. Where the evidence rules one out, "
+                "one sentence says so and names the fact that does. None is passed over in silence.")
 ANSWER_NEW = (" Only a finding marked new may be presented as something the reader would not expect. The others are used where they matter, as "
               "plain reasons. When usual_view_stands is true, say that the usual view holds here, and why that is worth knowing.")
 ANSWER_CASE = (" Show the CASE MODEL as this report's own calculation, in plain words: what was computed, the result, and for the one or two "
                "inputs on which it hangs, the value at which the answer changes.")
-ANSWER_OPTIONS = (" Compare the options side by side in one table: at least three, with doing nothing and one that the person did not mention, "
+ANSWER_OPTIONS = (" Compare the options side by side in one table: every one that the person named, doing nothing and one that the person did not mention, "
                   "each with money, time, main risk and how to turn back, worked on the person's own figures. Then say which one you would choose "
                   "and why.")
 ANSWER_TESTED = (" The table of options is built from OPTIONS, TESTED: the same options in the pooled order, each with its condition, the mark "

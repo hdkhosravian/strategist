@@ -199,8 +199,10 @@ def _known_blocked(db, host):
 
 
 def _run_blocked(db, run_id, host):
-    return bool(db.execute("SELECT 1 FROM attempts WHERE run=? AND host=? AND outcome='blocked'",
-                           (run_id, host)).fetchone())
+    """One refusal closes a host for the run; so do four failures in a row of tries that never brought a page."""
+    blocked, failed, good = db.execute("SELECT SUM(outcome='blocked'), SUM(outcome='transient'), SUM(outcome IN ('success','partial')) "
+                                       "FROM attempts WHERE run=? AND host=?", (run_id, host)).fetchone()
+    return bool(blocked) or (failed or 0) >= 4 and not good
 
 
 def _levels_tried(db, run_id, need_id):

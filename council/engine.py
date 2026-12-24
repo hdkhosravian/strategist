@@ -25,7 +25,7 @@ import statistics
 import threading
 import time
 import traceback
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 import urllib.error
 import urllib.request
 import uuid
@@ -155,6 +155,11 @@ def _iso(epoch):
 
 def _now():
     return datetime.now(timezone.utc)
+
+
+def _worded(query, english, persian_words):
+    """A query with a few words added in its own language."""
+    return f"{query} {persian_words if language_of(query) == 'fa' else english}"
 
 
 def language_of(text):
@@ -356,7 +361,7 @@ class Model:
 SHARPEN = {"resolution": "str", "horizon_end": "str", "field": "str", "also?": "str", "is_forecast": "bool",
            "event": "str", "event_by": "str", "paths": ["str"], "actors": ["str"],
            "hypotheses": ["str"], "terms_en": ["str"], "terms_fa?": ["str"], "readings?": ["str"], "owner_facts?": ["str"],
-           "kinds?": "any", "asked_need?": "any", "intent?": "any"}      # asking.clean_intent takes what is filled: a gap in this field must not cost the frame
+           "kinds?": "any", "asked_need?": "any", "asked?": "any", "intent?": "any"}      # asking.clean_intent takes what is filled: a gap in this field must not cost the frame
 SCOUT = {"pulls": [{"service": "str", "subject": "str", "detail?": "str", "why": "str"}]}
 CASE = {"possible": "bool", "outcome": "str", "unit": "str", "formula": "str", "threshold?": "float", "decides": "str",
         "inputs": [{"name": "str", "value": "float", "low?": "float", "high?": "float", "from": "str", "why?": "str", "meaning": "str"}]}
@@ -534,6 +539,9 @@ class Engine:
         frame["kinds"] = _kinds(frame.get("kinds"))
         need = frame.get("asked_need")            # may repeat what the owner said: intent_text() is the only place it goes
         frame["asked_need"] = need.strip()[:500] if isinstance(need, str) else ""
+        said = context if frame.get("is_forecast") else f"{question}\n{context}"
+        asked = [asking.without_amounts(item.strip()[:200], said) for item in frame.get("asked") or [] if isinstance(item, str)] if isinstance(frame.get("asked"), list) else []
+        frame["asked"] = list(dict.fromkeys(filter(None, asked)))[:10]       # steers the research, so it holds general words only
         started = self.b("start", question=question[:4000], resolution=frame["resolution"][:4000], tier=tier,
                          deadline_minutes=minutes)
         frame["owner_said"] = context[:8000]      # the owner's own words: never part of a step that writes web queries
@@ -555,6 +563,18 @@ class Engine:
                    body="\n".join(f"- {fact}" for fact in frame["owner_facts"][:5]) + f"\nDrop files in {self.inbox()}.")
         self.save_state(phase="opened", run_id=self.run_id, resolution=frame["resolution"])
         return started
+
+    def asked(self) -> list[str]:
+        """What the person asked to have examined or weighed; [] for a run from before this field."""
+        return self.frame.get("asked") or []
+
+    def asked_text(self) -> str:
+        return "WHAT THE PERSON ASKED TO HAVE EXAMINED:\n" + "\n".join(f"- {item}" for item in self.asked()) + "\n" if self.asked() else ""
+
+    def public(self, text: str) -> str:
+        """The text without the amounts that the owner stated. A forecast may search for the level that its question names."""
+        question = "" if self.frame.get("is_forecast") else getattr(self, "question", "")
+        return asking.without_amounts(text, f"{question}\n{self.frame.get('owner_said', '')}")
 
     def intent_text(self) -> str:
         """What the owner wants, for the steps that write no web query. "" for a run without it."""
@@ -603,7 +623,7 @@ class Engine:
         proposals of the expansion operators. What the findings call for comes later, in deepen()."""
         previous = self.b("lens_library", field=self.frame["field"])["lenses"]
         titles = self._titles()
-        context = (f"Question: {self.question}\nResolution: {self.frame['resolution']}\nField: {self.frame['field']}\n"
+        context = (f"Question: {self.question}\nResolution: {self.frame['resolution']}\nField: {self.frame['field']}\n{self.asked_text()}"
                    f"Lenses on the board (reuse one of these names when a need fits): {self._lens_names()}\n"
                    f"Hypotheses: {self.frame['hypotheses']}\nLenses used for this field before: {previous}\n"
                    f"Needs already on the board: {sorted(titles)[:80]}")
@@ -725,7 +745,7 @@ class Engine:
         reply = self.model.ask("strong", (
             prompts.TEAM.format(house=committee.brief(self.frame["field"]))), CHECKS,
             f"Question: {self.question}\nResolution: {self.frame['resolution']}\nToday: {_now().date()}\nField: {self.frame['field']}"
-            f"{self.measured_text()}{self.lessons_text()}")
+            f"\n{self.asked_text()}{self.measured_text()}{self.lessons_text()}")
         self.b("analysis", run_id=self.run_id, kind="team", title="Team", body=dict(
             institution=reply["institution"][:300], rule=reply["rule"][:600], asks=[ask[:240] for ask in reply["asks"][:6]],
             seats=committee.staff(reply["seats"], self.frame["field"])))
@@ -789,10 +809,14 @@ class Engine:
     def select(self, proposals, room, tier, core=(), checks=()):
         """One list from everything proposed: proposals that ask the same are merged, every required topic is carried,
         and only a few needs are decisive. Returns (operators, need) pairs, at most `room`."""
-        if room <= 0 or not (proposals or core or checks):
+        titles = self._titles()
+        wanted = [item for item in self.asked() if item.casefold() not in titles]
+        if room <= 0 or not (proposals or core or checks or wanted):
             return []
         items = {f"C{i}": (topic["operator"], topic, required) for i, (topic, required) in enumerate(core, 1)}
         items.update({f"M{i}": ("practitioner_method", check, True) for i, check in enumerate(checks, 1)})
+        items.update({f"A{i}": ("practitioner_method", dict(lens="Asked for", title=item, question=f"{item}: what does the evidence of this case show, in figures?",
+                                                            value=0.9, uncertainty=0.8), True) for i, item in enumerate(wanted, 1)})
         items.update({f"P{i}": (operator, need, False) for i, (operator, need) in enumerate(proposals, 1)})
         listing = "\n".join(f"{key} | {need['lens']} | {need['title']} | {need['question'][:300]}" for key, (_, need, _) in items.items())
         db = board.connect(self.path)
@@ -802,11 +826,13 @@ class Engine:
         finally:
             db.close()
         limit = max(0, DECISIVE_MAX[self.tier] - self._count("AND decisive=1"))
+        put = [p["text"] for p in asking.points(self) if p["source"] == "select"]     # its own only: the others were worded from what the owner said
         try:
             reply = self.model.ask(tier, (
                 prompts.SELECT.format(room=room, limit=limit)), SELECT,
                 f"Question: {self.question}\nResolution: {self.frame['resolution']}\nToday: {_now().date()}\n"
-                f"Already on the board:\n" + ("\n".join(existing[:80]) or "(nothing)") + f"\nITEMS:\n{listing}")
+                + (f"Already asked of the owner: {json.dumps(put, ensure_ascii=False)}\n" if put else "")
+                + "Already on the board:\n" + ("\n".join(existing[:80]) or "(nothing)") + f"\nITEMS:\n{listing}")
             self._safe(self.ask_owner, reply.get("ask_owner") or [])
             reply = reply["needs"]
         except EngineError as exc:
@@ -821,10 +847,10 @@ class Engine:
                 continue
             carried.update(sources)
             lens = next((items[key][1]["lens"] for key in sources if key[0] == "C"), need["lens"])   # fixed names: same map every run
-            rank = 0 if any(key[0] == "M" for key in sources) else 1 if any(items[key][2] for key in sources) else 2
+            rank = 0 if any(key[0] in "MA" for key in sources) else 1 if any(items[key][2] for key in sources) else 2
             chosen.append((rank, list(dict.fromkeys(items[key][0] for key in sources)), dict(need, lens=lens)))
-        chosen += [(0 if key[0] == "M" else 1, [operator], _topic(need)) for key, (operator, need, required) in items.items() if required and key not in carried]
-        # When the room is short, the checks that the case team ordered come before the standard topics of the field, and
+        chosen += [(0 if key[0] in "MA" else 1, [operator], _topic(need)) for key, (operator, need, required) in items.items() if required and key not in carried]
+        # When the room is short, what the person asked for and the checks that the case team ordered come before the standard topics of the field, and
         # those before free proposals: a map of standard topics alone gives a general answer.
         chosen.sort(key=lambda c: (c[0], not c[2]["decisive"], -float(c[2]["value"]) * float(c[2]["uncertainty"])))
         if core:                                 # what found no room in the first map is offered again once there are findings
@@ -1123,7 +1149,8 @@ class Engine:
         for route in sorted(plan["routes"], key=lambda r: r.get("level", 9)):
             url = route.get("url")
             if url and url.startswith("http"):
-                routes.append((route.get("level", 2), self._fill(url, need)))
+                if self.public(unquote(url)) == unquote(url):      # an address can carry a query too
+                    routes.append((route.get("level", 2), self._fill(url, need)))
         with ThreadPoolExecutor(max_workers=4) as pool:          # a search takes up to half a minute
             found = list(pool.map(lambda query: self._search(need, query), plan["queries"][:4]))
         # One direct primary page first, then the articles found (best of every query first), then the other planned
@@ -1160,14 +1187,15 @@ class Engine:
 
     def _fill(self, url, need):
         terms = " ".join(self.frame.get("terms_en", [])[:3]) or need["title"]
-        return url.replace("{q}", quote(terms)) if "{q}" in url else url
+        return url.replace("{q}", quote(self.public(terms))) if "{q}" in url else url
 
     def owner_material(self):
         """How many files of the owner are on the board. Steps that have read them write no web query."""
         return self._count(f"AND title LIKE '{OWNER}%'")
 
     def _search(self, need, query):
-        if self.deadline_passed() or _private(need):
+        query = self.public(query)
+        if not query or self.deadline_passed() or _private(need):
             return []
         try:
             found = web_mcp.search_web(dict(query=query[:290], max_results=6))
@@ -1407,10 +1435,11 @@ class Engine:
         if weak and not followed and need.get("title") and not _private(need) and not self.deadline_passed():
             # Look once for exactly what is missing before settling for a gap or a weak answer. New rows go first.
             queries = (verdict.get("searches") or [])[:3]
+            base = (queries or plan.get("queries") or [need["title"]])[0]     # a title is worded for the board, not for a search engine
             if stale or not queries:
-                queries.insert(0, f"{need['title']} {_now():%B %Y}")
+                queries.insert(0, _worded(base, f"{_now():%B %Y}", str(_now().year - 621 - (_now().timetuple().tm_yday < 80))))
             if few_primary:
-                queries.append(f"{need['title']} official report document data")
+                queries.append(_worded(base, "official report document data", "آمار گزارش رسمی"))
             docs = self.gather(need, dict(queries=queries[:4], routes=[]), {r.get("url") for r in rows} | self.used_urls.get(need.get("id"), set()))
             more = [row for doc in docs for row in self.extract(need, doc, owner)]
             if more:
@@ -1428,13 +1457,14 @@ class Engine:
                 return result                  # reconclude() brings the earlier verdict back and keeps the answer for later
             return self.force_gap(need, owner, verdict, request)
         # Rejected: walk further down the ladder, then try again.
-        more = self.deeper(need, owner, result.get("rejected", []))
+        more = self.deeper(need, owner, result.get("rejected", []), [*(verdict.get("searches") or []), *(plan.get("queries") or [])])
         return self.conclude(need, owner, more + rows, plan, depth + 1, True)
 
-    def deeper(self, need, owner, reasons):
+    def deeper(self, need, owner, reasons, asked=()):
         rows = []
-        queries = [f"{need['title']} official data", f"how to estimate {need['title']}",
-                   f"{need['title']} {' '.join(self.frame.get('terms_fa', [])[:2])}"]
+        first, *others = list(dict.fromkeys(asked)) or [need["title"]]
+        queries = [_worded(first, "official data", "آمار رسمی"), _worded(first, "how to estimate", "روش محاسبه"),
+                   others[0] if others else f"{first} {' '.join((self.frame.get('terms_fa') or [])[:2])}"]
         seen = {_page_key(url) for url in self.used_urls.get(need["id"], ())}     # the second analyst reads other pages than the first
         for query in queries:
             for url in self._search(need, query)[:3]:
@@ -1817,7 +1847,7 @@ class Engine:
             name = option["name"].strip()
             if name:
                 found.setdefault(name.casefold(), dict(option, name=name))
-        return list(found.values())[:6]
+        return list(found.values())[:8]
 
     def option_checks(self) -> list[tuple[str, dict]]:
         """The test of each option as a proposal for select(). The tests become searches, so the step that writes them
@@ -1826,7 +1856,7 @@ class Engine:
             return []
         if "Options" not in self.bodies("options"):
             reply = self.model.ask("strong", prompts.OPTIONS, OPTIONS, (
-                f"Question: {self.question}\nResolution: {self.frame['resolution']}\nHypotheses: {self.frame['hypotheses']}"))
+                f"Question: {self.question}\nResolution: {self.frame['resolution']}\nHypotheses: {self.frame['hypotheses']}\n{self.asked_text()}"))
             self.b("analysis", run_id=self.run_id, kind="options", title="Options", body=reply)
         return [("strategy", dict(lens="Options", title=f"Test of the option: {o['name']}"[:150],
                                   question=f"{o['test']} Pass mark, set before the search: {o['pass_mark']}"[:1500],
@@ -2068,6 +2098,7 @@ class Engine:
         views += prompts.ANSWER_NEW if "usual_view_stands" in (integration or {}) else ""
         intent = self.intent_text()
         views += prompts.ANSWER_INTENT if intent else ""
+        views += prompts.ANSWER_ASKED if self.asked() else ""
         decision = "" if self.frame.get("is_forecast") else prompts.ANSWER_OPTIONS
         decision += prompts.ANSWER_TESTED if "OPTIONS, TESTED" in meeting else ""
         try:
@@ -2076,7 +2107,7 @@ class Engine:
                                       question=self.question, resolution=self.frame["resolution"], number=number, stand=stand, outline=outline,
                                       views=views, decision=decision, topics=topics, order="" if self.frame.get("is_forecast") else prompts.ANSWER_ORDER, facts=prompts.ANSWER_POINTS if points else prompts.ANSWER_FACTS if facts and not desk else "")), ANSWER,
                 f"FORECAST: {json.dumps(forecast, ensure_ascii=False)}\nINTEGRATION: {json.dumps(integration, ensure_ascii=False)}\n"
-                f"OWNER FACTS, not given: {json.dumps(facts, ensure_ascii=False)}\n{intent}{points}{case}{meeting}RED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\n"
+                f"OWNER FACTS, not given: {json.dumps(facts, ensure_ascii=False)}\n{self.asked_text()}{intent}{points}{case}{meeting}RED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\n"
                 f"{self.lessons_text()}RESEARCH:\n{self.board_text()}")["text"]
         except EngineError as exc:
             self.note_error("answer", exc)
@@ -2085,7 +2116,7 @@ class Engine:
             text = (NOT_WRITTEN + " Below are the council's research notes; the tool engine_answer with answers=[] has the answer written.\n\n"
                     + (f"{forecast['event']}: {forecast['probability']:.0%}\n\n" if forecast else "") + self.digest(40000))
             return self.check_answer(text, forecast)
-        text = self.edit_answer(text, self._safe(self.trade_odds, text) or "", case + meeting, self._safe(self.cold_read, text, self.expected().get("must_cover") or []) or "")
+        text = self.edit_answer(text, self._safe(self.trade_odds, text) or "", case + meeting, self._safe(self.cold_read, text, [*self.asked(), *(self.expected().get("must_cover") or [])]) or "")
         text = self._safe(self.polish, text) or text
         return self.check_answer(text, forecast)     # last, so that its checks of links and of the headline hold for what is returned
 

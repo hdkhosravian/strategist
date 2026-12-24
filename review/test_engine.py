@@ -676,7 +676,7 @@ class GapFollowUpTests(EngineCase):
                 mock.patch.object(eng, "b", return_value=dict(closed=True)) as board_call:
             eng.conclude(dict(id="n", title="t", question="q", serves="s", decisive=1), "analyst-a",
                          [dict(rung=2, reliability="A", claim="old fact", url="u1")], dict(expectation="e"))
-        self.assertEqual(gather.call_args.args[1]["queries"], ["newest status", "t official report document data"])
+        self.assertEqual(gather.call_args.args[1]["queries"], ["newest status", "newest status official report document data"])
         gather.assert_called_once()
         self.assertLess(prompts[1].index("new fact"), prompts[1].index("old fact"))
         self.assertEqual([c.args[0] for c in board_call.call_args_list], ["close"])

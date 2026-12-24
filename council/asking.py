@@ -1,5 +1,6 @@
 """The question desk: everything that could go to the owner comes through this one door and is kept as a point, once.
 The council settles or assumes what it can, so that the owner is asked little and gives documents only where they count."""
+import math
 import os
 import re
 import threading
@@ -132,6 +133,36 @@ def _tells(text: str, said: str, question: str) -> bool:
         return found | {run for token in found for run in re.findall(r"\d+(?:\.\d+)?|[^\W\d_]+", token)}
     asked = tokens(question)      # only these are exempt: a run inside one of its words frees nothing
     return bool(runs(tokens(text) - asked) & runs(tokens(said)) - asked - COMMON_WORDS)
+
+SCALE = {"thousand": 1e3, "هزار": 1e3, "million": 1e6, "mn": 1e6, "میلیون": 1e6, "billion": 1e9, "bn": 1e9, "میلیارد": 1e9, "trillion": 1e12, "تریلیون": 1e12}
+MONEY = ("toman", "tomans", "rial", "rials", "dollar", "dollars", "euro", "euros", "usd", "eur", "تومان", "تومانی", "تومن", "ریال", "ریالی", "دلار", "دلاری", "یورو",
+         "gram", "grams", "گرم", "گرمی", "میلیونی", "میلیاردی")
+SPELLED = {word: str(n) for words in ("one two three four five six seven eight nine ten eleven twelve", "یک دو سه چهار پنج شش هفت هشت نه ده یازده دوازده")
+           for n, word in enumerate(words.split(), 1)}
+_NUMBER = rf"(?:\d+(?:\.\d+)?|{'|'.join(SPELLED)})"
+_UNIT = rf"(?:{'|'.join(sorted([*SCALE, *MONEY], key=len, reverse=True))})"
+AMOUNT = re.compile(rf"(?<![\w.]){_NUMBER}(?:\s*,?\s*(?:to|then|or|and|-|–|تا|یا|و|به)\s*{_NUMBER})*(?:[\s-]*{_UNIT}(?!\w))+")
+
+def _sums(match: re.Match) -> set[float]:
+    """The amounts of one match, each also in rial and in toman: "6 to 11 billion" gives both."""
+    words = re.findall(r"[^\W\d_]+", match[0])
+    scale = math.prod(SCALE.get(word.removesuffix("ی"), 1) for word in words)
+    numbers = re.findall(rf"(?<!\w){_NUMBER}(?!\w)", match[0])
+    return {round(float(SPELLED.get(n, n)) * scale * rate, 4) for n in numbers for rate in (1, 10, 0.1)}
+
+def without_amounts(text: str, owner: str) -> str:
+    """A search text without the amounts that the owner stated, in digits or words of either language. Other figures stay."""
+    known = {round(value, 4) for match in AMOUNT.finditer(web_mcp.normalize(owner)) for value in _sums(match)}
+    plain, changed = web_mcp.normalize(text), False
+
+    def hide(match):
+        nonlocal changed
+        if not _sums(match) & known:
+            return match[0]
+        changed = True
+        return " "
+    left = AMOUNT.sub(hide, plain)
+    return re.sub(r"\s+(?=[?؟.,])|\s+(?=\s)", "", left).strip(" ,-") if changed else text
 
 def _quoted(quote: str, texts: list[str]) -> bool:
     """At least two words that stand as whole words in one of the texts: "no" is not found inside "now"."""
