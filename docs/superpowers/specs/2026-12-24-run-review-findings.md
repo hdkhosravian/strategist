@@ -1,0 +1,52 @@
+# What the first owner run after the thinking plan got wrong
+
+One standard run of 2026-12-24 (a choice between buying a working asset on credit and holding a store of value, in Iran) was read
+from its first call to its final answer. This page lists every defect, its root cause in the code, and what was done.
+The owner's own figures and words are left out on purpose. The status column is kept up to date.
+
+## A. Questions the council should have examined and did not
+
+The owner's context named most of these. It is stored in `frame["owner_said"]`, which by design reaches no step that writes a
+web query, so no step that draws the map or lists the options ever saw the request (defect 6).
+
+| # | Topic | What the run did |
+|---|---|---|
+| a | Putting the money into the second partner's own trade | no option; three needs mention it in passing, one line in the answer |
+| b | Buying a share of one asset instead of a whole one | no option |
+| c | Splitting the money, as an option of its own | only as a remark |
+| d | Other stores of value: bank deposit, fixed-income fund, dollar, property, shares | no need, no option |
+| e | Repairing or upgrading the asset already owned, with its value and income | an option without a value; ranked second all the same |
+| f | Renting the asset out instead of working it; another class of the same asset | no need |
+| g | Prices at which used ones are really sold | no classifieds site was tried; list prices of the maker instead |
+| h | What private loans really cost, also those owed in gold | six rows, none used in the model |
+| i | A full ledger of yearly costs, overhaul included | one row on overhaul |
+| j | The second horizon the question asked for | refused in one sentence |
+| k | Each option under several futures | not done, though `must_cover` listed it |
+| l | The papers of the asset: work permit, title, power of attorney | needs without an outcome in the answer |
+| m | Demand for the work the asset does | no need |
+
+## B. Defects
+
+| # | Defect | Root cause | Status |
+|---|---|---|---|
+| 1 | Main assumptions rested on last year's inflation while the board held a newer and much higher one, and a market rate of credit | the case model saw 120 rows without their dates and none of the council's verdicts or estimates | open |
+| 2 | Signs for buying that the case model itself contradicts | no check of a sign against the model | open |
+| 3 | The main case used an income above the council's own estimate | as 1 | open |
+| 4 | A cost that turned the result was not told to the reader | the writer is asked for one or two inputs only | open |
+| 5 | The second-ranked option had no value | nothing values the options on one set of assumptions | open |
+| 6 | Topics the owner asked for were missing (table A) | see above | open |
+| 7 | A probability more exact than its estimates; two ranges mixed up | the prompt asks for the exact number and gives two pools | open |
+| 8 | Too long; the leading option had not met its own mark and nothing explained why it leads | no length check; no rule for that case | open |
+| 9 | The income that decides the result was not among the questions to the owner | the desk let a model reclassify a fact opened as the owner's own to "world" | open |
+| 10 | Amounts the owner stated stood in 11 of 320 web queries | need titles are used as queries; nothing filters `_search` | open |
+| 11 | English need titles used as queries on a Persian subject | `conclude` and `deeper` build queries from the title | open |
+| 12 | Guessed inputs contradict figures on the same board | `calculate` sees the rows of its own need only | open |
+| 13 | Useful calculations refused without a second try; unit constants refused | no correction round; no troy ounce or billions among the plain numbers | open |
+| 14 | One calculation stored nine times | no comparison with what is on the board | open |
+| 15 | Question cards were ready after an hour and shown at the end | `engine_wait` returns them without saying what to do with them | open |
+| 16 | No six-month change and no price of 18-carat gold in the measured data; a lending rate of 2016 passed as data | not in the desk; no age limit on a pull | open |
+| 17 | No market price for used assets | no classifieds site among the registered sources | open |
+| 18 | One dead host was asked nine times | a host that keeps failing is only skipped in the next run | open |
+| 19 | The progress counter stood still for an hour | written at phase changes only | open |
+| 20 | The owner was asked the same thing in three wordings | the second selection does not see what was already asked | open |
+| 21 | No event study for an Iranian money question | limited to two fields | open |
