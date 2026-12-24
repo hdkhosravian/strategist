@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from itertools import zip_longest
 from pathlib import Path
 
-from . import prompts
+from . import calc, prompts
 
 HOUSES = json.loads(Path(__file__).with_name("houses.json").read_text(encoding="utf-8"))
 SEATS_MAX = 8
@@ -46,7 +46,7 @@ FINAL = {"position": "str", "stance": "int", "probability?": "float", "answer": 
 DECISION = {"decision": "str", "size": "str", "common_view": "str", "our_view": "str", "edge": "str", "has_edge": "bool",
             "dissent": {"seat": "str", "argument": "str", "why_not": "str"},
             "reverses": [{"sign": "str", "threshold": "str", "by": "str", "covers?": "any", "then?": "any", "false_alarm?": "any",
-                          "lock?": "any"}], "unknown": "str"}
+                          "lock?": "any", "at?": "any", "option?": "any"}], "unknown": "str"}
 
 
 def house(field):
@@ -284,8 +284,45 @@ def toothless(decision):
     return [n for n, act in enumerate(acts, 1) if act.casefold().strip(" .") in NO_STOP or LOOK.match(act) and not re.search(r"\d", TIMES.sub("", act))]
 
 
+def _turned(eng, sign):
+    """What the council's own models give once this sign has come: (whether the answer turns, that in words). None when the
+    sign names no input of a model."""
+    given = sign.get("at")
+    changes = {item["input"]: item["value"] for item in (given if isinstance(given, list) else [given])
+               if isinstance(item, dict) and isinstance(item.get("input"), str) and type(item.get("value")) in (int, float)}
+    values = eng.bodies("options").get("Values") or {}
+    requests = values.get("requests") or {}
+    option = next((name for name in requests if name.casefold() == str(sign.get("option") or "").strip().casefold()), None)
+    model = eng.bodies("case_model").get("Case model") or {}
+    known = lambda request: {i["name"] for i in request["inputs"]} & set(changes)
+    try:
+        if option and len(requests) > 1:
+            if not any(map(known, requests.values())):
+                return None
+            there = {name: calc.at(request, changes) for name, request in requests.items()}
+            mine = there.pop(option)
+            rival = max(there, key=there.get)
+            return mine >= there[rival], (f"at these values {option} comes to {calc.show(mine)} {values['unit']} and {rival} to "
+                                          f"{calc.show(there[rival])} {values['unit']}")
+        limit = (model.get("result") or {}).get("threshold")
+        if limit is None or not known(model["request"]):
+            return None
+        now = calc.at(model["request"], changes)
+        return ((now - limit) * (model["result"]["value"] - limit) <= 0,
+                f"at these values the case model gives {calc.show(now)} {model['request']['unit'][:40]}; the answer changes at {calc.show(limit)}")
+    except ValueError:                                       # the formula has no value there
+        return None
+
+
+def contradicted(eng, decision):
+    """The signs, by number from 1, that leave the answer where it is by the council's own models, each with what they give."""
+    checked = {n: _turned(eng, sign) for n, sign in enumerate(decision["reverses"], 1)}
+    return {n: f"{found[1]}, so it does not turn the answer" for n, found in checked.items() if found and not found[0]}
+
+
 def decide(eng, room, forecast, integration, red, case="", register=(), rival=""):
-    """Step 6: the chair. Where a registered assumption gets no sign, or a sign no act, the chair is asked once more."""
+    """Step 6: the chair. Where a registered assumption gets no sign, a sign no act, or a sign to act does not turn the
+    council's own model, the chair is asked once more."""
     from . import asking                                     # asking reaches this module through persian
     from .engine import EngineError                          # engine imports this module
     h = house_for(eng)
@@ -299,16 +336,21 @@ def decide(eng, room, forecast, integration, red, case="", register=(), rival=""
         return eng.model.ask("strong", prompts.DECISION.format(institution=h["institution"], rule=h["rule"], asks=" ".join(h["asks"]), again=again),
                              DECISION, context + draft)
     decision, ids = ask(), [p["id"] for p in register]
-    left, idle = uncovered(decision, ids), toothless(decision)
-    if left or idle:
+    left, idle, wrong = uncovered(decision, ids), toothless(decision), contradicted(eng, decision)
+    if left or idle or wrong:
         again = draft = ""
         if left:
             again += (f"\n\nA first draft left assumptions without a sign: no sign covers the assumptions {', '.join(map(str, left))}. "
                       "Add a sign for each, or say under unknown that none can be observed in time.")
-        if idle:
+        if idle or wrong:
             # The signs are a model's words on untrusted pages: they go with the material, only their numbers into the instruction.
             draft = "\nSIGNS OF THE FIRST DRAFT:\n" + "\n".join(
                 f"{n}. {json.dumps(sign, ensure_ascii=False)}" for n, sign in enumerate(decision["reverses"], 1))
+        if wrong:
+            draft += "\nTHE MODEL AT THESE SIGNS:\n" + "\n".join(f"sign {n}: {text}" for n, text in wrong.items())
+            again += (f"\n\nComputed at the values of {', '.join(f'sign {n}' for n in wrong)}, the council's own model does not turn: THE MODEL AT THESE SIGNS "
+                      "gives the results. Move the threshold to where the answer turns, or join the conditions that turn it together, and give at again.")
+        if idle:
             again += (f"\n\nA first draft named signs that no act follows: {', '.join(f'sign {n}' for n in idle)} of SIGNS OF THE FIRST DRAFT. "
                       "Keep each sign that is worth keeping and say under then what is done on that day, with its amount.")
         try:
@@ -316,13 +358,19 @@ def decide(eng, room, forecast, integration, red, case="", register=(), rival=""
             missing = uncovered(second, ids)
             # A second draft that lost something is dropped whole: the first one was a good decision.
             if second["decision"].strip() and len(missing) <= len(left) and len(toothless(second)) <= len(idle) \
-                    and len(second["reverses"]) >= len(decision["reverses"]) - len(idle) and (second["reverses"] or not decision["reverses"]):
+                    and len(contradicted(eng, second)) <= len(wrong) \
+                    and len(second["reverses"]) >= len(decision["reverses"]) - len({*idle, *wrong}) and (second["reverses"] or not decision["reverses"]):
                 decision, left = second, missing
         except EngineError as exc:
             eng.note_error("signs", exc)
     decision = limit({k: v for k, v in decision.items() if k != "unsigned"}, room["vote"])      # only code says what is unsigned
     if left:
         decision["unsigned"] = left
+    wrong = contradicted(eng, decision)
+    for n, sign in enumerate(decision["reverses"], 1):       # only code says what the model gives
+        sign.pop("model_says", None)
+        if found := _turned(eng, sign):
+            sign["model_says"] = wrong.get(n, found[1])
     eng.b("analysis", run_id=eng.run_id, kind="decision", title="Decision of the meeting", body=dict(decision, vote=room["vote"]))
     return decision
 

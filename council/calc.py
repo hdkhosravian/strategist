@@ -44,7 +44,7 @@ HELP = ("+ - * / ** and brackets; sqrt, exp, log, abs, min, max; normal(z); chan
         "rate_per_period, periods); payment(amount, rate_per_period, periods); bayes(prior, sensitivity, specificity); egfr(creatinine_mg_dl, "
         "age, female 1 or 0)")
 # Numbers of counting and of units. Every other number says something about the case and has to be an input with its source.
-PLAIN = frozenset({0, 1, 2, 3, 4, 7, 10, 12, 24, 30, 52, 60, 100, 365, 1000})
+PLAIN = frozenset({0, 1, 2, 3, 4, 7, 10, 12, 24, 30, 52, 60, 100, 365, 1000, 1e6, 1e9, 1e12, 31.1035, 31.1034768})     # the last two: grams in a troy ounce
 OPERATORS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Pow: operator.pow}
 
 
@@ -171,6 +171,21 @@ def compute(request, rows, question):
     """Check the inputs, compute the formula, and return dict(value, low, high, used, assumed). ValueError names what is wrong."""
     tree, values, ranges, used, assumed = _parts(request, rows, question)
     return dict(_span(tree, values, ranges), used=used, assumed=assumed)
+
+
+def at(request, changes):
+    """The result of a formula that was checked before, with some of its inputs at other values. Unknown names are ignored."""
+    values = {i["name"]: float(i["value"]) for i in request["inputs"]}
+    try:
+        tree = ast.parse(request["formula"].strip(), mode="eval").body
+    except (SyntaxError, RecursionError, ValueError) as exc:
+        raise ValueError(f"the formula cannot be computed: {type(exc).__name__}") from None
+    return _value(tree, {**values, **{name: float(value) for name, value in changes.items() if name in values}})
+
+
+def names(formula):
+    """The names that a formula uses."""
+    return set(re.findall(r"[A-Za-z_]\w*", formula)) - set(FUNCTIONS)
 
 
 def show(x):

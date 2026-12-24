@@ -137,10 +137,21 @@ Write this case as one calculation whose result decides the answer. The council'
 - possible: false when no calculation can decide or sharpen this case. Then outcome says why, and the other fields hold "none" and an empty list.
 - outcome: what the result is, in words.
 - unit: its unit.
-- formula: an expression of the input names and {help}. Write a percentage as a fraction. A figure of the case never stands in the formula as a bare number: it is an input with its source, and code refuses the formula otherwise. Only numbers of counting and of units, such as 2, 12, 100 or 365, are written out.
+- formula: an expression of the input names and {help}. Write a percentage as a fraction. A figure of the case never stands in the formula as a bare number: it is an input with its source, and code refuses the formula otherwise. Only numbers of counting and of units, such as 2, 12, 100, 365, 1000000 or the 31.1035 grams of a troy ounce, are written out.
 - threshold: the value of the result at which the decision changes, for example 0 for a net gain, or the cost of the alternative.
 - decides: what follows when the result is above the threshold, and what when it is below.
-- inputs: up to 12, each with name, value, meaning (what it stands for in the case) and from: 'row 3' for a number that stands in that row, 'question' for a number in the question, or 'assumption' with low, high and why. Code checks each number against the row or the question it names. A fact that only the person has and did not give enters as an assumption with the range of what is usual for such a case, so that the result shows which of these facts matters, and at which value.{again}"""
+- inputs: up to 12, each with name, value, meaning (what it stands for in the case) and from: 'row 3' for a number that stands in that row, 'question' for a number in the question, or 'assumption' with low, high and why. Code checks each number against the row or the question it names. A fact that only the person has and did not give enters as an assumption with the range of what is usual for such a case, so that the result shows which of these facts matters, and at which value.
+
+An assumption about the coming period rests on the newest finding, not on the year that is easiest to quote: rows carry their dates, and a figure that a newer row or finding has overtaken is not the main value. Where WHAT THE COUNCIL FOUND or COMPUTED EARLIER estimates an input, its middle is the main value and its span the range; a main value outside that span needs its reason under why. What it costs to get in and out (commission, tax, the gap between buying and selling) and what the thing itself gains or loses in value are inputs of their own, never left out in silence.{again}"""
+
+VALUES = """\
+Give every option of the list its value on one common set of inputs, so that they can be compared. The council's code computes them; you name the inputs once and write one formula for each option. The value is what the person holds at the horizon if they take that option with the same starting means: assets at their price then, plus what was earned, less debts and costs. An option that uses only a part of the means keeps the rest where it is now, and its formula says so.
+
+- unit: one unit for all options.
+- horizon: the date or period the values are for. A period that the question names is an input, so that a second horizon can be one of the futures.
+- inputs: up to 20, each with name, value, meaning and from: 'row 3', 'question', or 'assumption' with low, high and why. An input that the CASE MODEL has is used under the same name; code gives it the value it has there. A formula uses at most 12 inputs and six assumptions.
+- options: every option of the list under its exact name, each with formula: an expression of the input names and {help}. Write a percentage as a fraction. A figure of the case never stands in a formula as a bare number. An option that no figure supports gets the formula "none".
+- futures: 3 to 5 states of the world that would change the order of the options and could really come, such as a jump of the currency, a settlement, an opening of imports, or the second horizon of the question. Each has a name and changes: the inputs that differ, with their value there and why. Take the figure from the material where it has one.{again}"""
 
 DEEPEN = """\
 Apply the depth operator '{operator}': {help}.
@@ -257,7 +268,7 @@ Plan how to answer this information need before anything is read. The plan decid
 - expectation: what you expect to find, written before looking. The verdict is later set against it, and a surprise is a finding.
 - current: true when the answer depends on the present state of things.
 - routes: the ways to the answer on the escalation ladder. Level 1 is the same source by another access path; 2 an equivalent source; 3 a different class of source; 4 research into how practitioners obtain this; 5 a footprint or proxy; 6 a bounded estimate; 7 with the owner's help; 8 a declared gap. A decisive need has routes on at least three levels, one of them from 4 to 7, because the first source is often blocked. Each route has level, signature (the host, or method:name), description, and url when you know one.
-- queries: 2 to 4 search queries, with Persian ones for Iranian subjects. Aim at least one at a primary document and not at news about it: the registered sources in the material, official data, filings, inspection reports, court texts. Queries go to public search engines and name the subject only.
+- queries: 2 to 4 search queries, with Persian ones for Iranian subjects. Aim at least one at a primary document and not at news about it: the registered sources in the material, official data, filings, inspection reports, court texts. Queries go to public search engines and name the subject only. What a used vehicle, a machine or a property costs is read where such things are traded, in the listings of a classifieds site or a price guide with the exact model and year in the address; those are asking prices, above what is really paid, and are called so.
 - series: only when the answer is a number in a CSV or JSON data file: url, column, and name, which says what the numbers measure, of which instrument and in which unit.
 
 {rework}"""
@@ -281,10 +292,12 @@ Propose the calculations that turn these rows into the number this need asks for
 
 calculations: up to 4; an empty list when the rows allow no useful calculation. Useful kinds are a rate, a chance within the window, a cost over the whole period, a break-even, a dose or stage limit, a change against what is normal, a comparison of two options, and a check whether two sources agree. Leave out what a row already states.
 - title: what is computed.
-- formula: an expression that uses only the input names and {help}. Write a percentage as a fraction. A figure of the case never stands in the formula as a bare number: it is an input with its source, and code refuses the formula otherwise. Only numbers of counting and of units, such as 2, 12, 100 or 365, are written out.
+- formula: an expression that uses only the input names and {help}. Write a percentage as a fraction. A figure of the case never stands in the formula as a bare number: it is an input with its source, and code refuses the formula otherwise. Only numbers of counting and of units, such as 2, 12, 100, 365, 1000000 or the 31.1035 grams of a troy ounce, are written out.
 - inputs: each with name, value and from: 'row 3' for a number that stands in that row, 'question' for a number in the question, or 'assumption' with low, high and why.
 - unit: the unit of the result.
-- meaning: what the result changes in the answer."""
+- meaning: what the result changes in the answer.
+
+A row that gives a figure is used before an assumption about the same thing. ALREADY COMPUTED lists results the council has: use them as they are, and propose only what is not there.{again}"""
 
 VERDICT = """\
 Write the verdict on one information need from its evidence rows and the measured data. Today is {today}. The final answer is assembled from verdicts like this one and the person acts on it, so the verdict says what the evidence shows about this case, how sure that is, and what is still missing.
@@ -422,14 +435,16 @@ Then a short list of the main sources, at most twelve. The other links stay besi
 The whole document runs to about 1,800 words; say less when less is needed. Return it in Markdown, as text."""
 
 # Parts of the writer's brief that depend on what the run produced. The engine fills them into ANSWER.
-ANSWER_NUMBER = (" The probability of the key event is exactly {probability:.0%}; give it as a plain chance and say what it is the chance of. The "
-                 "{estimates} separate estimates ran from {low:.0%} to {high:.0%}; mention that range once, in layer two.")
+ANSWER_NUMBER = (" The probability of the key event is exactly {probability:.0%}; give it as a plain chance, with the word about before it, and say what it is the chance of. The "
+                 "{estimates} separate estimates ran from {low:.0%} to {high:.0%}; mention that range once, in layer two. The chances in SEPARATE "
+                 "VIEWS are other people's estimates, perhaps of another event: never count or mix them into this range.")
 ANSWER_MARKET = (" The market gives {implied:.0%} by {by}; the estimates here give {own:.0%} by that date. Say in layer two that this differs from "
                  "the market, why, and that the date itself will show who was right.")
 ANSWER_STAND = (" Say what most people, the price or the standard advice assume here (common_view), and whether this answer differs from it and on "
                 "which evidence (our_view, edge). When DECISION has no edge, say plainly that the usual view stands. The size of the step is the one "
                 "in DECISION, in plain words. Give each sign in reverses with its date, its act and its lock, and say when a sign often appears "
-                "by chance.")
+                "by chance. A sign whose model_says tells that it does not turn the answer is never given as a reason to act; either say what has to "
+                "come with it, or leave it out.")
 ANSWER_UNSIGNED = " Where DECISION lists unsigned assumptions, the answer says for each that no early sign of its failure was found."
 
 ANSWER_ORDER = """\
@@ -450,12 +465,17 @@ ANSWER_ASKED = (" Every line of WHAT THE PERSON ASKED TO HAVE EXAMINED gets its 
 ANSWER_NEW = (" Only a finding marked new may be presented as something the reader would not expect. The others are used where they matter, as "
               "plain reasons. When usual_view_stands is true, say that the usual view holds here, and why that is worth knowing.")
 ANSWER_CASE = (" Show the CASE MODEL as this report's own calculation, in plain words: what was computed, the result, and for the one or two "
-               "inputs on which it hangs, the value at which the answer changes.")
+               "inputs on which it hangs, the value at which the answer changes. One short table lists every assumption with its value and what it rests "
+               "on, the costs of getting in and out among them. Every figure of the advice follows from that calculation or is explained; a period "
+               "the money lasts, a reserve or a limit is given with its sum.")
 ANSWER_OPTIONS = (" Compare the options side by side in one table: every one that the person named, doing nothing and one that the person did not mention, "
                   "each with money, time, main risk and how to turn back, worked on the person's own figures. Then say which one you would choose "
                   "and why.")
+ANSWER_VALUED = (" The money column of that table holds the figures of OPTIONS, VALUED, with the range of each. Below it, one or two sentences "
+                 "say which future changes the order and to what, a second horizon of the question included. An option without a value says why.")
 ANSWER_TESTED = (" The table of options is built from OPTIONS, TESTED: the same options in the pooled order, each with its condition, the mark "
-                 "that was set before the research and whether the evidence met it. Say which option not to take, and why.")
+                 "that was set before the research and whether the evidence met it. Say which option not to take, and why. When the first option did "
+                 "not meet its own mark, say so in one sentence and what still puts it first.")
 READER = """\
 You are handed an advice written for someone else, and nothing besides it. Say what a person who follows it would do. Answer from the text only and write "not stated" where it does not say.
 
@@ -614,7 +634,7 @@ This house puts these questions to every decision: {asks} The decision has to ho
 - edge: the evidence that makes the difference credible, and why the others have not used it.
 - has_edge: false when the common view explains the evidence as well. The decision then follows the common view.
 - dissent: the strongest view that lost: seat, argument with its evidence, and why_not. Where the material holds a BLIND ANSWER, either adopt it or say under why_not what it missed.
-- reverses: 2 to 5 observable signs that turn the decision round, each with sign, threshold and by (a date). Under covers give, as a list of numbers, the listed assumptions that this sign would show failing. then: the act that follows on that day, with its amount; "look again" is not an act. false_alarm: how likely the sign is to appear although this decision is right, with its ground; where computed trade odds are given, use them. A sign that will probably appear anyway is a poor sign: choose another threshold. lock: what makes the act happen, the strongest that this person really has: it runs by itself, another person decides, or a dated appointment, which is weak and is called weak. Where only a weak lock exists and the possible loss is large, the size is one step smaller.
+- reverses: 2 to 5 observable signs that turn the decision round, each with sign, threshold and by (a date). Under covers give, as a list of numbers, the listed assumptions that this sign would show failing. then: the act that follows on that day, with its amount; "look again" is not an act. false_alarm: how likely the sign is to appear although this decision is right, with its ground; where computed trade odds are given, use them. A sign that will probably appear anyway is a poor sign: choose another threshold. lock: what makes the act happen, the strongest that this person really has: it runs by itself, another person decides, or a dated appointment, which is weak and is called weak. Where only a weak lock exists and the possible loss is large, the size is one step smaller. Where the material holds a CASE MODEL, at: the inputs of that model which the sign moves, each with input (its exact name) and value (what it is once the sign has come), and option: the exact name of the option of OPTIONS, VALUED that the act switches to, when there is one. Code computes the model at these values; a sign to act that leaves the answer where it is misleads the person, so set the threshold where the answer really turns.
 - unknown: what nobody in the room could show, and how much it matters.{again}"""
 
 CHALLENGER = """\

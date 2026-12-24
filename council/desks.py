@@ -19,7 +19,8 @@ STRAITS = {"Strait of Hormuz": r"iran|hormuz|persian gulf|ایران|هرمز|خ
            "Suez Canal": r"suez|egypt|سوئز", "Taiwan Strait": r"taiwan|تایوان", "Bosporus Strait": r"ukrain|black sea|turk|اوکراین|دریای سیاه|ترکیه",
            "Malacca Strait": r"malacca|south china sea|مالاکا", "Panama Canal": r"panama|پاناما"}
 TGJU = "https://api.tgju.org/v1/market/indicator/summary-table-data/{}?lang=fa&order_dir=desc&start=0&length=800"
-RIAL = {"price_dollar_rl": "Free-market US dollar in Iran, rials", "sekee": "Emami gold coin in Iran, rials"}
+RIAL = {"price_dollar_rl": "Free-market US dollar in Iran, rials", "sekee": "Emami gold coin in Iran, rials",
+        "geram18": "One gram of 18-carat gold in Iran, rials"}
 CPI = "https://api.worldbank.org/v2/country/IRN/indicator/FP.CPI.TOTL.ZG?format=json&per_page=5"
 CRISIS_FUNDS = ("XLE", "USO", "GLD", "ITA", "SPY", "UUP")
 NAMES = dict(market_desk.FUNDS, ITA="aerospace and defence shares")
@@ -74,6 +75,12 @@ def crisis_markets(today):
         "stay calm contradict a story of imminent war.", *lines])
 
 
+def rial_bars(name):
+    """Days of a price in Iran as event_moves reads them: date, open, high, low, close. This source has no volume."""
+    number = web_mcp._number
+    return sorted((r[6].replace("/", "-"), number(r[0]), number(r[2]), number(r[1]), number(r[3]), 1) for r in _json(TGJU.format(name))["data"] if number(r[3]))
+
+
 def rial(name):
     rows = sorted((datetime.strptime(r[6], "%Y/%m/%d").date(), web_mcp._number(r[3])) for r in _json(TGJU.format(name))["data"])
     rows = [r for r in rows if r[1]]
@@ -81,7 +88,8 @@ def rial(name):
     past = lambda days: next(v for d, v in reversed(rows) if d <= last_day - timedelta(days=days))
     moves = [math.log(b[1] / a[1]) for a, b in zip(rows[-61:], rows[-60:])]
     return _section(RIAL[name], f"https://www.tgju.org/profile/{name}", last_day, [
-        f"{RIAL[name]}: {last:,.0f} on {last_day}; 30 days {last / past(30) - 1:+.1%}, 90 days {last / past(90) - 1:+.1%}, one year {last / past(365) - 1:+.1%}, "
+        f"{RIAL[name]}: {last:,.0f} on {last_day}; 30 days {last / past(30) - 1:+.1%}, 90 days {last / past(90) - 1:+.1%}, 180 days {last / past(180) - 1:+.1%}, "
+        f"one year {last / past(365) - 1:+.1%}, "
         f"two years {last / past(730) - 1:+.1%}. A usual day moves {statistics.stdev(moves):.1%}. Highest in the record {max(v for _, v in rows):,.0f}."])
 
 
@@ -126,13 +134,15 @@ def event_section(events, frame, question, today):
     """How the market of the question moved on the dates of the events that the research found."""
     market = market_desk.market_of(question + " " + " ".join(frame.get("terms_en") or []))
     funds = [market_desk.MARKETS[market]["fund"]] if market and "markets" in (frame.get("field"), frame.get("also")) else ["USO", "GLD"]
+    histories = [(NAMES[fund], _quiet(market_desk.fund_history, fund, 3, today), True) for fund in funds]
+    if "iran_economy" in (frame.get("field"), frame.get("also")):
+        histories.append((RIAL["price_dollar_rl"], _quiet(rial_bars, "price_dollar_rl"), False))
     lines = []
-    for fund in funds:
-        bars = _quiet(market_desk.fund_history, fund, 3, today)
+    for name, bars, traded in histories:
         for e in market_desk.event_moves(events, bars) if bars else []:
             later = "" if e["after_5"] is None else f", next 5 days {e['after_5']:+.1%}"
-            lines.append(f"- {e['date']} {e['event'][:160]}: {NAMES[fund]} {e['day']:+.1%} on {e['traded']} ({e['times_usual']:+.1f} usual moves, volume "
-                         f"{e['volume']:.1f} times usual){later}.")
+            volume = f", volume {e['volume']:.1f} times usual" if traded else ""
+            lines.append(f"- {e['date']} {e['event'][:160]}: {name} {e['day']:+.1%} on {e['traded']} ({e['times_usual']:+.1f} usual moves{volume}){later}.")
     return _section("How the market moved on the dates of these events", "https://www.nasdaq.com/market-activity/etf", today, [
         "Below about two usual moves the event did not stand out from an ordinary day. Other news of the same day is not separated.", *lines]) if lines else None
 

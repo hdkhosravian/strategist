@@ -470,6 +470,7 @@ def close(eng) -> str:
         flips_at, state = swing["flips_at"] if swing else None, (point["status"], point["rung"])
         # The red team's and the register's own points: nobody judged them or wrote answers, and none turns into a question.
         unjudged = point["rung"] == "not_owner" and not point["options"]     # the gate gives not_owner only with answers
+        first_his = state == ("assumed", "not_owner") and point["source"] in ("open", "select")     # raised as a fact only the owner has
         found = dict(flips_at=flips_at, unit=unit or None)
         if flips_at is None:
             if point["flips_at"] is None or point["status"] == "answered":
@@ -484,7 +485,8 @@ def close(eng) -> str:
             found["options"] = numeric_options(float(inputs[point["input"]]["value"]), flips_at, unit, decides)
             # Judged harmless, or never judged by the gate (late and without answers), and it decides after all.
             # Research or a need was to settle it, and the final model still had to assume it.
-            if (state == ("assumed", "same_advice") or state == ("assumed", "late") and not point["options"]
+            # Neither does the gate's word that it is no question for the owner outweigh that the answer hangs on it.
+            if (state == ("assumed", "same_advice") or first_his or state == ("assumed", "late") and not point["options"]
                     or state in (("settled", "research"), ("settled", "found")) and inputs[point["input"]]["from"] == "assumption"):
                 found.update(status="expired", rung="late")
         change(point, **found)

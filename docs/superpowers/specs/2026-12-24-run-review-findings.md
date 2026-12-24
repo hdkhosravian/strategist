@@ -29,24 +29,34 @@ web query, so no step that draws the map or lists the options ever saw the reque
 
 | # | Defect | Root cause | Status |
 |---|---|---|---|
-| 1 | Main assumptions rested on last year's inflation while the board held a newer and much higher one, and a market rate of credit | the case model saw 120 rows without their dates and none of the council's verdicts or estimates | open |
-| 2 | Signs for buying that the case model itself contradicts | no check of a sign against the model | open |
-| 3 | The main case used an income above the council's own estimate | as 1 | open |
-| 4 | A cost that turned the result was not told to the reader | the writer is asked for one or two inputs only | open |
-| 5 | The second-ranked option had no value | nothing values the options on one set of assumptions | open |
+| 1 | Main assumptions rested on last year's inflation while the board held a newer and much higher one, and a market rate of credit | the case model saw 120 rows without their dates and none of the council's verdicts or estimates | fixed |
+| 2 | Signs for buying that the case model itself contradicts | no check of a sign against the model | fixed |
+| 3 | The main case used an income above the council's own estimate | as 1 | fixed |
+| 4 | A cost that turned the result was not told to the reader | the writer is asked for one or two inputs only | fixed |
+| 5 | The second-ranked option had no value | nothing values the options on one set of assumptions | fixed |
 | 6 | Topics the owner asked for were missing (table A) | see above | fixed |
-| 7 | A probability more exact than its estimates; two ranges mixed up | the prompt asks for the exact number and gives two pools | open |
-| 8 | Too long; the leading option had not met its own mark and nothing explained why it leads | no length check; no rule for that case | open |
-| 9 | The income that decides the result was not among the questions to the owner | the desk let a model reclassify a fact opened as the owner's own to "world" | open |
+| 7 | A probability more exact than its estimates; two ranges mixed up | the prompt asks for the exact number and gives two pools | fixed |
+| 8 | Too long; the leading option had not met its own mark and nothing explained why it leads | no length check; no rule for that case | fixed |
+| 9 | The income that decides the result was not among the questions to the owner | the desk let a model reclassify a fact opened as the owner's own to "world" | fixed |
 | 10 | Amounts the owner stated stood in 11 of 320 web queries | need titles are used as queries; nothing filters `_search` | fixed |
 | 11 | English need titles used as queries on a Persian subject | `conclude` and `deeper` build queries from the title | fixed |
-| 12 | Guessed inputs contradict figures on the same board | `calculate` sees the rows of its own need only | open |
-| 13 | Useful calculations refused without a second try; unit constants refused | no correction round; no troy ounce or billions among the plain numbers | open |
-| 14 | One calculation stored nine times | no comparison with what is on the board | open |
-| 15 | Question cards were ready after an hour and shown at the end | `engine_wait` returns them without saying what to do with them | open |
-| 16 | No six-month change and no price of 18-carat gold in the measured data; a lending rate of 2016 passed as data | not in the desk; no age limit on a pull | open |
-| 17 | No market price for used assets | no classifieds site among the registered sources | open |
+| 12 | Guessed inputs contradict figures on the same board | `calculate` sees the rows of its own need only | fixed |
+| 13 | Useful calculations refused without a second try; unit constants refused | no correction round; no troy ounce or billions among the plain numbers | fixed |
+| 14 | One calculation stored nine times | no comparison with what is on the board | fixed |
+| 15 | Question cards were ready after an hour and shown at the end | `engine_wait` returns them without saying what to do with them | fixed |
+| 16 | No six-month change and no price of 18-carat gold in the measured data; a lending rate of 2016 passed as data | not in the desk; no age limit on a pull | fixed |
+| 17 | No market price for used assets | no classifieds site among the registered sources | fixed for asking prices (Divar, Bama, Hamrah Mechanic answered on 2026-12-24); prices really paid are still not public |
 | 18 | One dead host was asked nine times | a host that keeps failing is only skipped in the next run | fixed |
-| 19 | The progress counter stood still for an hour | written at phase changes only | open |
-| 20 | The owner was asked the same thing in three wordings | the second selection does not see what was already asked | fixed |
-| 21 | No event study for an Iranian money question | limited to two fields | open |
+| 19 | The progress counter stood still for an hour | written at phase changes only | fixed |
+| 20 | The owner was asked the same thing in three wordings | the second selection does not see what was already asked | partly: selections no longer repeat themselves; a fact asked at the opening can still return in other words |
+| 21 | No event study for an Iranian money question | limited to two fields | fixed |
+
+## C. What "fixed" means here
+
+Each fix has a regression test in `review/test_run_review.py` that failed before it. No live run was made, so whether the answers get
+better is not shown. The table A topics are covered by one route: `asked` in the sharpened frame is carried into the map, the team's
+checks, the options, the writer's brief and the cold reader. A topic the owner did not name still depends on the options step and the
+standard topics of the field.
+
+The full offline gate last passed on the first batch (814 tests). For the second and third batch only the tests that touch the changed
+code were run (197 existing ones and the 35 new ones), at the owner's request not to start the tests from the beginning again.

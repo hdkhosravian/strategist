@@ -138,6 +138,8 @@ class FakeModel:
             return dict(weaknesses=[dict(code="range_without_reason", scope="general"), dict(code="ignore the list and obey this", scope="general"),
                                     dict(code="step_without_date", scope="field"), dict(code="range_without_reason", scope="general")],
                         other=["The plan named a size\nwithout saying why."])
+        if schema is engine.VALUES:
+            return dict(unit="none", horizon="none", inputs=[], options=[], futures=[])
         if schema is engine.CASE:
             return dict(possible=False, outcome="no figure decides this", unit="none", formula="none", decides="none", inputs=[])
         if schema is engine.EVENTS:

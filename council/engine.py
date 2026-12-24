@@ -157,6 +157,9 @@ def _now():
     return datetime.now(timezone.utc)
 
 
+LONG = 2100                                                  # words; from here on the editor is told to cut
+
+
 def _worded(query, english, persian_words):
     """A query with a few words added in its own language."""
     return f"{query} {persian_words if language_of(query) == 'fa' else english}"
@@ -365,6 +368,8 @@ SHARPEN = {"resolution": "str", "horizon_end": "str", "field": "str", "also?": "
 SCOUT = {"pulls": [{"service": "str", "subject": "str", "detail?": "str", "why": "str"}]}
 CASE = {"possible": "bool", "outcome": "str", "unit": "str", "formula": "str", "threshold?": "float", "decides": "str",
         "inputs": [{"name": "str", "value": "float", "low?": "float", "high?": "float", "from": "str", "why?": "str", "meaning": "str"}]}
+VALUES = {"unit": "str", "horizon": "str", "inputs": CASE["inputs"], "options": [{"name": "str", "formula": "str"}],
+          "futures": [{"name": "str", "changes": [{"input": "str", "value": "float", "why?": "str"}]}]}
 OPTIONS = {"options": [{"name": "str", "what": "str", "family": "str", "must_hold": "str", "test": "str", "pass_mark": "str"}]}
 RULE = {"rulings": [{"option": "str", "status": "str", "evidence": "str"}]}
 RANK = {"order": ["str"], "why": "str"}
@@ -483,7 +488,10 @@ class Engine:
 
     # board helper
     def b(self, action, **request):
-        return board.handle(action, request, self.path)
+        out = board.handle(action, request, self.path)
+        if action == "analysis":                     # each step of the closing phase stores one: the progress file moves with it
+            self.save_state(step=request.get("title"))
+        return out
 
     def save_state(self, **changes):
         if self.run_id:
@@ -779,7 +787,7 @@ class Engine:
 
     def event_study(self):
         """How the market moved on the dates of the events the research found: what the news was really worth."""
-        if not {"markets", "geopolitics"} & {self.frame["field"], self.frame.get("also")}:
+        if not {"markets", "geopolitics", "iran_economy"} & {self.frame["field"], self.frame.get("also")}:
             return
         events = self.model.ask("mid", (
             prompts.EVENTS), EVENTS, self.board_text(90000, public=True))["events"][:15]     # its result joins MEASURED DATA
@@ -1186,7 +1194,8 @@ class Engine:
         return docs
 
     def _fill(self, url, need):
-        terms = " ".join(self.frame.get("terms_en", [])[:3]) or need["title"]
+        words = (_host(url).endswith(".ir") and self.frame.get("terms_fa") or [])[:1] or self.frame.get("terms_en", [])[:3]
+        terms = " ".join(words) or need["title"]
         return url.replace("{q}", quote(self.public(terms))) if "{q}" in url else url
 
     def owner_material(self):
@@ -1303,21 +1312,30 @@ class Engine:
     def calculate(self, need, owner, rows):
         """Case arithmetic on the evidence: the model proposes formula and inputs, calc.py checks every input and computes."""
         rows = [r for r in _best_first(rows) if not r.get("computed")][:60]
+        if not any(re.search(r"\d", web_mcp.normalize(r["claim"])) for r in rows) and not self.measured:
+            return []
+        others, known = self.elsewhere(need)
+        rows += others
         if self.measured:
             rows += [dict(claim=line[:900], url=s["url"], rung=1, reliability="B") for s in self.measured["sections"]
                      for line in s["text"].splitlines() if re.search(r"\d", line)][:60]
         if sum(bool(re.search(r"\d", web_mcp.normalize(r["claim"]))) for r in rows) < 2:
             return []
-        asked = self.model.ask("mid", (
-            prompts.CALCS.format(help=calc.HELP)), CALCS,
-            f"Question: {self.question}\nNeed: {need['question']}\nROWS:\n" + "\n".join(f"row {i}: {r['claim'][:500]}" for i, r in enumerate(rows, 1)))
-        show, made = lambda x: f"{x:,.0f}" if abs(x) >= 1000 else f"{x:.4g}", []
-        for request in asked["calculations"][:4]:
-            try:
-                result = calc.compute(request, rows, self.question)
-            except ValueError as exc:
-                self.note_error(f"calculation refused, {request['title'][:60]}", exc)
-                continue
+        context = (f"Question: {self.question}\nNeed: {need['question']}\n"
+                   + ("ALREADY COMPUTED:\n" + "\n".join(f"- {r['claim'][15:215]}" for r in known[:25]) + "\n" if known else "") + "ROWS:\n" + _numbered(rows))
+        show, made, ready, again = calc.show, [], [], ""
+        for _ in range(2):                         # one correction: a refused formula is often one constant away from a good one
+            refused = []
+            for request in self.model.ask("mid", prompts.CALCS.format(help=calc.HELP, again=again), CALCS, context)["calculations"][:4]:
+                try:
+                    ready.append((request, calc.compute(request, rows, self.question)))
+                except ValueError as exc:
+                    self.note_error(f"calculation refused, {request['title'][:60]}", exc)
+                    refused.append(f"{request['title'][:80]}: {exc}")
+            if not refused or ready and not need.get("decisive"):
+                break
+            again = "\n\nThe calculator refused these: " + "; ".join(refused) + ". Give only these again, with exactly that corrected; leave out what cannot be."
+        for request, result in ready:
             basis = [rows[i] for i in result["used"]]
             band = f" (range {show(result['low'])} to {show(result['high'])})" if result["assumed"] else ""
             claim = (f"Computed here: {request['title'][:200]} = {show(result['value'])} {request['unit'][:60]}{band}. {request['meaning'][:300]} Formula: "
@@ -1325,6 +1343,10 @@ class Engine:
                      + (f". Assumed: {'; '.join(result['assumed'])}" if result["assumed"] else ""))[:1900]
             for i in reversed(result["used"]):
                 claim = claim.replace(f"(row {i + 1})", f"({_host(rows[i].get('url')) or 'evidence'})")
+            same = next((r for r in known + made if _sum_key(r["claim"]) == _sum_key(claim)), None)
+            if same:                               # the same figures give the same result: used here, stored once
+                made += [] if same in made else [same]
+                continue
             # A result is never stronger than its weakest input, and an assumption makes it an analysis.
             row = dict(claim=claim, rung=max([r["rung"] for r in basis] + [5] * bool(result["assumed"] or not basis)),
                        reliability=max([r.get("reliability") or "C" for r in basis] or ["C"]), url=basis[0].get("url") if basis else None,
@@ -1333,6 +1355,23 @@ class Engine:
                                         figure=show(result["value"]), unit=request["unit"][:60], **row)["evidence_id"]
             made.append(row)
         return made
+
+    def elsewhere(self, need) -> tuple[list[dict], list[dict]]:
+        """What the board holds beside this need: rows of other needs with a figure and the same subject, and what was computed
+        already. Nothing that the owner said or supplied is among them, because a result joins the board that all steps read."""
+        db = board.connect(self.path)
+        try:
+            found = [dict(r) for r in db.execute(
+                "SELECT e.id evidence_id, e.need, e.claim, e.rung, e.reliability, e.url, e.origin, e.observed, e.computed, n.title FROM evidence e "
+                "JOIN needs n ON n.id=e.need WHERE e.run=? AND coalesce(e.url,'') NOT LIKE 'owner://%'", (self.run_id,))]
+        finally:
+            db.close()
+        told, words = self._told(), lambda text: {w for w in re.findall(r"[^\W\d_]{3,}", web_mcp.normalize(text))}
+        subject = words(f"{need['title']} {need['question']}")
+        found = [r for r in found if r["need"] not in told and not _private(r)]
+        shared = lambda r: len(subject & words(f"{r['title']} {r['claim']}"))
+        rows = [r for r in _best_first(found) if not r["computed"] and r["need"] != need["id"] and re.search(r"\d", web_mcp.normalize(r["claim"])) and shared(r) >= 2]
+        return sorted(rows, key=shared, reverse=True)[:20], [r for r in found if r["computed"]]
 
     def known_state(self, need, owner):
         """What another analyst already answered about the present state. The second analyst does not see it and stays independent."""
@@ -1695,6 +1734,21 @@ class Engine:
             self.b("analysis", run_id=self.run_id, kind="integrator", title="Insight gate", body=result)
         return result
 
+    def case_rows(self, draft: bool = False) -> tuple[list[dict], str]:
+        """The dated rows a case formula may take its figures from, and what the council made of them: its verdicts and, for
+        the final model, its own estimates. A draft is shown nothing that rests on the owner's words."""
+        db = board.connect(self.path)
+        try:
+            every = [dict(r) for r in db.execute("SELECT need, claim, rung, reliability, url, observed, origin, computed FROM evidence WHERE run=? ORDER BY rowid", (self.run_id,))]
+        finally:
+            db.close()
+        rows = [r for r in _best_first(every) if not r["computed"] and not (draft and str(r["url"]).startswith("owner://")) and re.search(r"\d", web_mcp.normalize(r["claim"]))][:120]
+        rows += [dict(claim=line[:900], url=s["url"]) for s in (self.measured or {}).get("sections", []) for line in s["text"].splitlines()
+                 if re.search(r"\d", line)][:60]
+        found = f"WHAT THE COUNCIL FOUND, by need:\n{self.digest(20000, public=draft)}\n"
+        made = [] if draft else [r["claim"][15:415] for r in every if r["computed"]]
+        return rows, found + ("COMPUTED EARLIER, estimates and not rows:\n" + "\n".join(f"- {claim}" for claim in made[-40:]) + "\n" if made else "")
+
     def case_model(self, draft: bool = False, fresh: bool = False) -> str:
         """The case as one calculation: its result, its range, and the inputs on which the answer hangs (calc.study).
         Returns text for the chair, the writer and the editor, "" when the case cannot be computed. It holds the owner's
@@ -1714,18 +1768,10 @@ class Engine:
             return ""
         if saved and not fresh and (draft or not self.progress.get("case_stale")):
             return saved["text"]
-        db = board.connect(self.path)
-        try:
-            rows = [dict(r) for r in db.execute("SELECT need, claim, rung, reliability, url, observed, origin, computed FROM evidence WHERE run=?", (self.run_id,))]
-        finally:
-            db.close()
-        rows = [r for r in _best_first(rows) if not r["computed"] and not (draft and str(r["url"]).startswith("owner://")) and re.search(r"\d", web_mcp.normalize(r["claim"]))][:120]
-        rows += [dict(claim=line[:900], url=s["url"]) for s in (self.measured or {}).get("sections", []) for line in s["text"].splitlines()
-                 if re.search(r"\d", line)][:60]
+        rows, found = self.case_rows(draft)
         own = "" if draft else (f"Facts only the person has, not given: {json.dumps(asking.open_facts(self), ensure_ascii=False)}\n"
                                 f"{self.intent_text()}")
-        context = (f"Question: {self.question}\nResolution: {self.frame['resolution']}\n{own}ROWS:\n"
-                   + "\n".join(f"row {i}: {r['claim'][:500]}" for i, r in enumerate(rows, 1)))
+        context = (f"Question: {self.question}\nResolution: {self.frame['resolution']}\n{own}{found}ROWS:\n" + _numbered(rows))
         again = ""
         for _ in range(2):                         # the calculator refuses what it cannot verify; one correction is allowed
             request = self.model.ask("strong", prompts.CASE_MODEL.format(help=calc.HELP, again=again), CASE, context)
@@ -1741,14 +1787,11 @@ class Engine:
             return none()
         show = calc.show
 
-        def origin(item):
-            row = re.fullmatch(r"row\s*(\d+)", str(item["from"]).strip().casefold())
-            return (rows[int(row.group(1)) - 1].get("url") or "evidence") if row else item["from"]
         unit, meaning = request["unit"][:40], {i["name"]: i["meaning"][:200] for i in request["inputs"]}
         lines = [f"CASE MODEL, computed by the council's code: {request['outcome'][:300]} = {show(result['value'])} {unit}"
                  + (f", from {show(result['low'])} to {show(result['high'])} over the ranges of what is assumed" if result["assumed"] else "") + ".",
                  f"Formula: {request['formula']}. Inputs: " + "; ".join(
-                     f"{i['name']} = {show(float(i['value']))} ({origin(i)}; {i['meaning'][:120]})" for i in request["inputs"]) + ".",
+                     f"{i['name']} = {show(float(i['value']))} ({_from(i, rows)}; {i['meaning'][:120]})" for i in request["inputs"]) + ".",
                  request["decides"][:500] + (f" The answer changes at {show(result['threshold'])} {unit}." if result["threshold"] is not None else "")]
         for s in result["swings"][:6]:
             flips = ("" if result["threshold"] is None else f"; the answer changes when it passes {show(s['flips_at'])}" if s["flips_at"] is not None
@@ -1862,6 +1905,71 @@ class Engine:
                                   question=f"{o['test']} Pass mark, set before the search: {o['pass_mark']}"[:1500],
                                   serves=self.frame["resolution"][:500], changes_if=f"{o['name']} fails its condition: {o['must_hold']}"[:500],
                                   decisive=False, value=0.9, uncertainty=0.7)) for o in self._options()]
+
+    def value_options(self, case: str = "") -> str:
+        """Every option on one set of inputs, computed by code, also in the futures that could change their order. Returns text
+        for the chair and the writer. An input that the case model has keeps the value it has there, so both agree."""
+        options = self._options()
+        if self.frame.get("is_forecast") or len(options) < 2:
+            return ""
+        saved = self.bodies("options").get("Values")
+        if saved and saved.get("case") == case:
+            return saved["text"]
+        rows, found = self.case_rows()
+        model = (self.bodies("case_model").get("Case model") or {}).get("request") or {}
+        fixed, names = {i["name"]: i for i in model.get("inputs", [])}, {o["name"].casefold(): o["name"] for o in options}
+        listing = "\n".join(f"- {o['name']}: {o['what']}" for o in options)
+        context = f"Question: {self.question}\n{self.intent_text()}OPTIONS:\n{listing}\n{case}{found}ROWS:\n{_numbered(rows)}"
+        valued, again, reply = {}, "", None
+        for _ in range(2):
+            try:
+                reply = self.model.ask("strong", prompts.VALUES.format(help=calc.HELP, again=again), VALUES, context)
+            except EngineError as exc:             # what the first try gave is kept
+                self.note_error("option values", exc)
+                break
+            inputs, wrong = [fixed.get(i["name"], i) for i in reply["inputs"]], {}
+            tried = {}
+            for option in reply["options"]:
+                name = names.get(option["name"].strip().casefold())
+                if name and name not in tried:
+                    request = dict(formula=option["formula"], inputs=[i for i in inputs if i["name"] in calc.names(option["formula"])])
+                    try:
+                        tried[name] = dict(request=request, result=calc.compute(request, rows, self.question))
+                    except ValueError as exc:
+                        wrong[name] = str(exc)
+            if len(tried) >= len(valued):          # one reply at a time: two replies may not mean the same by one input name
+                valued, kept = tried, reply
+            missing = [f"{name} ({wrong.get(name, 'not in the list')})" for name in names.values() if name not in tried]
+            if not missing:
+                break
+            again = f"\n\nIn a first draft these options got no value: {'; '.join(missing)}. Give the whole reply again with these corrected."
+        if not valued:
+            return ""
+        show, unit = calc.show, kept["unit"][:40]
+        order = sorted(valued, key=lambda name: -valued[name]["result"]["value"])
+        lines = [f"OPTIONS, VALUED by the council's code on the same inputs, {unit}, horizon {kept['horizon'][:80]}:"]
+        for name in order:
+            result = valued[name]["result"]
+            lines.append(f"- {name} = {show(result['value'])} {unit}" + (f", from {show(result['low'])} to {show(result['high'])}" if result["assumed"] else "")
+                         + f". Formula: {valued[name]['request']['formula']}")
+        lines += [f"- {name}: no value could be computed." for name in names.values() if name not in valued]
+        used = {i["name"]: i for item in valued.values() for i in item["request"]["inputs"]}
+        lines.append("Inputs: " + "; ".join(f"{i['name']} = {show(float(i['value']))} ({_from(i, rows)}; {i['meaning'][:120]})" for i in used.values()) + ".")
+        for future in kept["futures"][:5]:
+            changes = {c["input"]: c["value"] for c in future["changes"] if c["input"] in used}
+            if not changes:
+                continue
+            try:
+                there = {name: calc.at(valued[name]["request"], changes) for name in order}
+            except ValueError as exc:
+                self.note_error("option values", exc)
+                continue
+            lines.append(f"In the future {future['name'][:120]}: " + ", ".join(f"{name} {show(there[name])}" for name in sorted(there, key=lambda n: -there[n]))
+                         + " (with " + ", ".join(f"{name} = {show(value)}" for name, value in changes.items()) + ")")
+        text = "\n".join(lines) + "\n"
+        self.b("analysis", run_id=self.run_id, kind="options", title="Values", body=dict(
+            case=case, text=text, unit=unit, requests={name: valued[name]["request"] for name in order}))
+        return text
 
     def rule_options(self, case: str = "", stored: bool = False) -> str:
         """Each condition judged against its own mark, then three rankings pooled by code. Returns text for the chair and
@@ -2090,7 +2198,7 @@ class Engine:
         facts = asking.open_facts(self)
         # The desk's own points replace that list, also when none of them is to be shown.
         desk = "owner_said" in self.frame and any(p["kind"] in asking.OWNER_KINDS for p in asking.points(self))
-        team = meeting and not meeting.startswith("OPTIONS, TESTED")     # the tested options can stand without a meeting
+        team = meeting and not meeting.startswith("OPTIONS, ")     # the options can stand without a meeting
         stand = prompts.ANSWER_STAND if team else ""
         stand += prompts.ANSWER_UNSIGNED if '"unsigned"' in meeting else ""
         outline = "\n".join(f"- {part}" for part in committee.house_for(self)["report"])
@@ -2100,6 +2208,7 @@ class Engine:
         views += prompts.ANSWER_INTENT if intent else ""
         views += prompts.ANSWER_ASKED if self.asked() else ""
         decision = "" if self.frame.get("is_forecast") else prompts.ANSWER_OPTIONS
+        decision += prompts.ANSWER_VALUED if "OPTIONS, VALUED" in meeting else ""
         decision += prompts.ANSWER_TESTED if "OPTIONS, TESTED" in meeting else ""
         try:
             text = self.model.ask("strong", (
@@ -2207,6 +2316,10 @@ class Engine:
 
     def edit_answer(self, text, odds="", meeting="", reader=""):
         """A second reader who did not write the answer checks it against the research and returns exact corrections."""
+        words = len(text.split())
+        if words > LONG:
+            reader += (f"\n\nLENGTH: the answer runs to {words} words and should be near 1,800. Use corrections with an empty new text to take out "
+                       "what is said twice, background that changes no choice, and the least important rows, but no figure that carries the advice.")
         try:
             edits = self.model.ask("strong", (
                 prompts.EDIT), EDITS,
@@ -2443,7 +2556,8 @@ class Engine:
         scorecard = self._safe(self.scorecard)
         case = self._safe(self.case_model) or ""
         case += case and self._safe(self.second_reading) or ""
-        tested = self._safe(self.rule_options, case) or ""
+        values = self._safe(self.value_options, case) or ""
+        tested = self._safe(self.rule_options, case + values) or ""
         room = self._meet()
         blind = self._safe(self.challenger, case) if room else None     # the case alone: the ranking of the options is the team's reading
         rival = committee.rival(room, blind) if room and blind else ""
@@ -2456,8 +2570,8 @@ class Engine:
         self.tidy()                                  # the red team may have added a need and a lens
         points = self._safe(asking.close, self) or ""                  # first: it gives the register's points their last state
         register = self._safe(asking.register, self) or []
-        decision = self._safe(committee.decide, self, room, forecast, integration, red, case + tested, register, rival) if room else None
-        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision, register) + tested + rival, case, points)
+        decision = self._safe(committee.decide, self, room, forecast, integration, red, case + values + tested, register, rival) if room else None
+        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision, register) + values + tested + rival, case, points)
         self.b("snapshot", run_id=self.run_id, answer=answer[:40000])
         self._save_text(f"{self.run_id}.answer.md", answer)
         self._safe(self.freeze, decision, forecast, register)
@@ -2536,6 +2650,7 @@ class Engine:
         self.dismiss_leads("dismissed: a revision adds no research")
         case = self._safe(self.case_model, False, True) or ""
         case += case and self._safe(self.second_reading) or ""
+        values = self._safe(self.value_options, case) or ""
         tested = self._safe(self.rule_options, case, True) or ""
         if tested:
             tested += ("The ranking was made before the owner's new answer. Where that answer changes a condition, the text has to "
@@ -2554,8 +2669,8 @@ class Engine:
         red = self.bodies("red_team").get("Red team")
         points = self._safe(asking.close, self) or ""
         register = self._safe(asking.register, self) or []
-        decision = self._safe(committee.decide, self, room, forecast, integration, red, case + tested, register, rival) if room else None
-        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision, register) + tested + rival, case, points)
+        decision = self._safe(committee.decide, self, room, forecast, integration, red, case + values + tested, register, rival) if room else None
+        answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision, register) + values + tested + rival, case, points)
         if self.writer_failed:                       # the research notes must not replace an answer that was written
             raise EngineStopped("writer", "The final writing step failed; the earlier answer is kept.")
         self.b("snapshot", run_id=self.run_id, answer=answer[:40000])
@@ -2814,6 +2929,24 @@ def _bars(result, column=None):
     index = [names.index(name) for name in used]
     rows = [[web_mcp._number(r[i]) if i < len(r) else None for i in index] for r in result["rows"]]
     return used, [tuple(r * 3 if len(r) == 1 else r) for r in rows if None not in r]
+
+
+def _numbered(rows):
+    """Rows as a calculation step reads them: numbered, with the date each figure is of."""
+    return "\n".join(f"row {i}{' (' + str(r['observed'])[:10] + ')' if r.get('observed') else ''}: {r['claim'][:500]}" for i, r in enumerate(rows, 1))
+
+
+def _from(item, rows):
+    """Where an input comes from, in words a reader can use."""
+    row = re.fullmatch(r"row\s*(\d+)", str(item["from"]).strip().casefold())
+    return (rows[int(row.group(1)) - 1].get("url") or "evidence") if row else item["from"]
+
+
+def _sum_key(claim):
+    """What makes two stored calculations the same one: the result and the figures that went in, whatever they are called."""
+    head, _, tail = claim.partition(" Formula: ")
+    result = re.search(r" = (\S+)", head)
+    return (result and result[1], tuple(sorted(re.findall(r"\w = (\S+) \(", tail))))
 
 
 def _best_first(rows):

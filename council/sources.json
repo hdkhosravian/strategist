@@ -75,7 +75,10 @@
       {"name": "AlanChand free-market rates", "url": "https://alanchand.com/en/currencies-price/usd", "kind": "page", "covers": "free-market dollar rate in toman", "status": "tested"},
       {"name": "Statistical Centre of Iran", "url": "https://amar.org.ir/", "kind": "page", "covers": "official inflation and statistics", "status": "refuses_fetcher"},
       {"name": "Codal disclosures", "url": "https://www.codal.ir/", "kind": "page", "covers": "listed company filings", "status": "untested"},
-      {"name": "World Bank indicators for Iran", "url": "https://api.worldbank.org/v2/country/IRN/indicator/{indicator}?format=json&per_page=60", "kind": "api", "covers": "macro series", "status": "tested"}
+      {"name": "World Bank indicators for Iran", "url": "https://api.worldbank.org/v2/country/IRN/indicator/{indicator}?format=json&per_page=60", "kind": "api", "covers": "macro series", "status": "tested"},
+      {"name": "Divar classifieds", "url": "https://divar.ir/s/iran?q={q}", "kind": "page", "covers": "asking prices of used cars, trucks, machines, property and equipment in Iran; put the Persian model name and year in q", "status": "tested"},
+      {"name": "Hamrah Mechanic car prices", "url": "https://www.hamrah-mechanic.com/carprice/", "kind": "page", "covers": "daily price guide of new and used cars in Iran", "status": "tested"},
+      {"name": "Bama heavy vehicles", "url": "https://bama.ir/truck", "kind": "page", "covers": "listings of used trucks and heavy vehicles in Iran with asking prices", "status": "tested"}
     ],
     "business": [
       {"name": "SEC EDGAR full-text search", "url": "https://efts.sec.gov/LATEST/search-index?q={q}", "kind": "api", "covers": "company filings and comparable cases", "status": "tested"},

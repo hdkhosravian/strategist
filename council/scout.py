@@ -181,4 +181,7 @@ def run(pulls, today=None):
         return dict(sections=[], missing=missing) if missing else None
     with ThreadPoolExecutor(len(jobs)) as pool:
         found = dict(zip(jobs, pool.map(lambda job: desks._quiet(job[0], job[1], job[2], today), jobs.values())))
-    return dict(sections=[s for s in found.values() if s], missing=missing + [f"{label}: no answer" for label, s in found.items() if not s])
+    old = {label: s["observed"][:4] for label, s in found.items() if s and s["observed"][:4].isdigit() and int(s["observed"][:4]) < today.year - 3}
+    return dict(sections=[s for label, s in found.items() if s and label not in old],
+                missing=missing + [f"{label}: no answer" for label, s in found.items() if not s]
+                + [f"{label}: the newest figure is of {year}, too old to use" for label, year in old.items()])

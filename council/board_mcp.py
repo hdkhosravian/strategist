@@ -243,6 +243,18 @@ def engine_start(request):
                                  "is visible in the chat meanwhile.")
 
 
+def _unseen(path, cards):
+    """The open question cards that no earlier wait has handed out. Their ids are kept beside the job."""
+    try:
+        seen = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        seen = []
+    fresh = [card for card in cards if card["id"] not in seen]
+    if fresh:
+        path.write_text(json.dumps(seen + [card["id"] for card in fresh]), encoding="utf-8")
+    return fresh
+
+
 def engine_wait(request):
     """Wait up to `seconds` for a job, then report its progress, and the answer when it is done."""
     import time
@@ -263,7 +275,7 @@ def engine_wait(request):
         if state.get("phase") in ("done", "stopped", "failed") or state.get("resume_at") or time.time() >= deadline:
             break
         time.sleep(5)
-    out = dict(job_id=job, **{k: state.get(k) for k in ("phase", "round", "run_id", "resolution", "needs",
+    out = dict(job_id=job, **{k: state.get(k) for k in ("phase", "step", "round", "run_id", "resolution", "needs",
                                                          "needs_done", "model_calls", "escalations", "errors")})
     out.update({k: state[k] for k in ("paused", "resume_at", "stopped", "message") if state.get(k)})
     if state.get("phase") == "stopped":
@@ -277,6 +289,12 @@ def engine_wait(request):
         out["next"] = ("Tell the owner that the text could not be written; the earlier answer stands and what the owner said is kept. Call "
                        "engine_answer(run_id, answers=[]) later, when they ask for it." if state.get("stopped") == "writer" else
                        "The revision ended early; the owner's answers are kept. engine_answer(run_id, answers=[]) starts it again.")
+    fresh = _unseen(path.with_name(f"{job}.shown.json"), state.get("cards") or []) if state.get("phase") not in ("done", "stopped", "failed") else []
+    if fresh and "next" not in out:
+        out["show_now"] = fresh
+        out["next"] = ("Write the questions of show_now to the owner now, in full and in their language, as text between your tool calls: each with its "
+                       "answers and what each leads to. Say that the work goes on meanwhile, that they can answer at any time in a new message, and that "
+                       "without an answer the first one is assumed. Do not end your turn for them: go on waiting with engine_wait.")
     if state.get("run_id"):
         try:
             out["cards"] = state.get("cards", [])
