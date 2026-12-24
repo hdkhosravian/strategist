@@ -343,6 +343,14 @@ Integrate the research into one picture. The writer takes the findings of this s
 - staging_check: what we would see if someone wanted us to believe this, and whether we see it.
 - non_obvious: 5 to 7 findings, the best first. Look for a price, a date or an act that contradicts the common story; two facts from separate topics that together mean something neither says alone; who gains from the present story; a limit or deadline that will force a move; a cause that is widely expected and turns out not to matter; what an adjacent profession sees and the main specialist of the field skips; an assumption that nobody stated and the evidence does not support; an effect of the second order that undoes the first. Each finding has: finding; evidence (the dated facts with their links); common_view (what most people assume instead); so_what (what the reader should do or expect differently)."""
 
+REREAD = """\
+Find one figure in this page and say exactly what it is. Someone else has read the same page; you are not told what they found, so that yours is a separate reading. What is sought stands above the page.
+
+- found: false when the page does not give it. Then the text fields hold "none".
+- value: the figure as a plain number in the unit you name.
+- unit, whom and period: its unit, whom or what it covers, and the date or period it belongs to.
+- quote: the passage that holds it, copied word for word."""
+
 INSIGHT = """\
 Each numbered finding below was put forward as something a well-read person would not already know. Beside them stands a list written before the research: what a well-read adviser would have said anyway. Judge each finding once, as it is worded. It is a normal result that none is new.
 

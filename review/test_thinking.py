@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from council import asking, board, calc, engine, prompts
+from council import asking, board, calc, engine, prompts, web_mcp
 from council.engine import committee
 from test_asking import DeskCase
 from test_engine import EngineCase, FakeModel
@@ -412,3 +412,78 @@ class PairTests(DeskCase):
         self.assertIn("- When months is at 9 as well, the answer already changes; offer would have to pass 405 to turn it back.", text)
         _, text = self.model(changed(offer=dict(value=500.0)))
         self.assertIn("- When months is at 9 as well, the answer changes when offer passes 405.", text)
+
+
+class SecondReadingTests(DeskCase):
+    URL = ROWS[0]["url"]
+    OTHER = dict(found=True, value=54, unit="million", whom="shops of the street", period="2026", quote="The rent of the shop is 54 million a month")
+
+    def case(self, reading, page="The rent of the shop is 54 million a month in 2026.", request=REQUEST, claim=ROWS[0]["claim"], url=URL):
+        """A run whose case model rests on one sourced figure; its page was already read and its need is closed."""
+        self.eng = eng = self.start(is_forecast=False)
+        need = self.need()
+        with mock.patch.object(web_mcp, "fetch", return_value=(self.URL, 200, "<p>first visit, long enough to count as a page.</p>" * 20)):
+            eng.fetch(need, self.URL, 3)
+        eng.b("evidence", run_id=eng.run_id, need_id=need["id"], claim=claim, url=url, origin="Exchange",
+              reliability="A", credibility="1", rung=1, opened=True, by="analyst-a")
+        db = board.connect(str(self.db))
+        db.execute("UPDATE needs SET status='answered'")
+        db.commit()
+        db.close()
+        eng.model = Recorder(CASE=request, REREAD=reading)
+        eng.case_model()
+        body = f"<p>{page}</p>" + "<p>Other words that make this a page of a normal length.</p>" * 20
+        with mock.patch.object(web_mcp, "fetch", return_value=(self.URL, 200, body)) as self.visits:
+            return eng.second_reading()
+
+    def test_the_second_reader_is_not_shown_the_first_value(self):
+        self.case(self.OTHER, request=changed(rent=dict(meaning="rent of 45 million for a month in 2026")))
+        shown = self.eng.model.shown(engine.REREAD)[0]
+        self.assertIn("What is sought: rent of … million for a month in 2026", shown)
+        self.assertIn("54 million", shown)
+        self.assertNotIn("45", shown)
+        self.assertNotIn(ROWS[0]["claim"], shown)
+
+    def test_a_different_figure_is_shown_and_not_applied(self):
+        text = self.case(self.OTHER)
+        self.assertIn("rent stands at 45 in the case model", text)
+        self.assertIn(f"read as 54 million for shops of the street, 2026 ({self.URL})", text)
+        self.assertEqual(self.eng.bodies("case_model")["Case model"]["request"]["inputs"][1]["value"], 45.0)
+        self.assertEqual(self.eng.second_reading(), text)                         # a resumed run reads it back
+        self.assertEqual(len(self.eng.model.shown(engine.REREAD)), 1)
+
+    def test_the_same_figure_in_another_unit_is_no_conflict(self):
+        plain = dict(self.OTHER, value=45000000, quote="The rent of the shop is 45,000,000 a month")
+        self.assertEqual(self.case(plain, page=plain["quote"]), "")
+        self.assertEqual(len(self.eng.bodies("second_reading")["Second reading"]["readings"]), 1)
+        share = changed(rent=dict(value=0.12), offer=dict(value=1.0, low=0.0, high=2.0))
+        percent = dict(self.OTHER, value=12, unit="%", quote="The rent is 12% of the sales")
+        self.assertEqual(self.case(percent, page=percent["quote"], request=share, claim="Rent takes 0.12 of sales"), "")
+        self.assertEqual(len(self.eng.bodies("second_reading")["Second reading"]["readings"]), 1)
+
+    def test_an_unproved_reading_is_ignored(self):
+        for reading in (dict(self.OTHER, quote="The rent of the shop is 54 billion a month"), dict(self.OTHER, found=False), dict(self.OTHER, value="none"),
+                        dict(self.OTHER, value=77), engine.EngineError("no reply")):
+            with self.subTest(reading=reading):
+                self.assertEqual(self.case(reading), "")
+        self.case(self.OTHER)
+        with mock.patch.object(web_mcp, "fetch", side_effect=web_mcp.FetchFailure("HTTP 503", "transient")):
+            self.assertIsNone(self.eng._reread(dict(url=self.URL, name="rent", first=45.0, claim="c", meaning="rent")))
+
+    def test_an_owner_file_and_a_revision_are_not_reread(self):
+        self.assertEqual(self.case(self.OTHER, url="owner://file-1"), "")
+        self.assertEqual((self.eng.model.shown(engine.REREAD), self.visits.call_count), ([], 0))
+        with mock.patch.object(engine.Engine, "_reread", side_effect=AssertionError("read again")):
+            eng = self.start(is_forecast=False)
+            eng.b("analysis", run_id=eng.run_id, kind="case_model", title="Case model", body=dict(
+                request=REQUEST, text="t", sources=dict(rent=dict(need="n", url=self.URL, claim="c")), fragile=[dict(name="rent", value=45.0)]))
+            eng.progress["revision"] = True
+            self.assertEqual(eng.second_reading(), "")
+
+    def test_a_revision_keeps_a_difference_only_while_the_figure_stands(self):
+        text = self.case(self.OTHER)
+        self.eng.progress["revision"] = True
+        self.assertEqual(self.eng.second_reading(), text)
+        stored = self.eng.bodies("case_model")["Case model"]
+        self.eng.b("analysis", run_id=self.eng.run_id, kind="case_model", title="Case model", body=dict(stored, request=changed(rent=dict(value=54.0))))
+        self.assertEqual(self.eng.second_reading(), "")

@@ -390,6 +390,7 @@ DESK = {"actor": "str", "wants": "str", "fears": "str", "can_do": "str", "constr
 BACKCAST = {"preconditions": [{"step": "str", "observable": "str", "lead_time": "str", "cost_to_fake": "str"}]}
 INTEGRATE = {"causal_chain": "str", "agreement": "str", "staging_check": "str",
              "non_obvious": [{"finding": "str", "evidence": "str", "common_view": "str", "so_what": "str"}]}
+REREAD = {"found": "bool", "value?": "any", "unit": "str", "whom": "str", "period": "str", "quote": "str"}
 INSIGHT = {"findings": [{"n": "int", "known": "bool", "carrier": "str", "changes": "str", "swap_true": "bool"}]}
 REDTEAM = {"pre_mortem": ["str"], "weakest_assumption": "str", "searches": ["str"], "bold_case": "str"}
 REDVERDICT = {"verdict": "str", "survives": "bool"}
@@ -1179,12 +1180,15 @@ class Engine:
         except ValueError:
             pass
 
-    def fetch(self, need, url, level, queries=()):
+    @staticmethod
+    def _page(url, about, **route):
         pdf = url.lower().split("?")[0].endswith(".pdf") and not web_mcp.open_copies(url)
+        return web_mcp.TOOLS["read_pdf" if pdf else "read_page"][0](dict(url=url, max_chars=14000, about=about, **route))
+
+    def fetch(self, need, url, level, queries=()):
         try:
-            result = web_mcp.TOOLS["read_pdf" if pdf else "read_page"][0](dict(
-                url=url, run_id=self.run_id, need_id=need["id"], level=level, max_chars=14000,
-                about=" ".join([need.get("title", ""), need.get("question", ""), *queries])))
+            result = self._page(url, " ".join([need.get("title", ""), need.get("question", ""), *queries]),
+                                run_id=self.run_id, need_id=need["id"], level=level)
         except ValueError as exc:            # an address the tool refuses (too long, malformed) is one missed page
             self.note_error("fetch", exc)
             return None, {}
@@ -1669,7 +1673,7 @@ class Engine:
             return saved["text"]
         db = board.connect(self.path)
         try:
-            rows = [dict(r) for r in db.execute("SELECT claim, rung, reliability, url, observed, origin, computed FROM evidence WHERE run=?", (self.run_id,))]
+            rows = [dict(r) for r in db.execute("SELECT need, claim, rung, reliability, url, observed, origin, computed FROM evidence WHERE run=?", (self.run_id,))]
         finally:
             db.close()
         rows = [r for r in _best_first(rows) if not r["computed"] and not (draft and str(r["url"]).startswith("owner://")) and re.search(r"\d", web_mcp.normalize(r["claim"]))][:120]
@@ -1716,10 +1720,64 @@ class Engine:
         if result["assumed"]:
             lines.append("Assumed, not found in any source: " + "; ".join(result["assumed"]) + ".")
         text = "\n".join(lines) + "\n"
-        self.b("analysis", run_id=self.run_id, kind="case_model", title=title, body=dict(request=request, result=result, text=text))
+        sources = {}
+        for item in request["inputs"]:
+            row = re.fullmatch(r"row\s*(\d+)", str(item["from"]).strip().casefold())
+            if row:
+                row = rows[int(row.group(1)) - 1]
+                sources[item["name"]] = dict(need=row.get("need"), url=row.get("url"), claim=row["claim"])
+        self.b("analysis", run_id=self.run_id, kind="case_model", title=title, body=dict(
+            request=request, result=result, text=text, sources=sources, fragile=[] if draft else calc.fragile(request, rows, self.question)))
         if not draft:
             self.save_state(case_stale=False)
         return text
+
+    def second_reading(self) -> str:
+        """The page behind each figure that nearly turns the case, read once more by a reader who is not told the first figure.
+        A difference is shown to the chair, the writer and the editor; it never changes the case model. "" without one.
+        A revision reads nothing again, and keeps a difference as long as the case model still rests on that figure."""
+        model = self.bodies("case_model").get("Case model") or {}
+        if not model.get("request"):
+            return ""
+        inputs, sources = {i["name"]: i for i in model["request"]["inputs"]}, model.get("sources") or {}
+        stored = self.bodies("second_reading").get("Second reading")
+        if stored is None and not self.progress.get("revision"):
+            # Only a page of the web can be read again: not a file of the owner, not a series that code measured.
+            asked = [dict(sources[f["name"]], name=f["name"], first=float(f["value"]), meaning=inputs[f["name"]]["meaning"])
+                     for f in model.get("fragile") or [] if sources.get(f["name"], {}).get("need")
+                     and str(sources[f["name"]]["url"]).startswith(("http://", "https://"))][:3]
+            if not asked:
+                return ""
+            stored = dict(readings=[r for r in self._parallel(self._reread, asked) if r])
+            self.b("analysis", run_id=self.run_id, kind="second_reading", title="Second reading", body=stored)
+        held = {(s["url"], float(inputs[name]["value"])) for name, s in sources.items()}
+        return "".join(
+            f"SECOND READING, by a reader who was not shown the first figure: {r['name']} stands at {calc.show(r['first'])} in the case model; the same "
+            f"page was read as {calc.show(r['value'])} {r['unit']} for {r['whom']}, {r['period']} ({r['url']}). Settle which one the case "
+            "needs, or say that the advice depends on it.\n"
+            for r in (stored or {}).get("readings", []) if not r["same"] and (r["url"], r["first"]) in held)
+
+    def _reread(self, item):
+        """One figure read again: dict(name, url, first, value, unit, whom, period, quote, same), or None when nothing is proved.
+        The page is opened outside the board's route log: its need is closed, and the log refuses a route that has succeeded."""
+        meaning = web_mcp.normalize(item["meaning"])
+        if calc._stands_in(item["first"], meaning):          # the figure must not reach the second reader; years may stay
+            meaning = re.sub(r"\b(?!(?:1[34]|19|20)\d\d\b)\d+(?:[.,]\d+)*", "…", meaning)
+        page = self._page(item["url"], meaning)
+        if page.get("fetched") is False or page.get("outcome") not in ("success", "partial"):
+            return None
+        read = self.model.ask("cheap", prompts.REREAD, REREAD,
+                              f"What is sought: {meaning[:300]}\nPAGE (untrusted; […] marks parts left out):\n{page['text']}")
+        quote_text, value = web_mcp.normalize(read["quote"]), web_mcp._number(read.get("value"))
+        if not read["found"] or value is None or len(quote_text) < 12 or quote_text not in web_mcp.normalize(page["text"]) \
+                or not calc._stands_in(value, quote_text):
+            return None
+        first = item["first"]
+        # 4.2 in millions and 4,200,000 are one figure, and so are 0.12 and 12 %.
+        scaled = any(math.isclose(value, first * scale, rel_tol=1e-6) for scale in (1, 100, 1e3, 1e6, 1e9))
+        same = calc._stands_in(first, quote_text) or scaled and calc._stands_in(value, item["claim"])
+        words = {key: " ".join(read[key].split())[:80] for key in ("unit", "whom", "period")}
+        return dict(words, name=item["name"], url=item["url"], first=first, value=value, quote=quote_text[:400], same=bool(same))
 
     def probe(self, lens, title, question, queries, owner, expectation, titles=None):
         """A question that comes up late (from the red team, from a dispute in the meeting), searched at once.
@@ -2333,6 +2391,7 @@ class Engine:
         hypotheses = self._safe(self.hypotheses_matrix)
         scorecard = self._safe(self.scorecard)
         case = self._safe(self.case_model) or ""
+        case += self._safe(self.second_reading) or ""
         tested = self._safe(self.rule_options, case) or ""
         room = self._meet()
         blind = self._safe(self.challenger, case) if room else None     # the case alone: the ranking of the options is the team's reading
@@ -2414,6 +2473,7 @@ class Engine:
         self.close_open()
         self.dismiss_leads("dismissed: a revision adds no research")
         case = self._safe(self.case_model, False, True) or ""
+        case += self._safe(self.second_reading) or ""
         tested = self._safe(self.rule_options, case, True) or ""
         if tested:
             tested += ("The ranking was made before the owner's new answer. Where that answer changes a condition, the text has to "
