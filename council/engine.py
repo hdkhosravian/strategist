@@ -13,6 +13,7 @@ Or start it from the chat through the board server's engine_start and engine_wai
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+import hashlib
 from itertools import zip_longest
 import json
 import math
@@ -2409,6 +2410,7 @@ class Engine:
         answer = self.write_answer(forecast, integration, red, committee.as_text(room, decision, register) + tested + rival, case, points)
         self.b("snapshot", run_id=self.run_id, answer=answer[:40000])
         self._save_text(f"{self.run_id}.answer.md", answer)
+        self._safe(self.freeze, decision, forecast, register)
         # What the answer leaves out on purpose is kept: how it was reached, and where the research was weak.
         record = self._safe(self.record, forecast, red, room, decision, case) or ""
         stored, notes = self._safe(self.self_review, answer, record) or ([], [])
@@ -2431,6 +2433,16 @@ class Engine:
         team = self.bodies("team").get("Team")
         seats = (team.get("seats") if isinstance(team, dict) else team) or committee.staff([], self.frame["field"])
         return self._safe(committee.meet, self, seats)
+
+    def freeze(self, decision, forecast, register) -> None:
+        """The advice as it was given, kept without a model call, so that a later look can tell bad luck from bad reasoning.
+        A revision adds its own copy and leaves the earlier one as it is."""
+        code = hashlib.sha256(b"".join((Path(__file__).parent / name).read_bytes() for name in ("engine.py", "committee.py", "prompts.py")))
+        decision, forecast = decision or {}, forecast or {}
+        self.b("analysis", run_id=self.run_id, kind="frozen", title="Advice as given", body=dict(
+            at=_now().isoformat(timespec="seconds"), code=code.hexdigest()[:12], decision=decision.get("decision"), size=decision.get("size"),
+            signs=decision.get("reverses") or [], assumptions=[point["text"] for point in register or []],
+            base_rate=forecast.get("base_rate"), market=forecast.get("market")))
 
     def _done(self, finished, **more):
         self.save_state(phase="done", finished=finished.get("finished", False),
@@ -2498,6 +2510,7 @@ class Engine:
             raise EngineStopped("writer", "The final writing step failed; the earlier answer is kept.")
         self.b("snapshot", run_id=self.run_id, answer=answer[:40000])
         self._save_text(f"{self.run_id}.answer.md", answer)
+        self._safe(self.freeze, decision, forecast, register)
         record = self._safe(self.record, forecast, red, room, decision, case)
         if record:
             self._save_text(f"{self.run_id}.record.md", self.checked_links(record)[0])

@@ -72,6 +72,17 @@ For deep questions the chair starts the engine (`engine_start`, then `engine_wai
 
 An engine job runs outside the chat, so closing the browser or a dropped request does not stop it. If Claude Code hits a usage limit, the login expires or the shim is restarting, the engine pauses (checking every two minutes, up to six hours by default: `COUNCIL_PAUSE_MAX`, `COUNCIL_PAUSE_STEP`) and then continues the same step; paused time is added to the run's deadline. A job whose process stopped can be continued with `engine_resume(run_id)`; `engine_jobs` lists recent jobs. If the organization's access to a model is suspended ("is suspended for this organization until ..."), the shim sends that model nothing until the stated time and the engine waits for it; logging in again does not help. After three safeguard refusals from one model within ten minutes the run stops and waits for your decision instead of sending more. A stopped or crashed run keeps its finished needs, evidence and scores, and `start.sh` continues the newest unfinished run of the last 24 hours by itself under the same job id (not one stopped by refusals). At most three Opus calls run at once (`SHIM_MAX_OPUS`); more are queued. Each run has a model-call budget (quick 150, standard 500, deep 1100); at 85 % it stops second opinions and wraps up. Page fetches run in parallel, with a 15-second timeout (`COUNCIL_FETCH_TIMEOUT`).
 
+### Checks on the advice
+
+The engine checks its own advice with these steps. They are tested with a fake model only; whether they improve answers is not measured yet.
+
+- Before the research it writes down what a well-read adviser would say anyway. The writer, the seats and the analysts do not see that text. After the research a finding is called new only when that text does not hold it, a fact of the case carries it, it changes something in the decision, and it would not be just as true of somebody else. "Nothing new" is a valid result. A quick run skips this.
+- The kind of question (a diagnosis, a dispute, a matter of timing and so on) can add research moves. It never removes a step.
+- Each warning sign carries the act that follows, the chance of a false alarm and what makes the act happen. The chair is asked once more when an act is missing.
+- Up to three figures that nearly turn the case are read on their page a second time by a reader who is not told the first figure. A difference is shown and never applied. Your own files and measured series are not read again, and a second reader can make the same mistake as the first.
+- A reader who sees only the answer says what they would do on that basis. What they cannot find goes back to the editor.
+- At the end the advice is stored as it was given (kind `frozen`), with its signs, assumptions and the version of the code. `engine_jobs` lists signs whose date passed in the last 60 days, at most five. Only dates written as YYYY-MM-DD are seen, and nothing records that you were already asked.
+
 ### Questions to the owner
 
 The engine does not stop to ask. A run keeps each thing only you can supply as a point, asks the few that would change the advice, goes on under a stated assumption, and ends the answer with at most five of them.

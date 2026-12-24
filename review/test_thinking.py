@@ -1,12 +1,14 @@
 """The sharper steps of docs/superpowers/plans/2026-12-24-council-thinking.md. No model is called."""
+import json
 import os
 import re
 import sys
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
-from council import asking, board, calc, engine, prompts, web_mcp
+from council import asking, board, board_mcp, calc, engine, prompts, web_mcp
 from council.engine import committee
 from test_asking import DeskCase
 from test_engine import EngineCase, FakeModel
@@ -487,3 +489,41 @@ class SecondReadingTests(DeskCase):
         stored = self.eng.bodies("case_model")["Case model"]
         self.eng.b("analysis", run_id=self.eng.run_id, kind="case_model", title="Case model", body=dict(stored, request=changed(rent=dict(value=54.0))))
         self.assertEqual(self.eng.second_reading(), "")
+
+
+class FrozenTests(DeskCase):
+    def frozen(self, run_id):
+        db = board.connect(str(self.db))
+        try:
+            return [json.loads(r[0]) for r in db.execute("SELECT body FROM analyses WHERE run=? AND kind='frozen' ORDER BY id", (run_id,))]
+        finally:
+            db.close()
+
+    def test_the_advice_is_frozen_without_a_model_call(self):
+        eng = engine.Engine(Recorder(), path=str(self.db), state_dir=self.tmp.name)
+        eng.run(QUESTION, "standard", 60)
+        first = self.frozen(eng.run_id)
+        self.assertEqual(len(first), 1)
+        decision = eng.bodies("decision")["Decision of the meeting"]
+        self.assertTrue(first[0]["signs"])
+        self.assertEqual((first[0]["signs"], first[0]["decision"], first[0]["size"]), (decision["reverses"], decision["decision"], decision["size"]))
+        self.assertRegex(first[0]["code"], "^[0-9a-f]{12}$")
+        before = eng.model.calls
+        eng.freeze(None, None, None)                    # a run without a meeting and without a forecast
+        self.assertEqual((eng.model.calls, self.frozen(eng.run_id)[1]["signs"]), (before, []))
+        again = engine.Engine(Recorder(), path=str(self.db), state_dir=self.tmp.name)
+        again.revise(eng.run_id)
+        self.assertEqual((len(self.frozen(eng.run_id)), self.frozen(eng.run_id)[0]), (3, first[0]))
+
+    def test_only_signs_with_a_past_date_are_due(self):
+        day = lambda n: (date.today() + timedelta(days=n)).isoformat()
+        sign = lambda name, by: dict(sign=name, threshold="t", by=by, then="sell half")
+        eng = self.start()
+        eng.freeze(dict(reverses=[sign("replaced", day(-1))]), None, None)
+        eng.freeze(dict(reverses=[sign("yesterday", f"by {day(-1)}"), sign("today", day(0)), sign("tomorrow", day(1)), sign("vague", "soon"),
+                                  sign("impossible", "2026-02-31"), sign("old", day(-90))]), None, None)
+        self.assertEqual(board_mcp.engine_jobs({})["signs_due"],
+                         [dict(run_id=eng.run_id, sign="yesterday", by=day(-1), then="sell half")])
+        newer = self.start()
+        newer.freeze(dict(reverses=[sign(f"n{i}", day(-2)) for i in range(6)]), None, None)
+        self.assertEqual([s["sign"] for s in board_mcp.engine_jobs({})["signs_due"]], ["n0", "n1", "n2", "n3", "n4"])

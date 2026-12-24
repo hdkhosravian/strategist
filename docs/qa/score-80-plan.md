@@ -478,3 +478,22 @@ What changed:
 Replay (`python3 -B tools/eval/desk_replay.py`, stored board read only): 21 runs, 14 with requests to the owner. They wrote 187 `owner_request` notes (180 of them one per gap), which hold 185 different requests counted run by run. The desk would show 62, never more than 5 for a run; the run with 60 notes has 42 different requests and would show 5.
 
 The replay shows how many requests the desk would show, not how good they are: it applies the closing limit and merges near-identical wording, and does not run the gate. The effect on scores is not measured until Task 13.
+
+## Sharper steps for the council
+
+Design: `docs/superpowers/specs/2026-12-24-council-thinking-design.md`. Built and tested with a fake model on 2026-12-24; no live run.
+
+What changed:
+
+- **A test bench.** `tools/eval/replay_close.py` runs only the last phase of a stored run on a private copy of the board, so that two versions of the code can be compared on the same evidence.
+- **Signs with an act**, a chance of a false alarm and a lock.
+- **Advice ordered for action**, and a cold reader who checks whether it can be acted on.
+- **A sealed expectation** before the research, and four tests before a finding is called new.
+- **The kind of question** adds research moves and removes none.
+- **Actors rebuilt from their record**, not from an imagined point of view.
+- **Rows and origins counted** for each need, so that seven citations of one agency count as one source.
+- **Two assumptions together:** the case model says where the answer turns when the second one is at its bad end.
+- **A second, blind reading** of up to three figures that nearly turn the case.
+- **A frozen copy** of the advice, and a list of signs that are due.
+
+Limits: most of the evidence behind these steps comes from people, not from models. The effect on scores is unknown until the live comparison (Task 12 of the plan), which needs the owner's consent. A step that lowers a score is taken out again.

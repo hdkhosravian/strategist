@@ -3,10 +3,12 @@
 Every agent in a deep run shares one board through these tools. The rules (escalation ladder, no repeated
 routes, circuit breakers, budgets, evidence strength, stop rule) are enforced by the board, not by prompts.
 """
+from datetime import date, timedelta
 import json
 from pathlib import Path
+import re
 
-from . import asking, board, mcp_server
+from . import asking, board, mcp_server, web_mcp
 
 RUN = "run_id (from board_start)"
 NEED = "need_id"
@@ -361,6 +363,29 @@ def engine_answer(request):
     return dict(done, job_id=job, next="Call engine_wait with this job_id until phase is done, then give the owner the new answer.")
 
 
+def signs_due(today=None):
+    """Signs of advice already given whose date has passed, newest run first, at most 5. Only a full date counts, and one
+    that is more than 60 days old is left alone: nothing records that the owner was asked, so an old sign would come up for ever."""
+    today, due, seen = today or date.today(), [], set()
+    db = board.connect()
+    try:
+        rows = db.execute("SELECT run, body FROM analyses WHERE kind='frozen' ORDER BY id DESC").fetchall()
+    finally:
+        db.close()
+    for row in rows:
+        if row["run"] in seen:                       # a revision stands in for the advice before it
+            continue
+        seen.add(row["run"])
+        for sign in json.loads(row["body"])["signs"]:
+            try:
+                by = date.fromisoformat(re.search(r"\d{4}-\d\d-\d\d", web_mcp.normalize(str(sign["by"])))[0])
+            except (TypeError, ValueError):          # no full date in it, or one that the calendar does not have
+                continue
+            if today - timedelta(days=60) <= by < today:
+                due.append(dict(run_id=row["run"], sign=sign["sign"], by=by.isoformat(), then=sign.get("then")))
+    return due[:5]
+
+
 def engine_jobs(request):
     """Recent engine jobs with their phase and run, newest first, so an interrupted chat can pick its job up."""
     import os
@@ -380,7 +405,7 @@ def engine_jobs(request):
         rows.append(dict(job_id=path.name.split(".")[0], phase=state.get("phase"), run_id=state.get("run_id"),
                          paused=state.get("paused"), resume_at=state.get("resume_at"), stopped=state.get("stopped"),
                          revision=state.get("revision"), question=question))
-    return dict(jobs=rows, note="A job whose phase is not done and whose process stopped can be continued with "
+    return dict(jobs=rows, signs_due=signs_due(), note="A job whose phase is not done and whose process stopped can be continued with "
                                 "engine_resume(run_id); one marked revision is continued with engine_answer(run_id, answers=[]).")
 
 
@@ -389,7 +414,8 @@ TOOLS["engine_resume"] = (engine_resume, "Continue a stopped engine run where it
                           "minutes (default 30), force_finished (true only if the owner asked to reopen a finished "
                           "run). Refused while another engine works the run. A run that has finished once is refused: use engine_answer. Returns a new job_id for engine_wait.")
 TOOLS["engine_jobs"] = (engine_jobs, "List recent engine jobs (job id, phase, run id, pause state, question), newest "
-                        "first. Use it to find a job after an interrupted chat.")
+                        "first. Use it to find a job after an interrupted chat. signs_due holds signs of earlier advice whose date has "
+                        "passed: ask the owner about them once, in one message, and only when it does not delay what they asked for.")
 REQUIRED["engine_resume"] = ["run_id"]
 REQUIRED["engine_jobs"] = []
 TOOLS["engine_start"] = (engine_start, "Run a deep investigation with the engine (the loop runs in code; the model "
