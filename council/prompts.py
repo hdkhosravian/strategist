@@ -314,7 +314,7 @@ Two analysts answered the same need from different sources and disagree. Decide 
 - resolution: when resolved, which reading stands and on which rows; when open, exactly what the remaining disagreement is and which observation would settle it."""
 
 ACTOR = """\
-Take the place of this actor and state its position in the first person, from the evidence in the material only. The council uses these positions to see how the actors will answer one another and what each has reason to conceal, so stay with what this actor knows and wants, not with what an outside observer thinks wise.
+Reconstruct this actor from its record in the material: what it has said, what it has done, the rules and deadlines that bind it, and what it gains or loses. Do not imagine how you would feel in its place; people who do that judge others slightly worse than those who look at the record. The council uses the result to see how the actors will answer one another and what each has reason to conceal.
 
 - actor: its name.
 - wants: what it is trying to get, the most important first.
@@ -324,7 +324,7 @@ Take the place of this actor and state its position in the first person, from th
 - beliefs_about_others: what it believes the other actors will do.
 - would_hide: what it has reason to conceal.
 - traces_of_hidden: the observable traces that the concealed part would leave. Each becomes a question for the research.
-- likely_moves: its most likely next moves, with the earliest date for each where the evidence gives one."""
+- likely_moves: its most likely next moves, each with the statement, act or rule on which it rests, and with the earliest date where the evidence gives one. A move without such a ground begins with "guess:"."""
 
 BACKCAST = """\
 Assume that the resolution has come true. Work backwards and list what must have happened first, physically, administratively or financially. Each precondition becomes an indicator that the council looks for now, so the useful ones can be seen from outside before the event and are costly to stage.

@@ -2,10 +2,11 @@
 import os
 import re
 import sys
+import unittest
 from pathlib import Path
 from unittest import mock
 
-from council import asking, board, engine
+from council import asking, board, engine, prompts
 from council.engine import committee
 from test_asking import DeskCase
 from test_engine import EngineCase, FakeModel
@@ -326,3 +327,12 @@ class KindTests(DeskCase):
         for name, texts in shown.items():
             self.assertNotIn("SECRET NEED", "".join(texts), name)
         self.assertIn("SECRET NEED", eng.model.shown(engine.ANSWER)[0])
+
+
+class ActorTests(unittest.TestCase):
+    def test_an_actor_is_rebuilt_from_its_record(self):
+        self.assertNotIn("first person", prompts.ACTOR)
+        self.assertNotIn("Take the place", prompts.ACTOR)
+        self.assertIn('begins with "guess:"', prompts.ACTOR)
+        for key in engine.DESK:
+            self.assertIn(f"- {key}:", prompts.ACTOR)
