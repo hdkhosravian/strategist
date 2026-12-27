@@ -692,7 +692,14 @@ def parse_series(body, content_type=""):
         header = list(rows[0].keys()) if rows else []
         return header, [[str(r.get(h, "")) for h in header] for r in rows]
     sample = text[:4096]
-    dialect = csv.Sniffer().sniff(sample, delimiters=",;\t") if sample.strip() else csv.excel
+    if "html" in content_type or re.match(r"<(!doctype|html|\?xml)", stripped[:20], re.I):
+        raise ValueError("The address answered with a web page, not a data file: use fetch_table or read_page, or another source")
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t") if sample.strip() else csv.excel
+    except csv.Error:                               # no separator anywhere: one column of figures, or a message
+        dialect = csv.excel
+        if not re.search(r"\d", "".join(text.splitlines()[1:2])):
+            raise ValueError("The answer holds no table; it begins: " + re.sub(r"\s+", " ", stripped[:80])) from None
     reader = list(csv.reader(io.StringIO(text), dialect))
     reader = [r for r in reader if any(c.strip() for c in r)][:20001]
     return (reader[0], reader[1:]) if reader else ([], [])
@@ -1039,6 +1046,12 @@ BOARD_FIELDS = (" With run_id, need_id and level (and optional expect, a phrase 
                 "asked first (a repeated route, a blocking host or a level that already missed twice is refused) and "
                 "the outcome is logged automatically: success, transient, blocked or silent (empty, walled, "
                 "script-only or missing the expected text).")
+
+def trade_test(request):
+    from . import market_desk                       # it imports this module
+    return market_desk.trade_test({k: v for k, v in request.items() if k != "op"})
+
+
 SPEC = {
     "verify_quote": (verify_quote, ["url", "figures"],
                      "Fetch a source page from the owner's network and check that each quoted figure (and optionally "
@@ -1071,7 +1084,15 @@ SPEC = {
                  "Read the text of a PDF (statements, laws, rulings, reports, guidelines). Fields: url, optional "
                  "max_chars, around and about (the question: returns the parts that match it best)."),
 }
-UNTRACKED = {"search_web", "sources"}
+SPEC["trade_test"] = (trade_test, ["symbol", "side", "stop_pct", "target_pct"],
+                      "Count on one year of finished hourly candles how often a trade of this shape reached its target before its stop. Code "
+                      "downloads the candles and counts; no code tool is needed. Fields: symbol (BTCUSDT, XAUUSDT and other USDT perpetuals on "
+                      "OKX, with Binance spot as the reserve), side (long|short), stop_pct and target_pct (distance from the entry in percent; "
+                      "scaled to the ATR of each past hour), optional hours (longest holding time, default 48, at most 240), cost_pct (round "
+                      "trip, default 0.12) and condition with ONE of rsi_below, rsi_above, below_sma, above_sma, return_below_pct, "
+                      "return_above_pct (over return_window hours, default 24), above_high, below_low (break of the last N hours). Returns the "
+                      "base rate over all hours and, for the condition, the rate over separate episodes with its 95 % range.")
+UNTRACKED = {"search_web", "sources", "trade_test"}
 TOOLS = {name: (tracked(fn, name), text + ("" if name in UNTRACKED else BOARD_FIELDS)) for name, (fn, _, text) in SPEC.items()}
 REQUIRED = {name: fields for name, (_, fields, _) in SPEC.items()}
 

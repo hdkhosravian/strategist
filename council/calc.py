@@ -1,7 +1,8 @@
 """Case arithmetic for any field: the model proposes a formula and its inputs, this module checks and computes it.
 
 Every input names where it comes from. A number said to come from an evidence row or from the question must really stand
-there, otherwise the calculation is refused. An assumption needs a range, and the result is then a range as well.
+there, otherwise the calculation is refused. An assumption needs a range, and the result is then a range as well. A
+setting of the method itself (hours in a window, minutes in a bar) is named as one and counts as an assumption.
 """
 import ast
 from itertools import product
@@ -45,6 +46,8 @@ HELP = ("+ - * / ** and brackets; sqrt, exp, log, abs, min, max; normal(z); chan
         "age, female 1 or 0)")
 # Numbers of counting and of units. Every other number says something about the case and has to be an input with its source.
 PLAIN = frozenset({0, 1, 2, 3, 4, 7, 10, 12, 24, 30, 52, 60, 100, 365, 1000, 1e6, 1e9, 1e12, 31.1035, 31.1034768})     # the last two: grams in a troy ounce
+# Lengths of bars, windows and averages that a method may choose, beside the numbers above.
+SETTINGS = frozenset({5, 6, 8, 14, 15, 20, 48, 50, 72, 90, 168, 200, 252, 8760})
 OPERATORS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Pow: operator.pow}
 
 
@@ -121,9 +124,13 @@ def _parts(request, rows, question):
             if not 0 <= index < len(rows) or not _stands_in(value, f"{rows[index]['claim']} {rows[index].get('quote', '')}"):
                 raise ValueError(f"{name} = {value:g} does not stand in the row it names")
             used.append(index)
-        elif source == "question":
-            if not _stands_in(value, question):
-                raise ValueError(f"{name} = {value:g} does not stand in the question")
+        elif source == "question" and _stands_in(value, question):
+            pass
+        elif source in ("question", "setting"):
+            if value not in PLAIN | SETTINGS:       # a figure of the case under this name would be evidence without a source
+                raise ValueError(f"{name} = {value:g} " + ("does not stand in the question" if source == "question" else
+                                                           "is no setting of a method: name the row or give it a range"))
+            assumed.append(f"{name} {value:g} (setting)")
         else:
             low, high = item.get("low"), item.get("high")
             if low is None or high is None or not low <= value <= high or low == high:

@@ -369,3 +369,61 @@ printf '\\202ضاوت","tool_calls":[]}}'
     if (before === undefined) delete process.env.CLAUDE_BIN; else process.env.CLAUDE_BIN = before;
   }
 });
+
+// A bridge of its own process, because the limits are read when the module loads.
+async function bridge(script, env, run) {
+  const { spawn } = await import("node:child_process");
+  const { createServer } = await import("node:net");
+  const dir = mkdtempSync(join(tmpdir(), "fake-claude-")), bin = join(dir, "claude"), log = join(dir, "log");
+  writeFileSync(bin, `#!/bin/sh\nLOG=${log}\n${script}`, { mode: 0o755 });
+  writeFileSync(log, "");
+  const port = await new Promise((r) => { const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
+  const child = spawn(process.execPath, [new URL("./server.mjs", import.meta.url).pathname],
+    { env: { ...process.env, SHIM_FORCE_MODEL: "", ...env, CLAUDE_BIN: bin, SHIM_PORT: String(port) }, stdio: ["ignore", "pipe", "ignore"] });
+  await new Promise((r) => child.stdout.once("data", r));
+  const call = (model, signal) => fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", signal,
+    headers: { "content-type": "application/json" }, body: JSON.stringify({ model, messages: [{ role: "user", content: "q" }] }) });
+  const lines = (word) => readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith(word)).length;
+  const until = async (test) => { for (let i = 0; i < 100 && !test(); i++) await new Promise((r) => setTimeout(r, 50)); assert.ok(test()); };
+  try { await run({ call, lines, until }); } finally { child.kill("SIGKILL"); }
+}
+const ANSWER = `echo '{"structured_output":{"content":"ok","tool_calls":[]}}'\n`;
+
+test("a full bridge lets calls wait instead of refusing them", async () => {
+  await bridge(`cat >/dev/null; sleep 0.3; ${ANSWER}`, { SHIM_MAX_ACTIVE: "1" }, async ({ call }) => {
+    const all = await Promise.all([1, 2, 3].map(() => call("claude-code-sonnet")));
+    assert.deepEqual(all.map((r) => r.status), [200, 200, 200]);
+  });
+});
+
+test("a caller that leaves frees its slot, whether its call runs or waits", async () => {
+  await bridge(`cat >/dev/null; echo start >> $LOG; sleep 30; ${ANSWER}`, { SHIM_MAX_ACTIVE: "1" }, async ({ call, lines, until }) => {
+    const [a, b, c] = [1, 2, 3].map(() => new AbortController());
+    const gone = [a, b].map((x) => call("claude-code-sonnet", x.signal).catch(() => "left"));
+    await until(() => lines("start") === 1);
+    b.abort(); a.abort();
+    assert.deepEqual(await Promise.all(gone), ["left", "left"]);
+    const last = call("claude-code-sonnet", c.signal).catch(() => "left");
+    await until(() => lines("start") === 2);      // the running call was ended and the waiting one never started
+    c.abort(); await last;
+  });
+});
+
+test("waiting Opus calls hold no slot of the others", async () => {
+  await bridge(`cat >/dev/null; case "$*" in *"--model opus"*) echo opus >> $LOG; sleep 30;; esac; ${ANSWER}`,
+    { SHIM_MAX_ACTIVE: "2", SHIM_MAX_OPUS: "1" }, async ({ call, lines, until }) => {
+      const stop = new AbortController();
+      const opus = [1, 2, 3].map(() => call("claude-code-opus", stop.signal).catch(() => "left"));
+      await until(() => lines("opus") === 1);
+      assert.equal((await call("claude-code-sonnet", AbortSignal.timeout(5000))).status, 200);
+      stop.abort(); await Promise.all(opus);
+    });
+});
+
+test("a call that ignores the end signal still gives its slot back", async () => {
+  await bridge(`trap '' TERM; cat >/dev/null; echo start >> $LOG; [ $(wc -l < $LOG) -gt 1 ] || while :; do sleep 1; done; ${ANSWER}`,
+    { SHIM_MAX_ACTIVE: "1", SHIM_TIMEOUT_MS: "1500", SHIM_KILL_MS: "300" }, async ({ call }) => {
+      assert.equal((await call("claude-code-sonnet")).status, 502);
+      assert.equal((await call("claude-code-sonnet", AbortSignal.timeout(5000))).status, 200);
+    });
+});

@@ -60,3 +60,19 @@ standard topics of the field.
 
 The full offline gate last passed on the first batch (814 tests). For the second and third batch only the tests that touch the changed
 code were run (197 existing ones and the 35 new ones), at the owner's request not to start the tests from the beginning again.
+
+## The bitcoin run of 2026-12-26
+
+Found in the owner's run and fixed on 2026-12-27, each with a regression test (`review/test_btc_run.py`, `tools/claude-shim/server.test.mjs`).
+
+| Defect | Cause | Fix |
+|---|---|---|
+| The last steps and the written answer failed with "model gateway stayed busy", in two runs and in the chat | The bridge kept the calls of callers that had left, beside their retries; waiting Opus calls held general slots; a full bridge refused calls | A call ends when its caller leaves, Opus calls wait outside the general slots, a full bridge lets calls wait, a hung process is ended by force |
+| The chair started a second engine beside the first | Nothing stopped it | `engine_start` refuses unless `parallel` is true |
+| No count of target before stop on one year | No code tool and no calculator | `trade_test` downloads a year of hourly candles and counts; the market desk and the odds of proposed trades use it |
+| Plain settings such as hours in a window were refused | Only figures of the question or a row were allowed | The source `setting`, for a fixed list of usual lengths |
+| Progress showed a step of an earlier phase | The step was never cleared | A new phase clears it |
+| A dead engine blocked the resume | A process that ended but was not collected counted as alive | Its state is read |
+| "Could not determine delimiter" | A web page or a message was read as a table | The error says what came back; one column is read |
+
+Not fixed: Binance futures and Bybit refuse this region, so open interest, taker flow and long/short ratios of Binance futures stay missing. The perpetual candles come from OKX.

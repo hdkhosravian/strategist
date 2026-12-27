@@ -11,7 +11,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 const MODELS = { "claude-code-sonnet": "sonnet", "claude-code-opus": "opus", "claude-code-haiku": "haiku" };
 const MAX_BODY = 8 * 1024 * 1024;
 const MAX_ACTIVE = Number(process.env.SHIM_MAX_ACTIVE || 12);
-let active = 0;
+const MAX_WAITING = 200;                         // calls waiting for a slot before new ones are refused as busy
 // Parallel Opus calls. Four temporary suspensions of Opus followed runs with about ten at once; extra calls queue.
 const MAX_OPUS = Number(process.env.SHIM_MAX_OPUS || 3);
 
@@ -419,43 +419,60 @@ export function checkHeld(model, now = Date.now()) {
   if (now >= hold.until) { held.delete(model); refusals.delete(model); return; }
   throw Object.assign(new Error(hold.message), { kind: hold.kind, until: hold.until });
 }
-let opusActive = 0;
-const opusQueue = [];
-async function withSlot(model, run) {
-  if (!/opus/.test(model)) return run();
-  if (opusActive >= MAX_OPUS) await new Promise((next) => opusQueue.push(next));   // the finished call hands over its slot
-  else opusActive += 1;
-  try {
-    return await run();
-  } finally {
-    if (opusQueue.length) opusQueue.shift()();
-    else opusActive -= 1;
-  }
+// A number of slots and the calls that wait for one. A caller that leaves takes its call out of the line: on 2026-12-26
+// abandoned calls kept waiting and running beside their own retries until the bridge had no slot left for anybody.
+function slots(limit) {
+  let used = 0;
+  const waiting = [];
+  return {
+    waiting,
+    async run(signal, work) {
+      signal?.throwIfAborted();
+      if (used < limit) used += 1;
+      else await new Promise((resolve, reject) => {
+        const leave = () => { waiting.splice(waiting.indexOf(next), 1); reject(signal.reason); };
+        const next = () => { signal?.removeEventListener("abort", leave); resolve(); };
+        signal?.addEventListener("abort", leave, { once: true });
+        waiting.push(next);
+      });
+      try {
+        return await work();
+      } finally {
+        if (waiting.length) waiting.shift()();    // the finished call hands over its slot
+        else used -= 1;
+      }
+    },
+  };
 }
-function askOnce(model, system, prompt, names, override = null) {
+const anySlot = slots(MAX_ACTIVE), opusSlot = slots(MAX_OPUS);
+// Opus calls line up for their own slots first, so that a waiting one holds none of the others.
+const withSlot = (model, signal, work) => /opus/.test(model)
+  ? opusSlot.run(signal, () => anySlot.run(signal, work)) : anySlot.run(signal, work);
+function askOnce(model, system, prompt, names, signal, override = null) {
   const effective = override || process.env.SHIM_FORCE_MODEL || model;
-  return withSlot(effective, async () => {
+  return withSlot(effective, signal, async () => {
     checkHeld(effective);                        // after queueing: the model may have been put on hold meanwhile
     try {
-      return await runCli(model, system, prompt, names, override);
+      return await runCli(model, system, prompt, names, signal, override);
     } catch (error) {
+      if (signal?.aborted) throw error;          // ended by us: says nothing about the model
       throw noteFailure(effective, error);
     }
   });
 }
-async function ask(model, system, prompt, names) {
+async function ask(model, system, prompt, names, signal) {
   try {
-    return await askOnce(model, system, prompt, names);
+    return await askOnce(model, system, prompt, names, signal);
   } catch (error) {
     const effective = process.env.SHIM_FORCE_MODEL || model;
     const fallback = fallbackModel(effective);
     if (error.kind || !SAFEGUARD.test(String(error.message)) || !fallback) throw error;
     console.error(`[shim] ${effective} refused by its safeguard; retrying on ${fallback}`);
-    return askOnce(model, system, prompt, names, fallback);
+    return askOnce(model, system, prompt, names, signal, fallback);
   }
 }
 
-function runCli(model, system, prompt, names, override = null) {
+function runCli(model, system, prompt, names, signal, override = null) {
   const bin = process.env.CLAUDE_BIN || "claude";
   const dir = mkdtempSync(join(tmpdir(), "claude-shim-"));
   const file = join(dir, "system.txt");
@@ -465,15 +482,23 @@ function runCli(model, system, prompt, names, override = null) {
     // Empty working directory: no CLAUDE.md or project files are discovered.
     // No silent switch to an older model: during a suspension the CLI answered with Opus 5 and hid the notice.
     const env = { ...process.env, CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1" };
-    const child = spawn(bin, args, { cwd: dir, env, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(bin, args, { cwd: dir, env, stdio: ["pipe", "pipe", "pipe"], detached: true });
     let out = "", err = "";
-    const timer = setTimeout(() => child.kill("SIGTERM"), Number(process.env.SHIM_TIMEOUT_MS || 600000));
+    // The whole process group, and by force when it does not end: a child that keeps the pipe open would keep the slot.
+    const kill = (name) => { try { process.kill(-child.pid, name); } catch { /* already gone */ } };
+    let force;
+    const end = () => { kill("SIGTERM"); force ??= setTimeout(() => kill("SIGKILL"), Number(process.env.SHIM_KILL_MS || 5000)); };
+    const timer = setTimeout(end, Number(process.env.SHIM_TIMEOUT_MS || 600000));
+    signal?.addEventListener("abort", end, { once: true });
     // Decoded as one stream: a Persian letter cut between two pieces would turn into broken characters.
     child.stdout.setEncoding("utf8").on("data", (d) => (out += d));
     child.stderr.setEncoding("utf8").on("data", (d) => (err += d));
-    child.on("error", reject);
+    child.stdin.on("error", () => {});           // the program ended before it read everything; its exit code tells the rest
+    child.on("error", (error) => { clearTimeout(timer); reject(error); });
     child.on("close", (code) => {
       clearTimeout(timer);
+      clearTimeout(force);
+      signal?.removeEventListener("abort", end);
       rmSync(dir, { recursive: true, force: true });
       let failedCli = code !== 0;
       try {
@@ -532,28 +557,29 @@ export function server() {
       try { body = JSON.parse(raw); } catch { return send(res, 400, { error: { message: "invalid JSON" } }); }
       const model = routeModel(body);
       if (model !== body.model && model === "claude-code-opus") console.error("[shim] reviewer brief routed to claude-code-opus");
-      if (active >= MAX_ACTIVE) return send(res, 429, { error: { message: "busy" } }, { "retry-after": "5" });
-      active += 1;
+      if (anySlot.waiting.length + opusSlot.waiting.length >= MAX_WAITING) return send(res, 429, { error: { message: "busy" } }, { "retry-after": "5" });
+      const caller = new AbortController(), { signal } = caller;
+      res.on("close", () => { if (!res.writableEnded) caller.abort(new Error("the caller left")); });
       try {
         const { system, prompt, names } = render(body);
         // Audit aid: keep the latest outbound system prompt and transcript (owner-only file).
         if (process.env.SHIM_DUMP) writeFileSync(process.env.SHIM_DUMP, `${system}\n\n=====\n\n${prompt}`, { mode: 0o600 });
         if (process.env.SHIM_DEBUG) console.error(`[shim] ${model} tools=${names.join(",") || "-"} messages=${(body.messages ?? []).length}`);
-        let reply = await ask(MODELS[model], system, prompt, names);
+        let reply = await ask(MODELS[model], system, prompt, names, signal);
         rememberReport(body.messages, reply);
         reply = repairFinal(body.messages, reply);
         const vetoed = blockedTargets(reply, body.messages);
         if (vetoed.length) {
-          const again = await ask(MODELS[model], system, prompt + vetoPrompt(vetoed), names);
+          const again = await ask(MODELS[model], system, prompt + vetoPrompt(vetoed), names, signal);
           if (!blockedTargets(again, body.messages).length) reply = again;
         }
         const missing = missingPhases(body.messages, reply, names);
         if (missing.length) {
-          const again = await ask(MODELS[model], system, prompt + phasePrompt(missing), names);
+          const again = await ask(MODELS[model], system, prompt + phasePrompt(missing), names, signal);
           if ((again.tool_calls ?? []).length || String(again.content ?? "").length >= String(reply.content ?? "").length) reply = again;
         }
         if (needsReport(body.messages, reply)) {
-          const retry = await ask(MODELS[model], system, prompt + REPORT_PROMPT, []);
+          const retry = await ask(MODELS[model], system, prompt + REPORT_PROMPT, [], signal);
           if (String(retry.content ?? "").length > String(reply.content ?? "").length) reply = { content: retry.content, tool_calls: [] };
         }
         const result = completion(model, reply, names, system.length + prompt.length);
@@ -579,8 +605,8 @@ export function server() {
         const wait = e.until ? Math.max(1, Math.ceil((e.until - Date.now()) / 1000)) : 120;
         if (kind) send(res, 503, { error: { message, type: kind, until: e.until ? e.until / 1000 : null } }, { "retry-after": String(wait) });
         else send(res, 502, { error: { message } });
-      } finally {
-        active -= 1;
+        // No text of the call: only what kind of failure it was.
+        console.error(`[shim] ${new Date().toISOString()} ${model} ${signal.aborted ? "dropped, the caller left" : `failed: ${kind ?? message.split(":")[0].slice(0, 60)}`}`);
       }
     });
   });

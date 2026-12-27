@@ -22,6 +22,7 @@ from pathlib import Path
 import re
 import secrets
 import statistics
+import subprocess
 import threading
 import time
 import traceback
@@ -30,7 +31,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from . import asking, board, calc, committee, desks, persian, prompts, scout, series, web_mcp
+from . import asking, board, calc, committee, desks, market_desk, persian, prompts, scout, series, web_mcp
 
 TIERS = {"cheap": os.environ.get("COUNCIL_TIER_CHEAP", "claude-code-haiku"),
          "mid": os.environ.get("COUNCIL_TIER_MID", "claude-code-sonnet"),
@@ -457,11 +458,10 @@ class Engine:
         if path.exists():
             try:
                 pid = int(path.read_text().strip() or 0)
-                os.kill(pid, 0)
-                if pid != os.getpid():
-                    raise EngineError(f"run {run_id} is already being worked by process {pid}")
-            except (ValueError, ProcessLookupError, PermissionError):
-                pass                              # stale lock
+            except ValueError:
+                pid = 0                           # stale lock
+            if pid != os.getpid() and working(pid):
+                raise EngineError(f"run {run_id} is already being worked by process {pid}")
         path.write_text(str(os.getpid()))
 
     def release(self):
@@ -497,7 +497,7 @@ class Engine:
         if self.run_id:
             self._safe(lambda: self.b("record_calls", run_id=self.run_id, calls=int(getattr(self.model, "calls", 0))))
         with self.lock:
-            self.progress.update(changes)
+            self.progress.update(moved(changes))
             self.progress["model_calls"] = getattr(self.model, "calls", 0)
             self.progress["calls_by_tier"] = dict(getattr(self.model, "by_tier", {}))
             self.progress["escalations"] = getattr(self.model, "escalations", 0)
@@ -2253,7 +2253,11 @@ class Engine:
 
     def trade_odds(self, text):
         """Odds of every trade the answer proposes, computed from a price history this run has read."""
-        if "markets" not in (self.frame["field"], self.frame.get("also")) or not self.prices:
+        if "markets" not in (self.frame["field"], self.frame.get("also")):
+            return ""
+        market = market_desk.market_of(self.question)
+        swap = market_desk.MARKETS[market]["swap"] if market else None
+        if not self.prices and not swap:
             return ""
         trades = self.model.ask("mid", (
             prompts.TRADES), TRADES, text)["trades"][:4]
@@ -2281,6 +2285,13 @@ class Engine:
                     break
                 lines.append(f"- {trade['name']}: {json.dumps(odds)} (price history: {url})")
                 break
+            if swap:
+                entry = trade["entry"]
+                count = self._safe(market_desk.trade_test, dict(
+                    symbol=swap, side="long" if trade["target"] > entry else "short", stop_pct=abs(entry - trade["stop"]) / entry * 100,
+                    target_pct=abs(trade["target"] - entry) / entry * 100, hours=max(1, min(240, round(trade["days"] * 24)))))
+                if count:
+                    lines.append(f"- {trade['name']}, counted on every hour of the past year: {json.dumps(count)}")
         return "\n".join(lines)
 
     def cold_read(self, text, must_cover=()):
@@ -3031,14 +3042,30 @@ def _similar(a, b):
     return bool(wa and wb) and len(wa & wb) / len(wa | wb) >= 0.8
 
 
+def working(pid):
+    """Whether this process runs. One that ended and was not collected by its parent still answers a signal, but works no more."""
+    try:
+        if pid <= 0:
+            return False
+        os.kill(pid, 0)
+        return not subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=10).stdout.strip().startswith("Z")
+    except subprocess.SubprocessError:
+        return True
+    except OSError:
+        return False
+
+
 def alive(state_dir, run_id):
     """Whether a live process holds the run's lock."""
     try:
-        pid = int((Path(state_dir) / f"{run_id}.lock").read_text().strip())
-        os.kill(pid, 0)
-        return True
+        return working(int((Path(state_dir) / f"{run_id}.lock").read_text().strip()))
     except (OSError, ValueError):
         return False
+
+
+def moved(changes):
+    """Changes of the progress file. A new phase begins without the step that the last one ended on."""
+    return dict(changes, step=None) if "phase" in changes and "step" not in changes else changes
 
 
 def interrupted(state_dir, hours=24):

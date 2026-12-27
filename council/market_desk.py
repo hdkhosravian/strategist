@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from itertools import accumulate
 from zoneinfo import ZoneInfo
 
-from . import series, web_mcp
+from . import calc, series, web_mcp
 
 NASDAQ = "https://api.nasdaq.com/api/quote/{}/{}?assetclass=etf&"
 OKX = "https://www.okx.com/api/v5/market/{}?instId={}&bar={}&limit=300"
@@ -84,6 +84,38 @@ def swap_bars(name, bar):
     rows = json.loads(_get(OKX.format("candles", name, bar)))["data"]
     return sorted((datetime.fromtimestamp(int(r[0]) / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M"), *map(float, r[1:5]), float(r[6]))
                   for r in rows if r[-1] == "1")
+
+
+def hour_history(symbol, days=365, now=None):
+    """(finished hourly bars of the last `days`, address of the source), oldest first: the USDT perpetual on OKX, else Binance spot."""
+    base = re.fullmatch(r"([A-Z0-9]{2,15}?)-?USDT(-SWAP)?", str(symbol).upper())
+    if not base:
+        raise ValueError("symbol must be a USDT pair such as BTCUSDT")
+    hour = int(now or datetime.now(timezone.utc).timestamp()) // 3600 * 3600       # the bar that began here is still open
+    if (base[1], days, hour) in _histories:
+        return _histories[base[1], days, hour]
+    stamp = lambda ms: datetime.fromtimestamp(int(ms) / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M")
+
+    def pages(size, address, rows):
+        starts = range(hour - days * 86400, hour, size * 3600)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            got = [r for page in pool.map(lambda s: rows(json.loads(_get(address(s, min(hour, s + size * 3600))))), starts) for r in page]
+        found = {stamp(r[0]): (stamp(r[0]), *map(float, r[1:6])) for r in got if hour - days * 86400 <= int(r[0]) // 1000 < hour}
+        if len(found) < days * 24 * 0.9:
+            raise ValueError(f"only {len(found)} hourly bars in {days} days")
+        return sorted(found.values())
+    swap = f"https://www.okx.com/api/v5/market/history-candles?instId={base[1]}-USDT-SWAP&bar=1H"
+    spot = f"https://data-api.binance.vision/api/v3/klines?symbol={base[1]}USDT&interval=1h"
+    try:
+        result = pages(300, lambda a, b: f"{swap}&after={b * 1000}&limit=300", lambda page: [r for r in page["data"] if r[-1] == "1"]), swap
+    except (web_mcp.FetchFailure, ValueError, KeyError, IndexError, TypeError):
+        result = pages(1000, lambda a, b: f"{spot}&startTime={a * 1000}&endTime={b * 1000 - 1}&limit=1000", lambda page: page), spot
+    _histories.clear()                              # one year of one market at a time
+    _histories[base[1], days, hour] = result
+    return result
+
+
+_histories = {}
 
 
 # ---- calculations --------------------------------------------------------------------------------------------------
@@ -287,6 +319,140 @@ def drivers(histories, window=120, spans=(20, 60, 120)):
             shares = {name: beta[i] * sum(m[i] for _, m in part) for i, name in enumerate(names[1:], 1)}
             moves[n] = dict(since=part[0][0], total=total, by_driver=shares, unexplained=total - sum(shares.values()))
     return dict(days=len(fit), r_squared=1 - left / sum((v - mean) ** 2 for v in y), beta=dict(zip(names[1:], beta[1:])), moves=moves)
+
+
+CONDITIONS = ("rsi_below", "rsi_above", "below_sma", "above_sma", "return_below_pct", "return_above_pct", "above_high", "below_low")
+
+
+def condition_states(bars, condition):
+    """For every bar whether the condition held at its close, from that bar and earlier ones only."""
+    keys = [k for k in condition if k != "return_window"]
+    if len(keys) != 1 or keys[0] not in CONDITIONS:
+        raise ValueError(f"condition must have exactly one of {', '.join(CONDITIONS)}")
+    key, value = keys[0], condition[keys[0]]
+    if type(value) not in (int, float) or not math.isfinite(value):
+        raise ValueError(f"{key} must be a number")
+    close, above = [b[4] for b in bars], "above" in key
+    if key.startswith("rsi"):
+        known, limit = _rsi_series(close), [value] * len(close)
+    elif key.startswith("return"):
+        n = condition.get("return_window", 24)
+        if type(n) is not int or not 1 <= n <= 1000:
+            raise ValueError("return_window must be a whole number of hours from 1 to 1000")
+        known, limit = [None if i < n else (c / close[i - n] - 1) * 100 for i, c in enumerate(close)], [value] * len(close)
+    else:
+        n = value
+        if type(n) is not int or not 2 <= n <= 1000:
+            raise ValueError(f"{key} must be a whole number of hours from 2 to 1000")
+        known = close
+        if key.endswith("sma"):
+            limit = _mean_series(close, n)
+        else:
+            limit = [None if i < n else (max(b[2] for b in bars[i - n:i]) if above else min(b[3] for b in bars[i - n:i])) for i in range(len(bars))]
+    return [None not in (k, x) and (k > x if above else k < x) for k, x in zip(known, limit)]
+
+
+def count_trades(bars, side, stop_pct, target_pct, hours=48, cost_pct=0.12, condition=None):
+    """How often a trade of this shape reached its target before its stop when it was entered at the close of past bars.
+
+    The distances are kept in units of the average true range: today's percentages say how many, each past bar how large.
+    A bar that touches both levels counts as a loss. The base rate takes every bar. A condition is counted on separate
+    episodes: the next one starts after the last trade has ended, so its number is a number of cases."""
+    if side not in ("long", "short"):
+        raise ValueError("side must be long or short")
+    if any(type(x) not in (int, float) or not math.isfinite(x) for x in (stop_pct, target_pct, cost_pct)) or not (
+            0 < stop_pct < 50 and 0 < target_pct < 100 and 0 <= cost_pct < 5):
+        raise ValueError("stop_pct and target_pct must be percentages above 0, cost_pct at least 0")
+    if type(hours) is not int or not 1 <= hours <= 240:
+        raise ValueError("hours must be a whole number from 1 to 240")
+    if len(bars) < 300 + hours:
+        raise ValueError("too few bars for a count")
+    ranges = [bars[0][2] - bars[0][3]] + [max(b[2] - b[3], abs(b[2] - a[4]), abs(b[3] - a[4])) for a, b in zip(bars, bars[1:])]
+    atr = [statistics.mean(ranges[:14])] * len(bars)
+    for i in range(14, len(bars)):
+        atr[i] = (atr[i - 1] * 13 + ranges[i]) / 14
+    states = condition_states(bars, condition) if condition else None
+    sign, unit = (1 if side == "long" else -1), bars[-1][4] / 100 / atr[-1]
+    near, far, cost = stop_pct * unit, target_pct * unit, cost_pct * unit           # in ATR of today
+    reward, first = (target_pct - cost_pct) / (stop_pct + cost_pct), 200
+
+    def trade(i):
+        """(+1 target, -1 stop, 0 neither; bars held; result in units of the net loss at the stop)"""
+        entry, a = bars[i][4], atr[i]
+        for held, (_, _, high, low, _, _) in enumerate(bars[i + 1:i + 1 + hours], 1):
+            up, down = ((high - entry), (entry - low)) if sign > 0 else ((entry - low), (high - entry))
+            if down >= near * a:
+                return -1, held, -1.0
+            if up >= far * a:
+                return 1, held, reward
+        return 0, hours, (sign * (bars[i + hours][4] - entry) / a - cost) / (near + cost)
+
+    def summary(found):
+        n = len(found)
+        share = lambda kind: round(sum(f[0] == kind for f in found) / n, 4)
+        return dict(target_first=share(1), stop_first=share(-1), neither=share(0), mean_result_r=round(statistics.mean(f[2] for f in found), 3))
+    entries = range(first, len(bars) - hours)
+    every = [trade(i) for i in entries]
+    moves = [((max(b[2] for b in part) - bars[i][4]) / atr[i], (bars[i][4] - min(b[3] for b in part)) / atr[i])
+             for i in entries for part in [bars[i + 1:i + 1 + hours]]]
+    with_us, against = (0, 1) if sign > 0 else (1, 0)
+    base = dict(summary(every), entries=len(every), separate_windows=len(every) // hours,
+                moved_target_distance=round(sum(m[with_us] >= far for m in moves) / len(moves), 4),
+                moved_stop_distance=round(sum(m[against] >= near for m in moves) / len(moves), 4))
+    out = dict(side=side, stop_pct=stop_pct, target_pct=target_pct, hours=hours, cost_pct=cost_pct, first=bars[0][0], last=bars[-1][0], bars=len(bars),
+               stop_in_atr=round(near, 2), target_in_atr=round(far, 2), net_reward_to_risk=round(reward, 3), break_even=round(1 / (1 + reward), 4) if reward > -1 else None,
+               base=base)
+    if condition:
+        found, free = [], 0
+        for i in entries:
+            if states[i] and i >= free:
+                found.append(every[i - first])
+                free = i + every[i - first][1]
+        n, held = len(found), dict(rule=condition, episodes=len(found), true_now=states[-1])
+        if n:
+            wins = sum(f[0] == 1 for f in found)
+            low, high = (calc.FUNCTIONS[name](wins, n) for name in ("share_low", "share_high"))
+            held.update(summary(found), target_first_low=round(low, 4), target_first_high=round(high, 4),
+                        cautious_expectation_r=round(low * reward - (1 - low), 3))
+        held["verdict"] = ("sample too small (fewer than 30 episodes)" if n < 30 else
+                           "better than the base rate beyond chance" if held["target_first_low"] > base["target_first"] else
+                           "worse than the base rate beyond chance" if held["target_first_high"] < base["target_first"] else
+                           "no better than the base rate: the difference is within chance")
+        out["condition"] = held
+    out["note"] = ("A rough check on one year, no proof. Entry at the close of a finished hour; a bar that touches both levels counts as a loss; "
+                   "funding, gaps and slippage beyond cost_pct are not included. Entries of the base rate overlap: separate_windows says how many do not.")
+    return out
+
+
+def trade_test(request):
+    """count_trades() on the past year of a symbol."""
+    allowed = {"symbol", "side", "stop_pct", "target_pct", "hours", "cost_pct", "condition"}
+    if not {"symbol", "side", "stop_pct", "target_pct"} <= request.keys() <= allowed or not isinstance(request.get("condition") or {}, dict):
+        raise ValueError("Supply symbol, side, stop_pct and target_pct, and optionally hours, cost_pct and condition")
+    bars, source = hour_history(request["symbol"])
+    return dict(count_trades(bars, **{k: v for k, v in request.items() if k != "symbol"}), symbol=request["symbol"], source=source)
+
+
+# Set before any result was seen, one from each family: with the trend, against an extreme, with a break.
+SHAPES = {"long": (dict(above_sma=200), dict(rsi_below=30), dict(above_high=48)), "short": (dict(below_sma=200), dict(rsi_above=70), dict(below_low=48))}
+
+
+def shape_lines(bars, hours=48):
+    """What a two-day trade of usual proportions did in the past year, both ways, plain and under three rules each."""
+    ranges = [max(b[2] - b[3], abs(b[2] - a[4]), abs(b[3] - a[4])) / b[4] * 100 for a, b in zip(bars[-15:], bars[-14:])]
+    stop = round(statistics.mean(ranges) * 4, 3)
+    lines = [f"{bars[0][0]} to {bars[-1][0]}, {len(bars)} hourly bars. Stop {stop:g} % and target {stop * 1.5:g} % from the entry (4 and 6 average hourly ranges), "
+             f"at most {hours} hours, costs 0.12 %. Six rules were counted, so one can stand out by luck. A rough check, no proof."]
+    for side, rules in SHAPES.items():
+        counts = [count_trades(bars, side, stop, stop * 1.5, hours, condition=rule) for rule in rules]
+        b = counts[0]["base"]
+        lines.append(f"- {side}, entered at any hour: target first {b['target_first']:.0%}, stop first {b['stop_first']:.0%}, neither {b['neither']:.0%}; of the settled ones "
+                     f"{b['target_first'] / ((b['target_first'] + b['stop_first']) or 1):.0%} won and {counts[0]['break_even']:.0%} would break even; mean result {b['mean_result_r']:+.2f} R.")
+        for c in (c["condition"] for c in counts):
+            rates = f"target first {c['target_first']:.0%} (95 % range {c['target_first_low']:.0%} to {c['target_first_high']:.0%}), " if c["episodes"] else ""
+            lines.append(f"  - {side} when {', '.join(f'{k} {v}' for k, v in c['rule'].items())}: {rates}{c['episodes']} separate episodes, {c['verdict']}; "
+                         f"the rule is {'met' if c['true_now'] else 'not met'} now.")
+    return lines
 
 
 def _normal(x):
@@ -521,6 +687,7 @@ def report(text, now=None):
     jobs["chain"] = lambda: json.loads(_get(chain_url))["data"]["table"]["rows"]
     if spec["swap"]:
         jobs.update({f"bars {bar}": (lambda b=bar: swap_bars(spec["swap"], b)) for bar in ("1H", "4H")})
+        jobs["one year of hours"] = lambda: hour_history(spec["swap"], now=now.timestamp())
     if spec["cftc"]:
         jobs["positions"] = lambda: positions(json.loads(_get(CFTC.format(spec["cftc"]))))
     for index in filter(None, ("VIX", spec["vol"])):
@@ -565,6 +732,10 @@ def report(text, now=None):
                      f"{price(max(b[2] for b in bars[-20:]))}, low {price(min(b[3] for b in bars[-20:]))}; 50-day average "
                      f"{price(statistics.mean(b[4] for b in bars[-50:]))}, 200-day average {price(statistics.mean(b[4] for b in bars[-200:]))}.")
         add("Trend and indicators on four timeframes", page, bars[-1][0], lines)
+
+    def shapes():
+        year, source = got["one year of hours"]
+        add("What a trade of the usual shape did in the past year", source, year[-1][0], shape_lines(year))
 
     def volume():
         v = volume_facts(bars)
@@ -688,6 +859,6 @@ def report(text, now=None):
             f"{fund} over the {ahead + 1} trading days from this date: rose in {sum(r > 0 for _, r in returns)} of {len(returns)} years, median "
             f"{statistics.median(r for _, r in returns):+.1%} ({', '.join(f'{y} {r:+.1%}' for y, r in returns)}). A sample this small proves nothing alone."])
 
-    for build in (trend, volume, signals, past, causes, largest, stress, related, option_market, positioning, season):
+    for build in (trend, *([shapes] if "one year of hours" in got else []), volume, signals, past, causes, largest, stress, related, option_market, positioning, season):
         section(build)
     return dict(market=name, fund=fund, scale=scale, sections=sections, missing=missing, bars=bars) if sections else None

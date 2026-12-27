@@ -293,7 +293,7 @@ Propose the calculations that turn these rows into the number this need asks for
 calculations: up to 4; an empty list when the rows allow no useful calculation. Useful kinds are a rate, a chance within the window, a cost over the whole period, a break-even, a dose or stage limit, a change against what is normal, a comparison of two options, and a check whether two sources agree. Leave out what a row already states.
 - title: what is computed.
 - formula: an expression that uses only the input names and {help}. Write a percentage as a fraction. A figure of the case never stands in the formula as a bare number: it is an input with its source, and code refuses the formula otherwise. Only numbers of counting and of units, such as 2, 12, 100, 365, 1000000 or the 31.1035 grams of a troy ounce, are written out.
-- inputs: each with name, value and from: 'row 3' for a number that stands in that row, 'question' for a number in the question, or 'assumption' with low, high and why.
+- inputs: each with name, value and from: 'row 3' for a number that stands in that row, 'question' for a number in the question, 'setting' for a usual length that the method itself chooses, such as 15 minutes in a bar or 48 hours in a window, or 'assumption' with low, high and why.
 - unit: the unit of the result.
 - meaning: what the result changes in the answer.
 

@@ -237,6 +237,11 @@ def engine_start(request):
     questions = request.get("questions", "vital")
     if questions not in asking.MODES:
         raise ValueError("questions must be never, vital or more")
+    runs = board._db_path().parent / "runs"
+    busy = [lock.stem for lock in runs.glob("run-*.lock") if _alive(runs, lock.stem)]
+    if busy and request.get("parallel") is not True:
+        raise ValueError(f"An engine already works {busy[0]}. A second one takes model calls from it and both get slower. Wait for it with engine_wait "
+                         "and put what is missing into the next run. Pass parallel true only if the owner asked for two runs at once.")
     job = _start(dict(phase="starting"), question, "--tier", tier, "--minutes", str(minutes), "--context", context,
                  "--questions", questions)
     return dict(job_id=job, next="Call engine_wait with this job_id until phase is done; the board's live progress "
@@ -439,7 +444,7 @@ REQUIRED["engine_jobs"] = []
 TOOLS["engine_start"] = (engine_start, "Run a deep investigation with the engine (the loop runs in code; the model "
                          "fills small checked steps, robust even for weaker models). Fields: question, optional tier "
                          "(default deep), minutes (default by tier: 20, 90 or 240), context (owner answers and stated assumptions), questions never|vital|more (the "
-                         "owner's wish about being asked, default vital). Returns job_id immediately.")
+                         "owner's wish about being asked, default vital), parallel (true only when the owner asked for a second run beside a working one). Returns job_id immediately.")
 TOOLS["engine_wait"] = (engine_wait, "Wait for an engine job (job_id, optional seconds up to 280) and get its progress; "
                         "cards are the open questions for the owner and points counts them; when phase is done the result carries the "
                         "answer, and open_points what the owner can still answer or correct (id, text, numbered answers). Call repeatedly until done.")

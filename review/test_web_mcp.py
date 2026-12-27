@@ -67,7 +67,7 @@ class WebCheckTests(unittest.TestCase):
                                    tools=web_mcp.TOOLS, required=web_mcp.REQUIRED, server="council-web")
         self.assertEqual(sorted(t["name"] for t in listed["result"]["tools"]),
                          ["fetch_series", "fetch_table", "read_page", "read_pdf", "render_page", "search_web",
-                          "sources", "verify_quote"])
+                          "sources", "trade_test", "verify_quote"])
         refused = mcp_server.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                                      "params": {"name": "verify_quote", "arguments": {"url": "http://10.0.0.1/", "figures": ["1"]}}},
                                     tools=web_mcp.TOOLS, required=web_mcp.REQUIRED)

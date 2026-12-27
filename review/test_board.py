@@ -461,8 +461,8 @@ class DeskToolTests(unittest.TestCase):
             runs.mkdir(parents=True, exist_ok=True)
             (runs / "job-cut.engine.json").write_text(json.dumps({"phase": "revising", "run_id": run, "revision": True}))
             self.assertIn("engine_answer", board_mcp.engine_jobs({})["note"])
-            with mock.patch("subprocess.Popen") as popen:
-                popen.return_value.pid = os.getpid()                    # a child that is alive
+            with mock.patch("subprocess.Popen") as popen, mock.patch("council.engine.working", return_value=True):   # a child that is alive
+                popen.return_value.pid = os.getpid()
                 first = board_mcp.engine_answer({"run_id": run, "answers": []})
                 self.assertIn("job_id", first)
                 second = board_mcp.engine_answer({"run_id": run, "answers": [dict(point_id=str(point), choice=1)]})
