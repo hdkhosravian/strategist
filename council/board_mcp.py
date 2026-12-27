@@ -182,6 +182,14 @@ def _start(state, *args):
     return job
 
 
+def _states(runs):
+    for path in runs.glob("job-*.engine.json"):
+        try:
+            yield json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+
+
 def _run_row(run_id):
     """The status and closing note of a run; a run that has finished once keeps its note."""
     db = board.connect()
@@ -238,7 +246,8 @@ def engine_start(request):
     if questions not in asking.MODES:
         raise ValueError("questions must be never, vital or more")
     runs = board._db_path().parent / "runs"
-    busy = [lock.stem for lock in runs.glob("run-*.lock") if _alive(runs, lock.stem)]
+    # The lock of a run that ended badly stays, and its process number can belong to another program by now.
+    busy = [job["run_id"] for job in _states(runs) if job.get("run_id") and job.get("phase") not in ("done", "stopped", "failed") and _alive(runs, job["run_id"])]
     if busy and request.get("parallel") is not True:
         raise ValueError(f"An engine already works {busy[0]}. A second one takes model calls from it and both get slower. Wait for it with engine_wait "
                          "and put what is missing into the next run. Pass parallel true only if the owner asked for two runs at once.")

@@ -146,6 +146,11 @@ class EngineStateTests(unittest.TestCase):
                 mock.patch.object(board_mcp, "_start", return_value="job-0000000000") as start:
             (Path(d) / "runs").mkdir()
             (Path(d) / "runs" / "run-1.lock").write_text(str(os.getpid()))
+            state = Path(d) / "runs" / "job-1.engine.json"
+            state.write_text(json.dumps(dict(run_id="run-1", phase="stopped")))
+            board_mcp.engine_start(dict(question="Is there a trade?"))          # an old lock whose number was given out again
+            start.reset_mock()
+            state.write_text(json.dumps(dict(run_id="run-1", phase="researching")))
             with self.assertRaisesRegex(ValueError, "run-1"):
                 board_mcp.engine_start(dict(question="Is there a trade?"))
             start.assert_not_called()
