@@ -150,7 +150,7 @@ def _parts(request, rows, question):
         tree = ast.parse(formula, mode="eval").body
     except (SyntaxError, RecursionError, ValueError) as exc:
         raise ValueError(f"the formula cannot be computed: {type(exc).__name__}") from None
-    loose = sorted({n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and type(n.value) in (int, float) and n.value not in PLAIN})
+    loose = sorted({n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and type(n.value) in (int, float) and n.value not in PLAIN | {10000}})     # 10000: basis points
     if loose:               # a figure written into the formula would pass as computed evidence without any source
         raise ValueError(f"the number {loose[0]:g} stands in the formula without a source: name it as an input")
     missing = set(values) - {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}

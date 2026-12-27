@@ -118,6 +118,14 @@ class SettingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_it("price * months", ("price", 49600, "row 1"), ("months", 6, "assumption"))
 
+    def test_basis_points_are_a_unit(self):
+        self.assertAlmostEqual(self.run_it("12 / 10000 * price", ("price", 49600, "row 1"))["value"], 59.52)
+        for number in ("0.5", "5000"):
+            with self.assertRaises(ValueError):
+                self.run_it(f"{number} * price", ("price", 49600, "row 1"))
+        with self.assertRaises(ValueError):          # an amount of money, not a unit
+            self.run_it("price / budget", ("price", 49600, "row 1"), ("budget", 10000, "question"))
+
     def test_a_figure_of_the_case_is_still_refused(self):
         for value, source in ((49700, "question"), (0.37, "setting"), (49700, "setting"), (0.37, "question")):
             with self.assertRaises(ValueError):
