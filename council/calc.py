@@ -45,7 +45,8 @@ HELP = ("+ - * / ** and brackets; sqrt, exp, log, abs, min, max; normal(z); chan
         "rate_per_period, periods); payment(amount, rate_per_period, periods); bayes(prior, sensitivity, specificity); egfr(creatinine_mg_dl, "
         "age, female 1 or 0)")
 # Numbers of counting and of units. Every other number says something about the case and has to be an input with its source.
-PLAIN = frozenset({0, 1, 2, 3, 4, 7, 10, 12, 24, 30, 52, 60, 100, 365, 1000, 1e6, 1e9, 1e12, 31.1035, 31.1034768})     # the last two: grams in a troy ounce
+CONSTANTS = frozenset({1.645, 1.96, 2.326, 2.576, 3.14, 3.1416, 3.14159, math.pi})     # of a normal curve and of a circle
+PLAIN = CONSTANTS | frozenset({0, 1, 2, 3, 4, 7, 10, 12, 24, 30, 52, 60, 100, 365, 1000, 1e6, 1e9, 1e12, 31.1035, 31.1034768})     # the last two: grams in a troy ounce
 # Lengths of bars, windows and averages that a method may choose, beside the numbers above.
 SETTINGS = frozenset({5, 6, 8, 14, 15, 20, 48, 50, 72, 90, 168, 200, 252, 8760})
 OPERATORS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Pow: operator.pow}
@@ -126,7 +127,7 @@ def _parts(request, rows, question):
             used.append(index)
         elif source == "question" and _stands_in(value, question):
             pass
-        elif source in ("question", "setting"):
+        elif source in ("question", "setting") or value in CONSTANTS and item.get("low") is None:
             if value not in PLAIN | SETTINGS:       # a figure of the case under this name would be evidence without a source
                 raise ValueError(f"{name} = {value:g} " + ("does not stand in the question" if source == "question" else
                                                            "is no setting of a method: name the row or give it a range"))

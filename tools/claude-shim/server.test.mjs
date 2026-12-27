@@ -381,8 +381,8 @@ async function bridge(script, env, run) {
   const child = spawn(process.execPath, [new URL("./server.mjs", import.meta.url).pathname],
     { env: { ...process.env, SHIM_FORCE_MODEL: "", ...env, CLAUDE_BIN: bin, SHIM_PORT: String(port) }, stdio: ["ignore", "pipe", "ignore"] });
   await new Promise((r) => child.stdout.once("data", r));
-  const call = (model, signal) => fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", signal,
-    headers: { "content-type": "application/json" }, body: JSON.stringify({ model, messages: [{ role: "user", content: "q" }] }) });
+  const call = (model, signal, tools) => fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", signal,
+    headers: { "content-type": "application/json" }, body: JSON.stringify({ model, tools, messages: [{ role: "user", content: "q" }] }) });
   const lines = (word) => readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith(word)).length;
   const until = async (test) => { for (let i = 0; i < 100 && !test(); i++) await new Promise((r) => setTimeout(r, 50)); assert.ok(test()); };
   try { await run({ call, lines, until }); } finally { child.kill("SIGKILL"); }
@@ -426,4 +426,25 @@ test("a call that ignores the end signal still gives its slot back", async () =>
       assert.equal((await call("claude-code-sonnet")).status, 502);
       assert.equal((await call("claude-code-sonnet", AbortSignal.timeout(5000))).status, 200);
     });
+});
+
+const OFFLINE = `echo '{"is_error":true,"result":"API Error: Can'"'"'t reach the API server — check your internet or DNS (ENOTFOUND)"}'; exit 1\n`;
+
+test("a lost connection is told apart, so that the engine pauses instead of failing its steps", async () => {
+  const { limitKind } = await import("./server.mjs");
+  assert.equal(limitKind("claude exited 1: API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)"), "offline");
+  assert.equal(limitKind("claude exited 1: API Error: Connection error."), "offline");
+  assert.equal(limitKind("claude exited 1: Prompt is too long"), null);
+  await bridge(`cat >/dev/null; ${OFFLINE}`, {}, async ({ call }) => {
+    const reply = await call("claude-code-sonnet");
+    assert.equal(reply.status, 503);
+    assert.equal((await reply.json()).error.type, "offline");
+  });
+});
+
+test("a chat call waits out a short loss of the connection", async () => {
+  await bridge(`cat >/dev/null; echo start >> $LOG; if [ $(wc -l < $LOG) -lt 3 ]; then ${OFFLINE}fi; ${ANSWER}`, { SHIM_OFFLINE_STEP_MS: "50" }, async ({ call, lines }) => {
+    assert.equal((await call("claude-code-sonnet", undefined, [{ type: "function", function: { name: "t", parameters: {} } }])).status, 200);
+    assert.equal(lines("start"), 3);
+  });
 });

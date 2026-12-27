@@ -74,5 +74,7 @@ Found in the owner's run and fixed on 2026-12-27, each with a regression test (`
 | Progress showed a step of an earlier phase | The step was never cleared | A new phase clears it |
 | A dead engine blocked the resume | A process that ended but was not collected counted as alive | Its state is read |
 | "Could not determine delimiter" | A web page or a message was read as a table | The error says what came back; one column is read |
+| The rerun of 2026-12-27 lost most of its research when the internet was away from 13:03 to 21:21 | A lost connection counted as a failed step | It pauses the run for up to 12 hours; chat calls wait 8 minutes for it to pass |
+| Constants such as 2.576 were refused in calculations | They had no source | A fixed list of constants is accepted |
 
 Not fixed: Binance futures and Bybit refuse this region, so open interest, taker flow and long/short ratios of Binance futures stay missing. The perpetual candles come from OKX.

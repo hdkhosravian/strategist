@@ -112,6 +112,12 @@ class SettingTests(unittest.TestCase):
         self.assertAlmostEqual(out["value"], 49600 / 15 * 4)
         self.assertIn("bars 15 (setting)", out["assumed"])
 
+    def test_a_constant_of_mathematics_needs_no_range(self):
+        for source in ("setting", "assumption", "question"):
+            self.assertAlmostEqual(self.run_it("price * z", ("price", 49600, "row 1"), ("z", 2.576, source))["value"], 49600 * 2.576)
+        with self.assertRaises(ValueError):
+            self.run_it("price * months", ("price", 49600, "row 1"), ("months", 6, "assumption"))
+
     def test_a_figure_of_the_case_is_still_refused(self):
         for value, source in ((49700, "question"), (0.37, "setting"), (49700, "setting"), (0.37, "question")):
             with self.assertRaises(ValueError):
@@ -157,6 +163,23 @@ class EngineStateTests(unittest.TestCase):
             self.assertEqual(board_mcp.engine_start(dict(question="Is there a trade?", parallel=True))["job_id"], "job-0000000000")
             (Path(d) / "runs" / "run-1.lock").write_text("999999999")
             board_mcp.engine_start(dict(question="Is there a trade?"))
+
+
+class OfflineTests(unittest.TestCase):
+    def test_a_lost_connection_pauses_the_run_and_the_call_is_sent_again(self):
+        import io
+        model, sent, pauses = engine.Model(url="http://127.0.0.1:1/x"), [], []
+        model.on_pause = lambda kind, seconds: pauses.append(kind)
+
+        def answer(request, timeout):
+            sent.append(1)
+            if len(sent) == 1:
+                raise engine.urllib.error.HTTPError(request.full_url, 503, "held", {}, io.BytesIO(b'{"error": {"type": "offline"}}'))
+            return io.BytesIO(b'{"choices": [{"message": {"content": "ok"}}]}')
+        with mock.patch.object(engine.urllib.request, "urlopen", answer), mock.patch.object(model, "probe", return_value=True), \
+                mock.patch.object(engine.time, "sleep"):
+            self.assertEqual(model.complete("m", "s", "u"), "ok")
+        self.assertEqual(pauses, ["offline", "offline"])
 
 
 class SeriesFileTests(unittest.TestCase):

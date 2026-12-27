@@ -382,6 +382,7 @@ const SUSPENDED = /is suspended for this organization(?: until ([0-9T:.-]+Z))?/i
 export function limitKind(message) {
   // Before the login test: Claude Code prefixes a suspension with "Please run /login", which cannot help.
   if (SUSPENDED.test(message)) return "suspended";
+  if (/reach the API server|check your internet|connection error|unable to connect|ENOTFOUND|EAI_AGAIN|ECONNRE|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH/i.test(message)) return "offline";
   if (/usage limit|rate.?limit|limit (reached|exceeded)|quota|too many requests|overloaded|try again (later|in)/i.test(message)) return "usage_limit";
   if (/log ?in|authenticat|unauthori[sz]ed|oauth|invalid (api )?key|credentials/i.test(message)) return "login";
   return null;
@@ -460,7 +461,20 @@ function askOnce(model, system, prompt, names, signal, override = null) {
     }
   });
 }
+// The engine pauses by itself when the connection is lost. The chat gives up after three quick tries, so its calls (they
+// carry tools) wait here for a short loss to pass.
 async function ask(model, system, prompt, names, signal) {
+  const end = Date.now() + (names.length ? 480000 : 0);
+  for (;;) {
+    try {
+      return await askNow(model, system, prompt, names, signal);
+    } catch (error) {
+      if (error.kind !== "offline" || Date.now() >= end || signal?.aborted) throw error;
+      await new Promise((r) => setTimeout(r, Number(process.env.SHIM_OFFLINE_STEP_MS || 15000)));
+    }
+  }
+}
+async function askNow(model, system, prompt, names, signal) {
   try {
     return await askOnce(model, system, prompt, names, signal);
   } catch (error) {

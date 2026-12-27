@@ -224,7 +224,7 @@ class Model:
         self.calls, self.escalations, self.lock = 0, 0, threading.Lock()
         self.by_tier = dict.fromkeys(ESCALATE, 0)    # calls of this process per tier, for the progress file
         self.on_pause = None                 # callback(reason, seconds_paused or None) set by the engine
-        self.pause_max = int(os.environ.get("COUNCIL_PAUSE_MAX", str(6 * 3600)))
+        self.pause_max = int(os.environ.get("COUNCIL_PAUSE_MAX", str(12 * 3600)))
         self.pause_step = int(os.environ.get("COUNCIL_PAUSE_STEP", "120"))
         self.pause_lock = threading.Lock()
         self.pause_generation = 0            # bumped after every recovery, so waiting workers just retry
@@ -259,7 +259,7 @@ class Model:
                 kind = error.get("type")
                 if kind == "refused":                # the model keeps refusing: the owner decides, not a retry
                     self.stop(kind, str(error.get("message"))[:500])
-                if kind in ("suspended", "usage_limit", "login"):
+                if kind in ("suspended", "usage_limit", "login", "offline"):
                     self.wait_out(kind, generation, error.get("until"))  # pause, then try the same call again
                     continue
                 if exc.code == 429 and busy < BUSY_WAITS:
