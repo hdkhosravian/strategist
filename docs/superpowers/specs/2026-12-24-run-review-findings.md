@@ -82,4 +82,12 @@ Found in the owner's run and fixed on 2026-12-27, each with a regression test (`
 | Usual size of moves, volatility over 30 and 90 days, volume of the same hour, the 15-minute trend, open interest, account ratio and funding were missing | Nothing computed or fetched them | The market desk does, from OKX |
 | The trade count left funding out without a figure | Funding was not read | `trade_test` returns it as `funding_pct` |
 
+The same defects can appear on any question, so the rules are general since 2026-12-28 (no live run yet):
+
+- The owner's limits, and the form they want for the answer, reach the decision, the writer and the editor in their own words (`Engine.said_text`). Before, only the question did. No step before the last search sees them.
+- A form that the owner asks for comes before the three layers. A part without content says so and is not dropped.
+- A step has to be possible for this person in any field: smallest quantity, fee, admission, notice period, opening date, permit, dose. Doing nothing is a full answer.
+- What changes within hours or days carries the time it was read, and what to do when it has changed.
+- The chat sets no limit, deadline or wish that the owner did not state.
+
 Not fixed: Binance's futures candles and order book are not read by the desk, because its interface refuses this region; the figures come from OKX. The engine's own answer does not follow a layout that the owner asks for; the chat puts it into that layout. The fund IBIT is too young for the sections that need four years of history.

@@ -510,6 +510,12 @@ class CloseTests(DeskCase):
         self.assertIn(engine.prompts.ANSWER_SILENT, ask.call_args_list[0].args[1])
         self.assertNotIn("headed as a request", ask.call_args_list[0].args[1])
         eng.frame["questions"] = "vital"
+        eng.frame["owner_said"] = "At most 40 euros. End with one line to copy."     # limits and a form of the owner's own, in any field
+        with mock.patch.object(eng.model, "ask", side_effect=[dict(text="answer"), dict(edits=[])]) as ask:
+            eng.write_answer(None, None, None)
+        for call in ask.call_args_list:                                      # the writer and the editor
+            self.assertIn("WHAT THE PERSON SAID", call.args[3])
+            self.assertIn("End with one line to copy.", call.args[3])
         del eng.frame["owner_said"]                                          # a run that was opened before the desk existed
         with mock.patch.object(eng.model, "ask", side_effect=[dict(text="answer"), dict(edits=[])]) as ask:
             eng.write_answer(None, None, None)

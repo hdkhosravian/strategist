@@ -326,7 +326,7 @@ def decide(eng, room, forecast, integration, red, case="", register=(), rival=""
     from . import asking                                     # asking reaches this module through persian
     from .engine import EngineError                          # engine imports this module
     h = house_for(eng)
-    context = (_context(eng) + eng.intent_text() + case + (asking.register_text(register) if register else "")
+    context = (_context(eng) + eng.said_text() + eng.intent_text() + case + (asking.register_text(register) if register else "")
                + f"VOTE, counted: {json.dumps(room['vote'], ensure_ascii=False)}\nFORECAST: {json.dumps(forecast, ensure_ascii=False)}\n"
                f"PAPERS: {json.dumps(room['papers'], ensure_ascii=False)}\nOBJECTIONS: {json.dumps(room['objections'], ensure_ascii=False)}\n"
                f"ANSWERS: {json.dumps(room['finals'], ensure_ascii=False)}\n{rival}RED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\n"
