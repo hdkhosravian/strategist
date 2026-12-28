@@ -2214,7 +2214,7 @@ class Engine:
             text = self.model.ask("strong", (
                 prompts.ANSWER.format(language=language, style=prompts.PERSIAN if self.language == "fa" else "", today=_now().date(),
                                       question=self.question, resolution=self.frame["resolution"], number=number, stand=stand, outline=outline,
-                                      views=views, decision=decision, topics=topics, order="" if self.frame.get("is_forecast") else prompts.ANSWER_ORDER, facts=prompts.ANSWER_POINTS if points else prompts.ANSWER_FACTS if facts and not desk else "")), ANSWER,
+                                      views=views, decision=decision, topics=topics, order="" if self.frame.get("is_forecast") else prompts.ANSWER_ORDER, facts=prompts.ANSWER_SILENT if self.frame.get("questions") == "never" and (points or facts) else prompts.ANSWER_POINTS if points else prompts.ANSWER_FACTS if facts and not desk else "")), ANSWER,
                 f"FORECAST: {json.dumps(forecast, ensure_ascii=False)}\nINTEGRATION: {json.dumps(integration, ensure_ascii=False)}\n"
                 f"OWNER FACTS, not given: {json.dumps(facts, ensure_ascii=False)}\n{self.asked_text()}{intent}{points}{case}{meeting}RED TEAM: {json.dumps(red, ensure_ascii=False)[:6000]}\n"
                 f"{self.lessons_text()}RESEARCH:\n{self.board_text()}")["text"]

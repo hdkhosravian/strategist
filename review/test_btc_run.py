@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -197,6 +198,56 @@ class SeriesFileTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no table"):
             web_mcp.parse_series(b"service unavailable")
         self.assertEqual(web_mcp.parse_series(b"value\n10\n11\n"), (["value"], [["10"], ["11"]]))
+
+
+class MeasuredTests(unittest.TestCase):
+    """What the run of 2026-12-27 lacked although the downloaded year of hours held it."""
+    def bars(self, step=lambda i: 1.0):
+        out, price = [], 100.0
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        for i in range(24 * 120):
+            new = price * step(i)
+            out.append(((start + timedelta(hours=i)).strftime("%Y-%m-%dT%H:%M"), price, max(price, new), min(price, new), new, 10.0))
+            price = new
+        return out
+
+    def test_the_usual_size_of_a_move_the_volatility_and_the_hours_volume_are_counted(self):
+        flat = self.bars()
+        flat[-1] = (*flat[-1][:5], 25.0)
+        text = "\n".join(market_desk.move_lines(flat))
+        self.assertIn("2.50 times", text)
+        self.assertIn("24 hours: half of all moves were under 0.0 %", text)
+        rising = "\n".join(market_desk.move_lines(self.bars(lambda i: 1.001)))
+        self.assertIn("24 hours: half of all moves were under 2.4 %, four in five under 2.4 %", rising)
+        self.assertIn("48 hours: half of all moves were under 4.9 %", rising)
+        for days in (20, 30, 60, 90):
+            self.assertIn(f"{days} days", rising)
+
+    def test_open_interest_accounts_and_funding_are_read_newest_last(self):
+        hour = 3600000
+        interest = [[str(i * hour), str(1e9 + i * 1e6), "5"] for i in range(100, 0, -1)]
+        ratio = [[str(i * hour), str(1 + i / 100)] for i in range(100, 0, -1)]
+        funding = [dict(fundingTime=str(i * 8 * hour), fundingRate="0.0001") for i in range(90, 0, -1)]
+        text = "\n".join(market_desk.crowd_lines(interest, ratio, funding))
+        self.assertIn("1.10 billion dollars", text)
+        self.assertIn("+2.2% in 24 hours", text)
+        self.assertIn("2.00 accounts long for each account short", text)
+        self.assertIn("+0.0100 %", text)
+        self.assertIn("a long held for 48 hours paid 0.060 %", text)
+
+    def test_the_trade_count_names_the_funding_that_it_leaves_out(self):
+        with mock.patch.object(market_desk, "hour_history", return_value=(self.bars(lambda i: 1.001 if i % 2 else 0.999), "u")), \
+                mock.patch.object(market_desk, "funding_history", return_value=[(i * 8 * 3600000, 0.0001) for i in range(90)]):
+            out = market_desk.trade_test(dict(symbol="BTCUSDT", side="long", stop_pct=1, target_pct=2))
+            self.assertAlmostEqual(out["funding_pct"], 0.06)
+            self.assertAlmostEqual(market_desk.trade_test(dict(symbol="BTCUSDT", side="short", stop_pct=1, target_pct=2, hours=24))["funding_pct"], -0.03)
+        with mock.patch.object(market_desk, "hour_history", return_value=(self.bars(lambda i: 1.001 if i % 2 else 0.999), "u")), \
+                mock.patch.object(market_desk, "funding_history", side_effect=ValueError("no")):
+            self.assertIsNone(market_desk.trade_test(dict(symbol="BTCUSDT", side="long", stop_pct=1, target_pct=2))["funding_pct"])
+
+    def test_the_start_of_a_run_and_the_size_of_a_step_say_what_they_need(self):
+        self.assertIn("only when the owner set a time limit", board_mcp.TOOLS["engine_start"][1])
+        self.assertIn("smallest order", engine.prompts.DECISION)
 
 
 if __name__ == "__main__":

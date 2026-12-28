@@ -452,7 +452,7 @@ REQUIRED["engine_resume"] = ["run_id"]
 REQUIRED["engine_jobs"] = []
 TOOLS["engine_start"] = (engine_start, "Run a deep investigation with the engine (the loop runs in code; the model "
                          "fills small checked steps, robust even for weaker models). Fields: question, optional tier "
-                         "(default deep), minutes (default by tier: 20, 90 or 240), context (owner answers and stated assumptions), questions never|vital|more (the "
+                         "(default deep), minutes (leave out: the tier gives 20, 90 or 240 and the run ends earlier when it is done; set it only when the owner set a time limit), context (owner answers and stated assumptions), questions never|vital|more (the "
                          "owner's wish about being asked, default vital), parallel (true only when the owner asked for a second run beside a working one). Returns job_id immediately.")
 TOOLS["engine_wait"] = (engine_wait, "Wait for an engine job (job_id, optional seconds up to 280) and get its progress; "
                         "cards are the open questions for the owner and points counts them; when phase is done the result carries the "

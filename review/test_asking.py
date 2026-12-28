@@ -504,6 +504,12 @@ class CloseTests(DeskCase):
             eng.write_answer(None, None, None, points="OWNER POINTS, for the closing list of the details, in this order:\n- x\n")
         self.assertIn("built from OWNER POINTS and in their order", ask.call_args_list[0].args[1])
         self.assertIn("OWNER POINTS, for the closing list", ask.call_args_list[0].args[3])
+        eng.frame["questions"] = "never"                                      # the owner wants no question: the points are assumptions
+        with mock.patch.object(eng.model, "ask", side_effect=[dict(text="answer"), dict(edits=[])]) as ask:
+            eng.write_answer(None, None, None, points="OWNER POINTS, for the closing list of the details, in this order:\n- x\n")
+        self.assertIn(engine.prompts.ANSWER_SILENT, ask.call_args_list[0].args[1])
+        self.assertNotIn("headed as a request", ask.call_args_list[0].args[1])
+        eng.frame["questions"] = "vital"
         del eng.frame["owner_said"]                                          # a run that was opened before the desk existed
         with mock.patch.object(eng.model, "ask", side_effect=[dict(text="answer"), dict(edits=[])]) as ask:
             eng.write_answer(None, None, None)

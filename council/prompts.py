@@ -456,6 +456,9 @@ ANSWER_FACTS = (" End the details with a short list, headed as a request to the 
 ANSWER_POINTS = (" End the details with a short list, headed as a request to the reader, built from OWNER POINTS and in their order: first what "
                  "the reader is asked to confirm, then what was assumed, each with the assumption and the value or the answer at which the advice "
                  "changes. Add nothing to that list that is not in OWNER POINTS.")
+ANSWER_SILENT = (" The reader does not want to be asked anything: the document holds no question and no request to confirm or send something. End the "
+                 "details with a short list headed as assumptions: each of the OWNER POINTS or OWNER FACTS as what was assumed, and the value or the answer at "
+                 "which the advice changes.")
 ANSWER_VIEWS = (" Where the SEPARATE VIEWS disagree in a way that matters to the reader, say so in a sentence or two with the strongest opposing "
                 "argument; the table of views belongs to the research record, not here.")
 ANSWER_INTENT = (" Where the material holds the OWNER'S INTENT, the advice says how it serves the stated objective and what it does to each "
@@ -628,7 +631,7 @@ Decide from the papers, the objections, the answers and the counted vote. The nu
 This house puts these questions to every decision: {asks} The decision has to hold against each of them. Where nobody in the room could answer one, say so under unknown. Where the material holds a CASE MODEL, the decision and its size agree with it, and the decision names the input on which the result hangs most and the value at which the answer changes.
 
 - decision: one sentence that someone can carry out, or to do nothing, with the reason.
-- size: none, small, normal or large: how much money, health risk or freedom to turn back to commit now. Code lowers a normal or large size to small when there is no edge, when the seats are split, or when a seat asked to stop.
+- size: none, small, normal or large: how much money, health risk or freedom to turn back to commit now. Code lowers a normal or large size to small when there is no edge, when the seats are split, or when a seat asked to stop. A step has to be possible as well: compare its amount with the smallest order, lot, fee or deposit that is accepted there. When the smallest possible step already breaks a limit that the person set, the size is none and the reason says so; when that smallest amount is not known, say so under unknown.
 - common_view: what the price, the guideline, the other side or most people assume, with its figure.
 - our_view: what this team concludes instead, with its figure.
 - edge: the evidence that makes the difference credible, and why the others have not used it.

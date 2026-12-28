@@ -45,6 +45,10 @@ MARKETS = {
 }
 
 
+FUNDING = "https://www.okx.com/api/v5/public/funding-rate-history?instId={}&limit=400"
+RUBIK = "https://www.okx.com/api/v5/rubik/stat/contracts/{}?ccy={}&period=1H"
+
+
 def market_of(text):
     """The market a question is about: the one named first."""
     found = [(m.start(), name) for name, spec in MARKETS.items() for m in [re.search(spec["words"], text.casefold())] if m]
@@ -116,6 +120,19 @@ def hour_history(symbol, days=365, now=None):
 
 
 _histories = {}
+
+
+def funding_history(symbol):
+    """(time in ms, rate as a share) of the last three months on OKX, oldest first. Longs pay a positive rate."""
+    base = re.fullmatch(r"([A-Z0-9]{2,15}?)-?USDT(-SWAP)?", str(symbol).upper())
+    rows = json.loads(_get(FUNDING.format(f"{base[1]}-USDT-SWAP")))["data"]
+    return sorted((int(r["fundingTime"]), float(r["fundingRate"])) for r in rows)
+
+
+def _held(funding, hours):
+    """What a long paid in funding, in percent, over a holding time at the mean rate."""
+    gaps = [(b - a) / 3600000 for (a, _), (b, _) in zip(funding, funding[1:])]
+    return statistics.mean(r for _, r in funding) * 100 * hours / statistics.median(gaps)
 
 
 # ---- calculations --------------------------------------------------------------------------------------------------
@@ -430,7 +447,12 @@ def trade_test(request):
     if not {"symbol", "side", "stop_pct", "target_pct"} <= request.keys() <= allowed or not isinstance(request.get("condition") or {}, dict):
         raise ValueError("Supply symbol, side, stop_pct and target_pct, and optionally hours, cost_pct and condition")
     bars, source = hour_history(request["symbol"])
-    return dict(count_trades(bars, **{k: v for k, v in request.items() if k != "symbol"}), symbol=request["symbol"], source=source)
+    try:
+        funding = round(_held(funding_history(request["symbol"]), request.get("hours", 48)) * (1 if request["side"] == "long" else -1), 4)
+    except (web_mcp.FetchFailure, ValueError, KeyError, TypeError, ArithmeticError):
+        funding = None
+    return dict(count_trades(bars, **{k: v for k, v in request.items() if k != "symbol"}), symbol=request["symbol"], source=source, funding_pct=funding,
+                funding_note="mean funding of the last three months over the longest holding time, in percent, a minus sign is income; not in the count: add it to cost_pct to count it")
 
 
 # Set before any result was seen, one from each family: with the trend, against an extreme, with a break.
@@ -453,6 +475,36 @@ def shape_lines(bars, hours=48):
             lines.append(f"  - {side} when {', '.join(f'{k} {v}' for k, v in c['rule'].items())}: {rates}{c['episodes']} separate episodes, {c['verdict']}; "
                          f"the rule is {'met' if c['true_now'] else 'not met'} now.")
     return lines
+
+
+def move_lines(bars):
+    """How far the price usually moves in a day and in two, how much it swings, and whether the last hour was busy."""
+    close = [b[4] for b in bars]
+    lines = [f"{bars[0][0]} to {bars[-1][0]}, {len(bars)} hourly bars. Size of the move from close to close, up or down alike: it says nothing about the direction."]
+    for h in (24, 48):
+        for label, part in (("the whole period", close), ("the last 90 days", close[-90 * 24 - h:])):
+            sizes = sorted(abs(b / a - 1) * 100 for a, b in zip(part, part[h:]))
+            lines.append(f"- {h} hours: half of all moves were under {statistics.median(sizes):.1f} %, four in five under {sizes[int(len(sizes) * 0.8)]:.1f} % ({label}).")
+    days = close[::-1][::24][::-1]
+    swings = [f"{n} days {statistics.stdev(math.log(b / a) for a, b in zip(days[-n - 1:], days[-n:])) * math.sqrt(365):.0%}" for n in (20, 30, 60, 90) if len(days) > n]
+    lines.append(f"- Realised volatility, a year's rate from daily closes: {', '.join(swings)}.")
+    same = statistics.mean(b[5] for b in bars[-1 - 24 * 20:-1:24])
+    if same:
+        lines.append(f"- Volume of the last finished hour: {bars[-1][5] / same:.2f} times the mean of the same hour on the 20 days before.")
+    return lines
+
+
+def crowd_lines(interest, ratio, funding):
+    """Open contracts, accounts on each side and funding on OKX, one exchange out of several."""
+    interest, ratio = (sorted((int(r[0]), float(r[1])) for r in rows) for rows in (interest, ratio))
+    funding = sorted((int(r["fundingTime"]), float(r["fundingRate"])) for r in funding)
+    rates = [r for _, r in funding]
+    change = lambda n: f"{interest[-1][1] / interest[-1 - n][1] - 1:+.1%} in {n} hours"
+    return [f"On OKX only; other exchanges can differ. Open contracts {interest[-1][1] / 1e9:.2f} billion dollars, {change(24)}, {change(72)}. The value in dollars also moves with the price.",
+            f"{ratio[-1][1]:.2f} accounts long for each account short, against {ratio[-25][1]:.2f} a day before; at or above {sum(v <= ratio[-1][1] for _, v in ratio) / len(ratio):.0%} "
+            f"of the last {len(ratio)} hours. Accounts are counted, not money.",
+            f"Funding, last {rates[-1] * 100:+.4f} % per period, at or above {sum(r <= rates[-1] for r in rates) / len(rates):.0%} of the last {len(rates)} periods; at the mean rate "
+            f"a long held for 48 hours paid {_held(funding, 48):.3f} % (a minus sign: received)."]
 
 
 def _normal(x):
@@ -686,8 +738,12 @@ def report(text, now=None):
     jobs = {ticker: (lambda t=ticker: fund_history(t, today=now.date())) for ticker in tickers}
     jobs["chain"] = lambda: json.loads(_get(chain_url))["data"]["table"]["rows"]
     if spec["swap"]:
-        jobs.update({f"bars {bar}": (lambda b=bar: swap_bars(spec["swap"], b)) for bar in ("1H", "4H")})
+        jobs.update({f"bars {bar}": (lambda b=bar: swap_bars(spec["swap"], b)) for bar in ("15m", "1H", "4H")})
         jobs["one year of hours"] = lambda: hour_history(spec["swap"], now=now.timestamp())
+        if not spec["cftc"]:                       # no weekly report of trader positions: the exchange's own figures
+            coin = spec["swap"].split("-")[0]
+            jobs["crowd"] = lambda: [json.loads(_get(url))["data"] for url in (
+                RUBIK.format("open-interest-volume", coin), RUBIK.format("long-short-account-ratio", coin), FUNDING.format(spec["swap"]))]
     if spec["cftc"]:
         jobs["positions"] = lambda: positions(json.loads(_get(CFTC.format(spec["cftc"]))))
     for index in filter(None, ("VIX", spec["vol"])):
@@ -724,18 +780,27 @@ def report(text, now=None):
         for b in bars:
             key = date.fromisoformat(b[0]).isocalendar()[:2]
             week[key] = b if key not in week else (b[0], week[key][1], max(week[key][2], b[2]), min(week[key][3], b[3]), b[4], week[key][5] + b[5])
-        lines = [_frame(f"{spec['swap']} 1-hour", hourly, 8760)] if hourly else []
+        quarter = got.get("bars 15m") or []
+        lines = [_frame(f"{spec['swap']} 15-minute", quarter, 35040)] if quarter else []
+        lines += [_frame(f"{spec['swap']} 1-hour", hourly, 8760)] if hourly else []
         lines += [_frame(f"{spec['swap']} 4-hour", four, 2190)] if four else []
         lines += [_frame(f"{fund} daily", bars, 252), _frame(f"{fund} weekly", list(week.values()), 52)]
         year = bars[-252:]
         lines.append(f"Levels as {unit}: 52-week high {price(max(b[2] for b in year))}, low {price(min(b[3] for b in year))}; 20-day high "
                      f"{price(max(b[2] for b in bars[-20:]))}, low {price(min(b[3] for b in bars[-20:]))}; 50-day average "
                      f"{price(statistics.mean(b[4] for b in bars[-50:]))}, 200-day average {price(statistics.mean(b[4] for b in bars[-200:]))}.")
-        add("Trend and indicators on four timeframes", page, bars[-1][0], lines)
+        add(f"Trend and indicators on {'five' if quarter else 'four'} timeframes", page, bars[-1][0], lines)
 
     def shapes():
         year, source = got["one year of hours"]
         add("What a trade of the usual shape did in the past year", source, year[-1][0], shape_lines(year))
+
+    def moves():
+        year, source = got["one year of hours"]
+        add("How far the price usually moves in a day or two", source, year[-1][0], move_lines(year))
+
+    def crowd():
+        add("Open contracts, accounts and funding", RUBIK.format("open-interest-volume", spec["swap"].split("-")[0]), now.date(), crowd_lines(*got["crowd"]))
 
     def volume():
         v = volume_facts(bars)
@@ -859,6 +924,6 @@ def report(text, now=None):
             f"{fund} over the {ahead + 1} trading days from this date: rose in {sum(r > 0 for _, r in returns)} of {len(returns)} years, median "
             f"{statistics.median(r for _, r in returns):+.1%} ({', '.join(f'{y} {r:+.1%}' for y, r in returns)}). A sample this small proves nothing alone."])
 
-    for build in (trend, *([shapes] if "one year of hours" in got else []), volume, signals, past, causes, largest, stress, related, option_market, positioning, season):
+    for build in (trend, *([shapes, moves] if "one year of hours" in got else []), *([crowd] if "crowd" in got else []), volume, signals, past, causes, largest, stress, related, option_market, *([positioning] if spec["cftc"] else []), season):
         section(build)
     return dict(market=name, fund=fund, scale=scale, sections=sections, missing=missing, bars=bars) if sections else None

@@ -76,5 +76,10 @@ Found in the owner's run and fixed on 2026-12-27, each with a regression test (`
 | "Could not determine delimiter" | A web page or a message was read as a table | The error says what came back; one column is read |
 | The rerun of 2026-12-27 lost most of its research when the internet was away from 13:03 to 21:21 | A lost connection counted as a failed step | It pauses the run for up to 12 hours; chat calls wait 8 minutes for it to pass |
 | Constants such as 2.576 were refused in calculations | They had no source | A fixed list of constants is accepted |
+| The run stopped with 12 questions open | The chair set 60 minutes although the owner set no limit; the tier gives 240 | The tool and the skill say to leave the time out unless the owner set one |
+| The written answer asked the owner a question after "ask me nothing" | The mode `never` stopped the cards, not the closing list | The list is written as assumptions |
+| The advised position was below the smallest order | Nobody compared the two | The decision compares its amount with the smallest order; no possible step means size none |
+| Usual size of moves, volatility over 30 and 90 days, volume of the same hour, the 15-minute trend, open interest, account ratio and funding were missing | Nothing computed or fetched them | The market desk does, from OKX |
+| The trade count left funding out without a figure | Funding was not read | `trade_test` returns it as `funding_pct` |
 
-Not fixed: Binance futures and Bybit refuse this region, so open interest, taker flow and long/short ratios of Binance futures stay missing. The perpetual candles come from OKX.
+Not fixed: Binance's futures candles and order book are not read by the desk, because its interface refuses this region; the figures come from OKX. The engine's own answer does not follow a layout that the owner asks for; the chat puts it into that layout. The fund IBIT is too young for the sections that need four years of history.
